@@ -1,0 +1,8 @@
+build/
+reports/
+voice/.venv/
+voice/samples/
+*.onnx
+*.bin
+.DS_Store
+__pycache__/

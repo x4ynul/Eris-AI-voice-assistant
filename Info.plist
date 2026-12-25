@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key><string>Eris</string>
+	<key>CFBundleIconFile</key><string>Eris</string>
+	<key>CFBundleIdentifier</key><string>app.eris.assistant</string>
+	<key>CFBundleName</key><string>Eris</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Eris listens when you ask it to. With the wake word on, it listens for its name, on this Mac only.</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Eris turns what you say into text.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Eris controls other apps when you ask it to.</string>
+</dict>
+</plist>

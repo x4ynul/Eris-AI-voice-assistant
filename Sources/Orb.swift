@@ -1,0 +1,225 @@
+import MetalKit
+import SwiftUI
+
+enum Phase: String {
+    case listening = "Listening", thinking = "Working", speaking = "Speaking", idle = "Ready"
+    /// Linear RGB for the orb; `color` is a lighter version for text.
+    var tint: SIMD3<Float> {
+        switch self {
+        case .thinking: [1, 0.46, 0.10]
+        case .speaking: [0.12, 0.70, 1]
+        case .listening: [0.05, 0.85, 0.80]
+        case .idle: [0.10, 0.50, 0.95]
+        }
+    }
+    var color: Color {
+        let c = tint * 0.7 + 0.3
+        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z))
+    }
+}
+
+final class OrbState: ObservableObject {
+    @Published var phase = Phase.idle
+    @Published var caption = ""
+    @Published var captionID = 0 // changes when a new caption replaces the old one, not when it grows
+    @Published var visible = false
+    @Published var log: [Entry] = []
+    @Published var tasks: [Job] = [] // running in the background
+    var level = 0.0 // read by the renderer every frame, so no need to publish it
+}
+
+struct Entry: Identifiable {
+    let id = UUID()
+    let fromUser: Bool
+    let text: String
+}
+
+/// Draws the orb. Everything eases towards its target, so state changes flow into each other.
+final class OrbRenderer: NSObject, MTKViewDelegate {
+    private struct Uniforms { var motion: SIMD4<Float>; var color: SIMD4<Float> }
+
+    let device: MTLDevice
+    let state: OrbState
+    var reduceMotion = false
+    private let alwaysShown: Bool // in the command centre; the pop-up comes and goes
+    var isShown: Bool { alwaysShown || state.visible }
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private var last = CACurrentMediaTime()
+    private var time = 0.0, spin = 0.0, speed = 0.6, energy = 0.0, appear = 0.0
+    private var tint = Phase.idle.tint
+
+    init?(state: OrbState, alwaysShown: Bool = false) {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let library = try? device.makeLibrary(source: orbShader, options: nil) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "orbVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "orbFragment")
+        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
+        self.device = device
+        self.state = state
+        self.alwaysShown = alwaysShown
+        self.queue = queue
+        self.pipeline = pipeline
+    }
+
+    func advance(_ dt: Double) {
+        func eased(_ value: Double, _ target: Double, _ rate: Double) -> Double { value + (target - value) * (1 - exp(-dt * rate)) }
+        let pace = reduceMotion ? 0.1 : 1.0
+        appear = eased(appear, isShown ? 1 : 0, isShown ? 3.2 : 4.5)
+        speed = eased(speed, state.phase == .thinking ? 2.6 : state.phase == .idle ? 0.6 : 1.0, 2.5)
+        let target: Double = switch state.phase {
+        case .thinking: 0.42 + 0.14 * sin(time * 3.1)
+        case .idle: 0.18
+        case .listening, .speaking: 0.2 + 0.8 * state.level
+        }
+        energy = eased(energy, target, target > energy ? 18 : 6) // quick to flare, slow to fade
+        time += dt * pace * (1 + energy * 0.6)
+        spin += dt * pace * (speed + (1 - appear) * 5) // whirls into place as it opens
+        tint += (state.phase.tint - tint) * Float(1 - exp(-dt * 4))
+    }
+
+    func encode(_ pass: MTLRenderPassDescriptor) -> MTLCommandBuffer? {
+        guard let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        var uniforms = Uniforms(motion: SIMD4(Float(time), Float(spin), Float(energy), Float(appear)), color: SIMD4(tint, 1))
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return buffer
+    }
+
+    func draw(in view: MTKView) {
+        guard view.window?.occlusionState.contains(.visible) == true else { return }
+        // The command centre can stay open for hours, so idle at half the frame rate.
+        view.preferredFramesPerSecond = alwaysShown && state.phase == .idle ? 30 : 60
+        let now = CACurrentMediaTime()
+        advance(min(now - last, 0.05))
+        last = now
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable, let buffer = encode(pass) else { return }
+        buffer.present(drawable)
+        buffer.commit()
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+}
+
+private struct ReactorView: NSViewRepresentable {
+    let renderer: OrbRenderer
+    var running: Bool
+    var reduceMotion: Bool
+
+    func makeNSView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: renderer.device)
+        view.delegate = renderer
+        view.layer?.isOpaque = false
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        view.preferredFramesPerSecond = 60
+        return view
+    }
+
+    func updateNSView(_ view: MTKView, context: Context) {
+        renderer.reduceMotion = reduceMotion
+        if running { view.isPaused = false; return }
+        // Let the closing animation finish, then stop using the GPU.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [renderer] in view.isPaused = !renderer.isShown }
+    }
+}
+
+/// The live orb, or a plain disc if Metal is unavailable.
+struct Reactor: View {
+    let renderer: OrbRenderer?
+    var running: Bool
+    var reduceMotion: Bool
+    var color: Color
+
+    var body: some View {
+        if let renderer { ReactorView(renderer: renderer, running: running, reduceMotion: reduceMotion) }
+        else { Circle().fill(color).padding(80) }
+    }
+}
+
+struct OrbView: View {
+    @ObservedObject var state: OrbState
+    let renderer: OrbRenderer?
+    var onStop: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: -22) {
+            Spacer(minLength: 0)
+            Button(action: onStop) {
+                Reactor(renderer: renderer, running: state.visible, reduceMotion: reduceMotion, color: state.phase.color)
+                    .frame(width: 320, height: 320)
+                    .contentShape(Circle().inset(by: 50))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(Settings.assistantName), \(state.phase.rawValue). Stop.")
+            OrbCaption(state: state)
+        }
+        .padding(.bottom, 26)
+        .frame(width: 460, height: 500)
+        .opacity(state.visible ? 1 : 0)
+        .blur(radius: state.visible || reduceMotion ? 0 : 10)
+        .animation(.smooth(duration: 0.6), value: state.visible)
+    }
+}
+
+struct OrbCaption: View {
+    @ObservedObject var state: OrbState
+    var maxHeight: CGFloat = 92
+    var backed = true // a soft shadow, so the words stay readable over any window
+
+    var body: some View {
+        VStack(spacing: 7) {
+            ZStack {
+                Text(state.phase.rawValue.uppercased())
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .tracking(4)
+                    .foregroundStyle(state.phase.color)
+                    .id(state.phase)
+                    .transition(.blurReplace)
+            }
+            .animation(.smooth(duration: 0.5), value: state.phase)
+            ZStack(alignment: .top) {
+                FlowingText(text: state.caption, maxHeight: maxHeight)
+                    .id(state.captionID)
+                    .transition(.opacity.animation(.smooth(duration: 0.25)))
+            }
+        }
+        .padding(.horizontal, 30).padding(.vertical, 18)
+        .background {
+            if backed { RoundedRectangle(cornerRadius: 34).fill(.black.opacity(0.8)).blur(radius: 15) }
+        }
+        .frame(maxWidth: 430)
+        .animation(.smooth(duration: 0.5), value: state.captionID)
+    }
+}
+
+private final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Floats above every app without taking keyboard focus.
+final class OrbPanel: NSPanel {
+    init(state: OrbState, onStop: @escaping () -> Void) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 500),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        contentView = FirstClickHostingView(rootView: OrbView(state: state, renderer: OrbRenderer(state: state), onStop: onStop))
+    }
+
+    func present() {
+        let mouse = NSEvent.mouseLocation
+        if let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? .main)?.visibleFrame {
+            setFrameOrigin(NSPoint(x: area.midX - frame.width / 2, y: area.minY + 12))
+        }
+        orderFrontRegardless()
+    }
+}
