@@ -199,15 +199,19 @@ enum Memory {
         return !tags.isEmpty
     }
 
-    /// A reply without its memory tags. While it is still arriving, it ends where an unfinished tag starts.
+    /// A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts.
     static func visible(_ reply: String, isComplete: Bool = false) -> String {
+        if isComplete, reply.contains(#/<quiet/#.ignoresCase()) { // some models put quotes or a full stop around it
+            let rest = visible(reply.replacing(#/<quiet>[^<]*<\/quiet>|<quiet[^>\n]*>?/#.ignoresCase(), with: ""), isComplete: true)
+            return rest.contains { $0.isLetter || $0.isNumber } ? rest : ""
+        }
         var text = reply.replacing(tag, with: "").replacing(#/<remember\b[^>]*/>|</(remember|forget)\s*>/#.ignoresCase(), with: "")
         if isComplete { return text.replacing(#/<(remember|forget)\b[^\n]*/#.ignoresCase(), with: "") }
-        if let start = text.firstRange(of: #/<(remember|forget)\b/#.ignoresCase())?.lowerBound { text = String(text[..<start]) }
+        if let start = text.firstRange(of: #/<(remember|forget|quiet)\b/#.ignoresCase())?.lowerBound { text = String(text[..<start]) }
         // It may have stopped in the middle of the tag's name.
         if let start = text.lastIndex(of: "<") {
             let end = text[start...].lowercased()
-            if ["<remember", "<forget", "</remember>", "</forget>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
+            if ["<remember", "<forget", "</remember>", "</forget>", "<quiet/>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
         }
         return text
     }

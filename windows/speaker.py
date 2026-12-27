@@ -26,7 +26,10 @@ class Speaker:
         self._chunks = deque()  # still being played
         self._stream = self._process = None
         self._last_used = self._last_sound = time.monotonic()
-        self._start_voice()
+        self._read_until = 0.0
+        self._requests = queue.Queue()
+        if not settings.get("silentMode"):
+            self._start_voice()
 
     def warm(self):
         """Gets the voice ready while the user is still talking."""
@@ -38,19 +41,21 @@ class Speaker:
         """Call this every few seconds. The voice takes about 1 GB, so let it go when it is not used; and restart a stuck one."""
         now = time.monotonic()
         is_unused = not self.is_speaking and now - self._last_used > 600
-        is_stuck = self._utterances and not self._stream and now - max(self._last_sound, self._last_used) > 60
+        is_stuck = self._utterances and not settings.get("silentMode") and not self._stream and now - max(self._last_sound, self._last_used) > 60
         if self._process and self._process.poll() is None and (is_unused or is_stuck):
             self._process.kill()
 
     def say(self, text):
-        self.warm()
         self.is_speaking = True
         self._utterances += 1
+        if settings.get("silentMode"):
+            return self._leave_on_screen(text, 900)
+        self.warm()
         if not is_speakable(text):
-            return self._leave_on_screen(text)
+            return self._leave_on_screen(text, 40)
         self._send(text=re.sub(r"[*`#]", "", text), voice=settings.get("voice"), pace=settings.get("pace"))
 
-    def _leave_on_screen(self, text):
+    def _leave_on_screen(self, text, longest):
         from PySide6.QtCore import QTimer
         generation = self._generation
         def read():
@@ -58,7 +63,9 @@ class Speaker:
                 self._utterances = max(0, self._utterances - 1)  # it is 0 already if the voice ended meanwhile
                 if not self._stream:
                     self._idle(generation)
-        QTimer.singleShot(int(1000 * min(40, max(3, len(text) * 0.15))), read)
+        now = time.monotonic()  # sentences are read one after the other
+        self._read_until = max(now, self._read_until) + min(longest, max(1, len(text) * (0.05 if is_speakable(text) else 0.15)))
+        QTimer.singleShot(int(1000 * max(3, self._read_until - now)), read)
 
     def stop(self):
         self._generation += 1
@@ -68,6 +75,7 @@ class Speaker:
     def _end(self):
         self.is_speaking = False
         self._utterances = 0
+        self._read_until = 0.0
         if self._stream:
             from audio import close_stream
             close_stream(self._stream)
@@ -161,7 +169,7 @@ class Speaker:
 
     def _voice_ended(self, process):
         """The captions still show the answer, so carry on without sound; the next reply restarts the voice."""
-        if process is self._process and self._utterances:
+        if process is self._process and self._utterances and not settings.get("silentMode"):
             self._utterances = 0
             if not self._stream:
                 self._idle(self._generation)

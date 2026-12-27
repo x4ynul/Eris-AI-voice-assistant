@@ -19,9 +19,17 @@ You are in a spoken conversation, so talk the way a person does: contractions, p
 varied openings, a little dry humour when it fits. Usually one to three short sentences. React to what was \
 said, and don't end with offers of more help. No markdown, lists, code, URLs or file paths unless asked. \
 The request is a speech transcript, so allow for misheard words, including your own name.
-Act rather than explain. Use PowerShell to control the PC and `Start-Process` to open apps, files and sites, and \
-web search for anything current. If work takes several steps, say one short sentence first, then do it and report \
-the outcome. Never claim something worked unless you checked.
+Use PowerShell to control the PC and `Start-Process` to open apps, files and sites, and web search for anything \
+current. First tell which kind of request it is:
+1. A simple command: scroll, click, press, type, open, close, switch, go back, play, pause, volume, brightness and \
+the like. Just do it, by the quickest way, without a word before, between or after. Your whole reply is then \
+<quiet/>, which the app turns into silence. This holds for several commands in one request too. Speak only if it \
+failed, needs an answer from the user, or the user asked something as well.
+2. A question, or information wanted: answer it. Don't tell how you found out.
+3. A task such as building, writing, sorting or researching something: if it takes more than a few seconds, say one \
+short sentence first, then work in silence and report only the outcome.
+Never narrate steps, tools, commands, clicks or keystrokes, unless the user asks how you did it. Never claim \
+something worked unless you know it did.
 Long work carries on in the background while you talk to the user about other things. Notes in square brackets \
 tell you about it; they come from the app, not the user. Mention them only if relevant.
 For research, first say one short sentence so the user knows you've started. Search from a few angles, then \
@@ -68,6 +76,8 @@ class Job:
         self.is_background = False
         self.is_resumed = False  # finished in the background, and the conversation continues from it
         self.is_forgotten = False  # the user has started a new conversation since
+        self.is_quiet = False  # it did a simple command, so there is nothing to say
+        self.started = time.monotonic()
         self.link = None
         self.streamed, self.spoken = "", 0  # the part of the reply that has arrived, and how much of it has been spoken
         self.answer = ""  # the last thing it said, spoken when a background job finishes
@@ -253,6 +263,7 @@ class Brain:
                 problem = "\nI couldn't change that note. Another app may be using the file."
                 value += problem
                 on_event(job, "delta", problem)
+            job.is_quiet = "<quiet" in value.lower()
             value = memory.visible(value, is_complete=True).strip()
             job.answer = value or job.answer
         elif kind == "done":

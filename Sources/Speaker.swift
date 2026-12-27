@@ -46,10 +46,10 @@ final class Speaker {
     }
 
     func say(_ text: String) {
-        warm()
+        if !Settings.silentMode { warm() }
         // Languages without spaces have about two letters to a word.
         unheardWords += max(text.split(separator: " ").count, isSpeakable(text) ? 0 : text.count / 2)
-        guard isSpeakable(text) else { return leaveOnScreen() }
+        guard isSpeakable(text), !Settings.silentMode else { return leaveOnScreen() }
         utterances += 1
         send(["gen": generation, "text": text.filter { !"*`#".contains($0) },
               "voice": Settings.voice, "pace": Settings.pace])
@@ -174,7 +174,7 @@ final class Speaker {
     private func leaveOnScreen() {
         reading += 1
         let current = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(40, max(3, Double(unheardWords) * 0.3))) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(Settings.silentMode ? 900 : 40, max(3, Double(unheardWords) * 0.3))) { [weak self] in
             guard let self, self.generation == current else { return }
             self.reading -= 1
             self.idleIfDone()

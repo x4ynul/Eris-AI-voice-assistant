@@ -265,6 +265,10 @@ class PopUp(QWidget):
         self.caption.setStyleSheet("font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;")
         state.changed.connect(lambda: self.caption.setVisible(state.visible))  # the orb folds itself away
 
+    @property
+    def is_busy(self):
+        return self.is_dragging
+
     def present(self):
         if not self.is_dragging:
             screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()

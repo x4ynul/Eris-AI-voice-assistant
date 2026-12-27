@@ -31,6 +31,7 @@ final class OrbState: ObservableObject {
     @Published var log: [Entry] = []
     @Published var notes: [Note] = [] // the long-term memory
     @Published var tasks: [Job] = [] // running in the background
+    var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode
     var level = 0.0 // read by the renderer every frame, so no need to publish it
 }
 
@@ -211,10 +212,11 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 }
 
 /// Floats above every app without taking keyboard focus. The orb can be dragged to a new spot.
-final class OrbPanel: NSPanel {
+final class OrbPanel: NSPanel, PopUp {
     private let state: OrbState
     private var grab: (mouse: CGPoint, origin: CGPoint)?
-    private(set) var isDragging = false
+    private var isDragging = false
+    var isBusy: Bool { isDragging }
 
     init(state: OrbState, onStop: @escaping () -> Void) {
         self.state = state

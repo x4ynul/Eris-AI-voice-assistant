@@ -3,22 +3,23 @@ import Speech
 
 /// The on-device recogniser can restart its text after a pause. This keeps the earlier part.
 struct Transcript {
+    private var earlier = "" // from recognisers that have ended
     private var committed = ""
     private var current = ""
-    var text: String { [committed, current].filter { !$0.isEmpty }.joined(separator: " ") }
+    var text: String { [earlier, committed, current].filter { !$0.isEmpty }.joined(separator: " ") }
 
     mutating func update(_ new: String) {
         guard !new.isEmpty else { return }
         if !committed.isEmpty, new.lowercased().hasPrefix(committed.lowercased().prefix(12)) {
             committed = "" // the recogniser sent the whole sentence again
         } else if new.split(separator: " ").count * 2 < current.split(separator: " ").count {
-            committed = text
+            committed = [committed, current].filter { !$0.isEmpty }.joined(separator: " ")
         }
         current = new
     }
 
     /// The recogniser is about to start again from nothing.
-    mutating func keep() { (committed, current) = (text, "") }
+    mutating func keep() { (earlier, committed, current) = (text, "", "") }
 }
 
 /// Finds the assistant's name in a sentence.
@@ -39,6 +40,39 @@ enum WakeWord {
     static func isIn(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> Bool {
         let padded = " \(words(text)) "
         return spellings(name, learned).contains { padded.contains(" \($0) ") }
+    }
+
+    /// Without the words that only sound like it, for the recogniser's less likely guesses.
+    static func isExactlyIn(_ text: String) -> Bool { " \(words(text)) ".contains(" \(words(Settings.assistantName)) ") }
+
+    /// What recognisers make of "Eris" at the start of a sentence, measured with several voices. These are ordinary words,
+    /// so they only count when a command follows: "where is scroll down" is no normal English, "where is my phone" is.
+    private static let opensLikeEris = ["where is", "here is", "hey siri", "a race", "play race", "paris", "harris", "arist", "eric", "aries", "nearest", "erase", "eros", "ferris", "terrace"]
+    private static let commands: Set<String> = [
+        "open", "close", "scroll", "play", "pause", "stop", "set", "go", "build", "make", "create", "write", "show", "tell",
+        "please", "find", "search", "turn", "click", "press", "type", "run", "start", "launch", "quit", "switch", "move", "delete", "send", "read", "check",
+        "give", "remind", "add", "put", "take", "increase", "decrease", "lower", "raise", "mute", "unmute", "skip", "hide", "minimise", "minimize", "maximise",
+        "maximize", "zoom", "copy", "paste", "save", "undo", "explain", "summarise", "summarize", "translate", "look", "get", "help", "cancel", "refresh"]
+    private static let questions: Set<String> = ["what", "who", "how", "why", "when"]
+    static func isCommon(_ word: String) -> Bool { commands.contains(word) || questions.contains(word) }
+    private static let requests: Set<String> = ["can you", "could you", "would you", "will you"]
+
+    /// Puts the name back where the recogniser wrote something that sounds like it: "Where is scroll down" gives "Eris, scroll down".
+    /// Only for a sentence that may be calling the assistant: "Erase call history" has to stay as it is anywhere else.
+    static func corrected(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> String {
+        guard words(name) == "eris", !isIn(text, name: name, learned: learned) else { return text }
+        let said = text.split(separator: " "), plain = said.map { words(String($0)) }
+        for length in [2, 1] where plain.count >= length {
+            let opening = plain.prefix(length).joined(separator: " ")
+            guard opensLikeEris.contains(opening) else { continue }
+            guard plain.count > length else { return text }
+            let rest = said.dropFirst(length).joined(separator: " "), next = String(plain[length].prefix { $0 != " " })
+            if commands.contains(next) || requests.contains(plain.dropFirst(length).prefix(2).joined(separator: " ")) || (questions.contains(next) && !opening.hasSuffix(" is"))
+                || !rest.lowercased().hasPrefix("the ") && Silent.wanted(by: rest, name: name, learned: learned) != nil {
+                return "\(name), \(rest)"
+            }
+        }
+        return text
     }
 
     /// What was said besides the name: "Eris, stop that" gives "stop that".
@@ -74,14 +108,16 @@ enum Halt: Equatable {
 
 /// Turns speech into text, either on demand or while standing by for the wake word.
 final class Listener {
-    private enum Mode { case off, standby, active }
+    private enum Mode { case off, armed, standby, active } // armed: recording a moment ahead, in case it is about to be needed
 
     var onText: (String) -> Void = { _ in }
     var onLevel: (Double) -> Void = { _ in }
     var onWake: (String) -> Void = { _ in }
 
     private let engine = AVAudioEngine()
-    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    /// The user's own kind of English if this Mac can recognise it, so that an Indian or British accent is not taken for a mumbling American.
+    private let recognizer = Locale.preferredLanguages.filter { $0.hasPrefix("en") }.lazy
+        .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }.first { $0.supportsOnDeviceRecognition } ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var mode = Mode.off
     private var hasTap = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -93,7 +129,12 @@ final class Listener {
     private var generation = 0
 
     // Standby: nothing is recognised until the room gets louder than its usual background.
-    private var recent: [AVAudioPCMBuffer] = [] // the moment before speech was noticed
+    private var recent: [AVAudioPCMBuffer] = [] // the last moment of sound
+    private var unheard = 0 // how many of those the recogniser has not been given
+    private var lastVoice = Date.distantPast
+    var onReady: () -> Void = {} // the microphone changed, so standing by may start again
+    /// How long nobody has spoken. Text arrives late, so its absence does not mean silence.
+    var quiet: Double { Date().timeIntervalSince(lastVoice) }
     private var background = 0.01
     private var loudBuffers = 0
     private var quietTime = 0.0
@@ -102,9 +143,18 @@ final class Listener {
     init() {
         // The input changes when headphones connect, which stops the engine.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-            guard let self, self.mode == .standby else { return }
+            guard let self, self.hasTap else { return }
+            if self.mode == .active { // keep what was said, and go on with the new microphone
+                self.closeMicrophone()
+                let current = self.generation
+                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    guard self.mode == .active, self.completion == nil, self.generation == current, self.openMicrophone() == nil else { return }
+                    self.recent = []
+                    self.recognise(keeping: self.transcript)
+                }
+            }
             self.stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.mode == .off { self.standBy() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.mode == .off { self.onReady() } }
         }
     }
 
@@ -117,9 +167,17 @@ final class Listener {
     /// The wake word needs recognition on this Mac: the microphone is never streamed anywhere.
     var canStandBy: Bool { recognizer?.supportsOnDeviceRecognition == true }
 
-    /// Returns a message for the user if listening could not start.
-    func start() -> String? {
-        stop()
+    /// Starts recording a moment before listening, because opening a microphone takes a while and people start talking at once.
+    func arm() {
+        guard mode == .off, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, openMicrophone() == nil else { return }
+        mode = .armed
+    }
+
+    /// Returns a message for the user if listening could not start. `isFresh` leaves out what was heard just before.
+    func start(isFresh: Bool = false) -> String? {
+        let isOpen = hasTap && engine.isRunning && completion == nil
+        let before = isOpen && !isFresh ? recent : []
+        if isOpen { endRecognition() } else { stop() }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             return "I need microphone access. Turn it on in System Settings, Privacy and Security."
         }
@@ -127,25 +185,28 @@ final class Listener {
             return "I need speech recognition access. Turn it on in System Settings, Privacy and Security."
         }
         guard recognizer?.isAvailable == true else { return "Speech recognition isn't available right now." }
-        if let problem = openMicrophone() { return problem }
+        if !isOpen, let problem = openMicrophone() { return problem }
         mode = .active
+        lastVoice = .distantPast
+        (recent, unheard) = (before, before.count)
         recognise()
         return nil
     }
 
     func standBy() {
+        if mode == .armed { stop() }
         guard mode == .off, canStandBy, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
               SFSpeechRecognizer.authorizationStatus() == .authorized, openMicrophone() == nil else { return }
         mode = .standby
     }
 
-    func leaveStandby() { if mode == .standby { stop() } }
+    func leaveStandby() { if mode == .standby || mode == .armed { stop() } }
 
     func finish(_ completion: @escaping (String) -> Void) {
-        guard request != nil else { return }
+        guard mode == .active else { return completion("") }
         self.completion = completion
         closeMicrophone()
-        if recognitionEnded { return deliver() }
+        if recognitionEnded || request == nil { return deliver() }
         request?.endAudio()
         let current = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -200,25 +261,22 @@ final class Listener {
 
     private func hear(_ buffer: AVAudioPCMBuffer, _ level: Double) {
         guard mode != .off, completion == nil else { return }
-        if mode == .active {
-            request?.append(buffer)
-            return onLevel(min(1, level * 12))
-        }
         let duration = Double(buffer.frameLength) / buffer.format.sampleRate
-        let isLoud = level > max(0.006, background * 2.5)
+        let isLoud = level > max(0.004, background * 2.5)
+        background += (level - background) * (level < background ? 0.2 : 0.003)
+        recent.append(buffer)
+        if Double(recent.count) * duration > 1.5 { recent.removeFirst() }
+        let isTaking = request != nil && !recognitionEnded && !audioEnded
+        if isTaking { request?.append(buffer) } else { unheard += 1 }
+        loudBuffers = isLoud ? loudBuffers + 1 : 0
+        if loudBuffers >= 3 { lastVoice = Date() }
+        if mode == .active { return onLevel(min(1, level * 12)) }
+        guard mode == .standby else { return }
         guard let request else {
-            background += (level - background) * (level < background ? 0.2 : 0.003)
-            recent.append(buffer)
-            if Double(recent.count) * duration > 0.8 { recent.removeFirst() }
-            loudBuffers = isLoud ? loudBuffers + 1 : 0
-            if loudBuffers >= 3 {
-                recognise()
-                recent.forEach { self.request?.append($0) }
-                recent = []
-            }
+            if loudBuffers >= 3 { recognise() }
             return
         }
-        request.append(buffer)
+        guard isTaking else { return }
         segmentTime += duration
         quietTime = isLoud ? 0 : quietTime + duration
         if quietTime > 1 || segmentTime > 30 {
@@ -235,6 +293,7 @@ final class Listener {
     }
 
     private func recognise(keeping earlier: Transcript = Transcript()) {
+        let missed = recent.suffix(unheard)
         endRecognition()
         transcript = earlier
         transcript.keep()
@@ -242,9 +301,11 @@ final class Listener {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.addsPunctuation = true
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-        request.contextualStrings = [Settings.assistantName]
+        request.contextualStrings = [Settings.assistantName, "Hey \(Settings.assistantName)", Settings.silentPhrase, "\(Settings.assistantName), \(Settings.silentPhrase)"]
+        missed.forEach(request.append)
+        unheard = 0
         self.request = request
-        let current = generation
+        let current = generation, began = Date()
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             DispatchQueue.main.async {
                 guard let self, self.generation == current else { return }
@@ -252,15 +313,23 @@ final class Listener {
                     self.transcript.update(result.bestTranscription.formattedString)
                     let text = self.transcript.text
                     if self.mode == .active, self.completion == nil { self.onText(text) }
-                    if self.mode == .standby, WakeWord.isIn(text) {
+                    // The name is rare, so it is often only the second or third guess.
+                    let others = self.mode == .standby ? result.transcriptions.map { WakeWord.corrected($0.formattedString) } : []
+                    if self.mode == .standby, let called = WakeWord.isIn(text) ? text : others.first(where: WakeWord.isExactlyIn) {
                         self.mode = .active
-                        self.onWake(text)
+                        self.onWake(called)
                         if self.audioEnded, self.mode == .active { return self.recognise(keeping: self.transcript) } // the name came through late: hear the rest
                     }
                 }
                 if error != nil || result?.isFinal == true {
                     self.recognitionEnded = true
-                    if self.mode == .standby { self.endRecognition() } else { self.deliver() }
+                    if self.mode == .standby { return self.endRecognition() }
+                    if self.completion != nil { return self.deliver() }
+                    // It gives up after a pause or a minute, but the user may still be talking. Don't hurry if it fails at once.
+                    if result?.isFinal != true, self.transcript.text.isEmpty { self.unheard = self.recent.count }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (Date().timeIntervalSince(began) < 0.5 ? 0.5 : 0)) {
+                        if self.generation == current, self.mode == .active, self.completion == nil { self.recognise(keeping: self.transcript) }
+                    }
                 }
             }
         }

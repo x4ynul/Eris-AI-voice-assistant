@@ -43,6 +43,7 @@ macOS then asks for two permissions: the microphone and speech recognition. Wind
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
 | Interrupt | Click the orb, press Escape in the command centre, or hold the key and say "stop". To end background work, say "cancel that" or "cancel the research". It does not listen for its name while it is talking |
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
+| Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
 | Get its best work | Say "deep dive" in the request, or switch **Deep dive** on beside the text box for every request. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
 | Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See and delete notes under **Memory** at the top of the command centre |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |

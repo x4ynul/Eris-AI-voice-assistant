@@ -11,10 +11,11 @@ enum Settings {
             "wakeWord": false, "heardAs": "", "heardFor": "",
             "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
             "deepDive": false, "remember": true, "showChat": true, "showSettings": false,
+            "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
         ])
         // A damaged setting goes back to its default.
         let ranges: [String: ClosedRange<Double>] = ["pace": 0.5...2, "endSilence": 1...60, "pause": 0.3...10, "hold": 0.3...10,
-                                                     "orbSize": 0.2...2, "orbX": 0...1, "orbY": 0...1]
+                                                     "orbSize": 0.2...2, "orbX": 0...1, "orbY": 0...1, "silentX": 0...1, "silentY": 0...1]
         for (key, range) in ranges where !range.contains(UserDefaults.standard.double(forKey: key)) { UserDefaults.standard.removeObject(forKey: key) }
         return .standard
     }()
@@ -45,6 +46,14 @@ enum Settings {
     static var orbColor: String { string("orbColor") }
     /// Where the pop-up sits, from the bottom left (0, 0) to the top right (1, 1) of the screen.
     static var orbPlace: CGPoint { CGPoint(x: store.double(forKey: "orbX"), y: store.double(forKey: "orbY")) }
+    /// Answers are shown at the top of the screen instead of spoken, and a button to talk is always there.
+    static var silentMode: Bool { store.bool(forKey: "silentMode") }
+    /// What to say for it. A phrase that would get in the way is not used.
+    static var silentPhrase: String {
+        let phrase = WakeWord.words(string("silentPhrase"))
+        return Silent.allows(phrase) ? phrase : "silent mode"
+    }
+    static var silentPlace: CGPoint { CGPoint(x: store.double(forKey: "silentX"), y: store.double(forKey: "silentY")) }
     /// Other spellings the recogniser gives for the name, learned from "Teach".
     /// They belong to the name that was taught, so a new name starts without them.
     static var heardAs: [String] {

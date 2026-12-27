@@ -21,6 +21,7 @@ struct CommandCentre: View {
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("showChat") private var showChat = true
     @AppStorage("showSettings") private var showSettings = false
+    @AppStorage("silentMode") private var silentMode = false
     @State private var showMemory = false
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,6 +66,7 @@ struct CommandCentre: View {
     private var header: some View {
         HStack(spacing: 8) {
             Spacer()
+            toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")
             toggle("Memory", "point.3.connected.trianglepath.dotted", $showMemory)
             toggle("Conversation", "bubble.left.and.text.bubble.right", $showChat)
             toggle("Settings", "slider.horizontal.3", $showSettings)
@@ -78,7 +80,7 @@ struct CommandCentre: View {
         .padding(.horizontal, 14).padding(.top, 10)
     }
 
-    private func toggle(_ title: String, _ symbol: String, _ isOn: Binding<Bool>) -> some View {
+    private func toggle(_ title: String, _ symbol: String, _ isOn: Binding<Bool>, help: String? = nil) -> some View {
         Button { isOn.wrappedValue.toggle() } label: {
             Image(systemName: symbol).font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(isOn.wrappedValue ? accent : .white.opacity(0.7))
@@ -86,9 +88,9 @@ struct CommandCentre: View {
                 .modifier(Glass(shape: Capsule(), strength: isOn.wrappedValue ? 1.5 : 0.8))
         }
         .buttonStyle(SoftButton())
-        .help(isOn.wrappedValue ? "Hide \(title.lowercased())" : "Show \(title.lowercased())")
+        .help(help ?? (isOn.wrappedValue ? "Hide \(title.lowercased())" : "Show \(title.lowercased())"))
         .accessibilityLabel(title)
-        .accessibilityValue(isOn.wrappedValue ? "Shown" : "Hidden")
+        .accessibilityValue(isOn.wrappedValue ? "On" : "Off")
     }
 }
 

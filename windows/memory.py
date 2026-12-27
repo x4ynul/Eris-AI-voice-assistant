@@ -254,14 +254,17 @@ def absorb(reply):
 
 
 def visible(reply, is_complete=False):
-    """A reply without its memory tags. While it is still arriving, it ends where an unfinished tag starts."""
+    """A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts."""
+    if is_complete and re.search(r"<quiet", reply, re.IGNORECASE):  # some models put quotes or a full stop around it
+        rest = visible(re.sub(r"<quiet>[^<]*</quiet>|<quiet[^>\n]*>?", "", reply, flags=re.IGNORECASE), True)
+        return rest if any(c.isalnum() for c in rest) else ""
     words = re.sub(r"<remember\b[^>]*/>|</(remember|forget)\s*>", "", _TAG.sub("", reply), flags=re.IGNORECASE)
     if is_complete:
         return re.sub(r"<(remember|forget)\b[^\n]*", "", words, flags=re.IGNORECASE)
-    if start := re.search(r"<(remember|forget)\b", words, re.IGNORECASE):
+    if start := re.search(r"<(remember|forget|quiet)\b", words, re.IGNORECASE):
         words = words[:start.start()]
     # It may have stopped in the middle of the tag's name.
     start = words.rfind("<")
-    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>")):
+    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>", "<quiet/>")):
         words = words[:start]
     return words

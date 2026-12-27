@@ -5,6 +5,8 @@ final class Job: Identifiable {
     let id = UUID()
     let prompt: String
     let isDeep: Bool
+    let started = Date()
+    fileprivate(set) var isQuiet = false // it did a simple command, so there is nothing to say
     fileprivate(set) var isBackground = false
     fileprivate(set) var isResumed = false // finished in the background, and the conversation continues from it
     fileprivate var isForgotten = false // the user has started a new conversation since
@@ -112,9 +114,17 @@ final class Brain {
     varied openings, a little dry humour when it fits. Usually one to three short sentences. React to what was \
     said, and don't end with offers of more help. No markdown, lists, code, URLs or file paths unless asked. \
     The request is a speech transcript, so allow for misheard words, including your own name.
-    Act rather than explain. Use the shell, `open` and `osascript` to control the Mac, and web search for \
-    anything current. If work takes several steps, say one short sentence first, then do it and report the outcome. \
-    Never claim something worked unless you checked.
+    Use the shell, `open` and `osascript` to control the Mac, and web search for anything current. First tell which \
+    kind of request it is:
+    1. A simple command: scroll, click, press, type, open, close, switch, go back, play, pause, volume, brightness and \
+    the like. Just do it, by the quickest way, without a word before, between or after. Your whole reply is then \
+    <quiet/>, which the app turns into silence. This holds for several commands in one request too. Speak only if it \
+    failed, needs an answer from the user, or the user asked something as well.
+    2. A question, or information wanted: answer it. Don't tell how you found out.
+    3. A task such as building, writing, sorting or researching something: if it takes more than a few seconds, say one \
+    short sentence first, then work in silence and report only the outcome.
+    Never narrate steps, tools, commands, clicks or keystrokes, unless the user asks how you did it. Never claim \
+    something worked unless you know it did.
     Long work carries on in the background while you talk to the user about other things. Notes in square brackets \
     tell you about it; they come from the app, not the user. Mention them only if relevant.
     For research, first say one short sentence so the user knows you've started. Search from a few angles, then \
@@ -218,6 +228,7 @@ final class Brain {
                 return
             case .text(let text):
                 if Settings.remembers, Memory.absorb(text) { self.onMemoryChange() }
+                job.isQuiet = text.range(of: "<quiet", options: .caseInsensitive) != nil
                 let visible = Memory.visible(text, isComplete: true).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !visible.isEmpty { job.answer = visible }
                 return onEvent(job, .text(visible))

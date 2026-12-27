@@ -18,8 +18,11 @@ DEFAULTS = {
     # to the top right (1, 1) of the screen.
     "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
     "deepDive": False, "remember": True, "showChat": True, "showSettings": False,
+    # Answers as text at the top of the screen, never spoken; the phrase that switches it; and where its button sits.
+    "silentMode": False, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6, "silentScreen": "",
 }
-RANGES = {"pace": (0.5, 2), "endSilence": (1, 60), "pause": (0.3, 10), "hold": (0.3, 10), "orbSize": (0.2, 2), "orbX": (0, 1), "orbY": (0, 1)}
+RANGES = {"pace": (0.5, 2), "endSilence": (1, 60), "pause": (0.3, 10), "hold": (0.3, 10), "orbSize": (0.2, 2), "orbX": (0, 1), "orbY": (0, 1),
+          "silentX": (0, 1), "silentY": (0, 1)}
 
 
 def _valid(key, value):

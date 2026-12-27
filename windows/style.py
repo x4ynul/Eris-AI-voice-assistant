@@ -106,6 +106,10 @@ def draw_icon(p, name, area, color):
     elif name == "pencil":
         line((10, 4), (5, 4), (4, 5), (4, 15), (5, 16), (15, 16), (16, 15), (16, 10))
         line((8, 12), (8.6, 9.4), (15, 3), (17, 5), (10.6, 11.4), (8, 12))
+    elif name == "pane":
+        p.drawRoundedRect(QRectF(2.5, 4, 15, 12), 2.5, 2.5)
+        p.setBrush(color)
+        p.drawRoundedRect(QRectF(5, 6.5, 10, 2.5), 1, 1)
     elif name == "cross":
         line((6, 6), (14, 14))
         line((14, 6), (6, 14))

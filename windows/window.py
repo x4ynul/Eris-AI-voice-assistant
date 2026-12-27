@@ -297,7 +297,7 @@ class SettingsPanel(Glass):
         lines.addWidget(self.short)
         lines.addLayout(row("Not hearing it?", forget, teach))
         extra.setVisible(settings.get("wakeWord"))
-        wake.row(self.wake_label, Switch("wakeWord", "Wake word", lambda on: (extra.setVisible(on), app.update_standby())))
+        wake.row(self.wake_label, Switch("wakeWord", "Wake word", lambda on: (extra.setVisible(on), app.update_standby(), self._phrase_changed())))
         wake.column.addWidget(extra)
         silence = []
         talk.row("Keep talking", Switch("keepListening", "Keep the conversation going", lambda on: silence[0].setEnabled(on)))
@@ -305,12 +305,28 @@ class SettingsPanel(Glass):
         silence[0].setEnabled(settings.get("keepListening"))
         talk.slider("Answer after a pause of", "pause", 0.8, 3, 0.1, "{:.1f} s".format)
         talk.slider("Hold Ctrl for", "hold", 0.6, 3, 0.2, "{:.1f} s".format)
+        quiet = Card()
+        self.silent = Switch("silentMode", "Silent mode", lambda on: app.apply_silent())
+        quiet.row("Silent mode", self.silent)
+        quiet.row("Say", field("silentPhrase", "silent mode", "Phrase for silent mode", self._phrase_changed, 180))
+        self.phrase_note = quiet.note("")
         self._name_wake()
-        return self._page(wake, talk)
+        return self._page(wake, quiet, talk)
+
+    def _phrase_changed(self):
+        own, wakes = settings.get("silentPhrase"), settings.get("wakeWord")
+        is_refused = bool(own) and not wakeword.is_good_phrase(own)
+        phrase, called = own or "silent mode", f"{settings.name()[:18]}, " if wakes else ""
+        self.phrase_note.setText(
+            "This phrase is too short or means something else already, so “silent mode” is used. Try two words that are easy to say." if is_refused else
+            f"“{called}{phrase}” shows answers as text instead of speaking them. “Turn off {phrase}” brings the voice back."
+            + ("" if wakes else " Hold Ctrl to say it."))
+        self.phrase_note.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if is_refused else SMALL)
 
     def _name_wake(self):
         self.wake_label.setText(f"Wake on “{settings.name()[:18]}”")
         self.short.setVisible(len(wakeword.words(settings.name())) < 3)
+        self._phrase_changed()
 
     def _renamed(self):
         self._name_wake()
@@ -631,16 +647,20 @@ class MainWindow(QMainWindow):
             self.stage.setMinimumWidth(340)
             self.settings_panel = SettingsPanel(app, self)
             left, right = Drawer(ConversationPanel(app), 272, True, chat), Drawer(self.settings_panel, 316, False, setup)
-            toggle = lambda name, icon, on: Button(name, None, icon=icon, look="glass", size=(36, 30), checkable=True)
-            self.memory_button = toggle("Memory", "graph", False)
+            toggle = lambda name, icon, hint="": Button(name, None, icon=icon, look="glass", size=(36, 30), hint=hint, checkable=True)
+            self.silent_button = toggle("Silent mode", "pane", "Silent mode: answers as text at the top of the screen, and a button that is always there")
+            self.silent_button.setChecked(settings.get("silentMode"))
+            self.silent_button.clicked.connect(app.set_silent)
+            self.memory_button = toggle("Memory", "graph")
             self.memory_button.toggled.connect(self.stage.show_memory)
             header = QHBoxLayout()
             header.setSpacing(8)
-            header.addSpacing(3 * 36 + 2 * 8)  # as wide as the buttons, so that the name sits in the middle
+            header.addSpacing(4 * 36 + 3 * 8)  # as wide as the buttons, so that the name sits in the middle
             header.addWidget(self.title, 1)
+            header.addWidget(self.silent_button)
             header.addWidget(self.memory_button)
             for name, icon, drawer, key in [("Conversation", "chat", left, "showChat"), ("Settings", "sliders", right, "showSettings")]:
-                button = toggle(name, icon, settings.get(key))
+                button = toggle(name, icon)
                 button.setChecked(settings.get(key))
                 button.toggled.connect(lambda on, d=drawer, k=key: (settings.put(k, on), d.slide(on)))
                 header.addWidget(button)
@@ -660,6 +680,11 @@ class MainWindow(QMainWindow):
         """The switch in the settings and the button by the text box are the same setting."""
         for control in (self.stage.bar.deep, self.settings_panel.deep):
             control.setChecked(settings.get("deepDive"))
+
+    def silent_changed(self):
+        if self.stage:
+            for control in (self.silent_button, self.settings_panel.silent):
+                control.setChecked(settings.get("silentMode"))
 
     def _back_to_orb(self):
         if self.stage and self.app.state.phase != "idle" and self.memory_button.isChecked():

@@ -24,6 +24,8 @@ struct SettingsPanel: View {
     @AppStorage("remember") private var remember = Settings.remembers
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
     @AppStorage("heardAs") private var heardAs = ""
+    @AppStorage("silentMode") private var silentMode = Settings.silentMode
+    @AppStorage("silentPhrase") private var silentPhrase = ""
     @AppStorage("keepListening") private var keepListening = Settings.keepListening
     @AppStorage("endSilence") private var endSilence = Settings.endSilence
     @AppStorage("pause") private var pause = Settings.pause
@@ -131,6 +133,16 @@ struct SettingsPanel: View {
                         Chip(title: "Teach…", action: actions.teach)
                     }
                 }
+            }
+        }
+        card {
+            row("Silent mode") { Toggle("Silent mode", isOn: $silentMode) }
+            row("Say") { SoftField("Phrase for silent mode", "silent mode", $silentPhrase, alignment: .trailing).frame(width: 190) }
+            if silentPhrase.contains(where: { !$0.isWhitespace }), !Silent.allows(silentPhrase) {
+                note("This phrase is too short or means something else already, so “silent mode” is used. Try two words that are easy to say.", color: warning)
+            } else {
+                let own = silentPhrase.trimmingCharacters(in: .whitespaces), phrase = own.isEmpty ? "silent mode" : own
+                note("“\(wakeWord ? "\(assistantName), " : "")\(phrase)” shows answers as text instead of speaking them. “Turn off \(phrase)” brings the voice back.\(wakeWord ? "" : " Hold ⌥ to say it.")")
             }
         }
         card {

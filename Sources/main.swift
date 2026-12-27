@@ -1,7 +1,7 @@
 import Network
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let state = OrbState()
     private let brain = Brain()
     private let listener = Listener()
@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let network = NWPathMonitor()
     private var quitSignal: DispatchSourceSignal?
     private var handsFree = false
+    private var wasCalled = false // by name, not with the key or in the course of a conversation
     private var keepTalking = false
     private var announcements: [String] = [] // answers that arrived while the user was talking or being answered
 
@@ -51,6 +52,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return window
     }()
     private lazy var panel = OrbPanel(state: state) { [weak self] in self?.stop() }
+    private lazy var pane = SilentPanel(state: state) { [weak self] in self?.stop() }
+    private var popUp: PopUp { isSilent ? pane : panel }
+    private var isSilent = false
+    private lazy var silentButton: SilentButtonPanel = {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open Command Centre", action: #selector(openCentre), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Leave Silent Mode", action: #selector(toggleSilent), keyEquivalent: "").target = self
+        return SilentButtonPanel(state: state, menu: menu) { [weak self] in
+            guard let self else { return }
+            if self.state.phase == .idle || self.isReading { self.listen(handsFree: true) } else { self.stop() }
+        }
+    }()
 
     // MARK: Starting up
 
@@ -62,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(withTitle: "Hold ⌥ to talk", action: nil, keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Stop", action: #selector(stop), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Silent Mode", action: #selector(toggleSilent), keyEquivalent: "").target = self
+        menu.delegate = self
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
@@ -89,13 +104,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         listener.onLevel = { [weak self] in if self?.isListening == true { self?.state.level = $0 } }
         listener.onWake = { [weak self] in self?.woke($0) }
+        listener.onReady = { [weak self] in self?.updateStandby() }
         brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background ?? [] }
         brain.onMemoryChange = { [weak self] in self?.state.notes = Memory.all() }
         _ = Settings.store // loading it posts the notification below, which would read it again and deadlock
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.state.objectWillChange.send() // the orb's colour is a setting
             self?.updateStandby()
+            self?.applySilent()
         }
+        applySilent()
 
         // `open Eris.app --args --ask "..." [--typed]` tests everything except the microphone.
         let arguments = CommandLine.arguments
@@ -143,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { panel.orderOut(nil) } // one orb at a time
+    func windowDidBecomeKey(_ notification: Notification) { popUp.orderOut(nil) } // one orb at a time
 
     /// Without a main menu, copy, paste and Command-W do nothing.
     private func mainMenu() -> NSMenu {
@@ -160,6 +178,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return main
     }
 
+    // MARK: Silent mode
+
+    @objc private func toggleSilent() { Settings.store.set(!Settings.silentMode, forKey: "silentMode") }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { menu.items.first { $0.action == #selector(toggleSilent) }?.state = isSilent ? .on : .off }
+
+    /// The setting can change from the menu, the command centre or by voice, so they all end up here.
+    private func applySilent() {
+        let isWanted = Settings.silentMode && Settings.onboarded
+        guard isWanted != isSilent else { return }
+        let wasVisible = state.visible
+        speaker.stop()
+        keepTalking = false
+        popUp.orderOut(nil)
+        isSilent = isWanted
+        if isSilent { silentButton.present() } else { silentButton.orderOut(nil) }
+        if isListening || isTeaching || brain.foreground != nil { // carry on in the other pop-up
+            if wasVisible, !centre.isKeyWindow { popUp.present() }
+        } else {
+            show(.idle, isSilent ? "Silent mode is on. Click the button\(Settings.wakeWord ? " or say my name" : "") to talk." : "Silent mode is off.")
+            settle(after: 3)
+        }
+    }
+
+    /// An answer is on screen in silent mode, which nobody is speaking.
+    private var isReading: Bool { isSilent && speaker.isSpeaking && brain.foreground == nil }
+
     // MARK: Listening
 
     /// The key is being held. Show the orb powering up, then listen.
@@ -171,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.openedByCharge = true
                 self.show(.idle, "")
             }
+            if self.isSilent || !self.speaker.isSpeaking { self.listener.arm() } // after show(), which may leave standby
             let fire = DispatchWorkItem { [weak self] in self?.listen(handsFree: false) }
             self.chargeWork = fire
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0.1, Settings.hold - 0.4), execute: fire)
@@ -187,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if openedByCharge { // let go too early
             openedByCharge = false
             hide()
+        } else {
+            updateStandby() // closes a microphone that was opened ahead
         }
     }
 
@@ -196,11 +244,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         stopTeaching()
         wasInterrupted = speaker.isSpeaking
         speaker.stop()
-        warm()
+        wasCalled = false
         isListening = true
         self.handsFree = handsFree
+        let problem = listener.start(isFresh: wasInterrupted && !isSilent) // before the orb says that it is listening
         show(.listening, "")
-        if let problem = listener.start() {
+        warm()
+        if let problem {
             isListening = false
             report(problem)
         } else if handsFree { finishWhenQuiet() }
@@ -209,7 +259,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The name was heard while standing by. The listener keeps going, so the whole sentence counts.
     private func woke(_ text: String) {
         guard !isListening, !isTeaching else { return }
+        speaker.stop() // in silent mode an answer may still be on screen
         warm()
+        wasCalled = true
         wasInterrupted = false
         isListening = true
         handsFree = true
@@ -220,35 +272,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Gets the AI and the voice ready while the user is still talking.
     private func warm() {
         brain.warm()
-        speaker.warm()
+        if !isSilent { speaker.warm() }
     }
 
     /// Waits for a pause after speech, or gives up if nothing is said.
     private func finishWhenQuiet() {
+        let wait = state.caption.isEmpty ? Settings.endSilence : Settings.pause
+        finishWhenQuiet(after: wait, wait: wait, patience: 5)
+    }
+
+    /// `patience` is for a voice without new words: recognition can lag, but music would keep it waiting for ever.
+    private func finishWhenQuiet(after delay: Double, wait: Double, patience: Double) {
         quietWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isListening else { return }
+            let more = min(wait - self.listener.quiet, patience)
+            if more > 0.05 { return self.finishWhenQuiet(after: more, wait: wait, patience: patience - more) }
             self.isListening = false
             self.state.level = 0
+            if !self.state.caption.isEmpty { self.state.phase = .thinking }
             self.listener.finish { [weak self] in self?.heard($0) }
         }
         quietWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (state.caption.isEmpty ? Settings.endSilence : Settings.pause), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    private func heard(_ text: String) {
+    private func heard(_ transcript: String) {
+        let text = wasCalled ? WakeWord.corrected(transcript) : transcript
         if text.isEmpty {
             deepNext = false
             if announcements.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if halt(text) {
+        } else if silent(text) || halt(text) {
             return
         } else if Brain.isOnlyDeepDive(text) {
             deepNext = true
             show(.speaking, "Deep dive it is. What should I look into?")
             speaker.say(state.caption)
-            keepTalking = true
+            keepTalking = !isSilent
         } else {
             ask(text)
         }
@@ -257,7 +319,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func typed(_ text: String) -> Bool {
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
-        return halt(text) || ask(text, typed: true)
+        return silent(text) || halt(text) || ask(text, typed: true)
+    }
+
+    /// "Turn on silent mode", handled here because the AI can't.
+    private func silent(_ text: String) -> Bool {
+        guard let isWanted = Silent.wanted(by: text) else { return false }
+        if isWanted == isSilent {
+            fallSilent()
+            show(brain.foreground == nil ? .idle : .thinking, isSilent ? "Silent mode is already on. Say “turn off \(Settings.silentPhrase)” to leave it." : "Silent mode is already off.")
+            if brain.foreground == nil { settle(after: 3) }
+        } else {
+            brain.moveToBackground() // whatever it was doing may finish
+            Settings.store.set(isWanted, forKey: "silentMode")
+        }
+        return true
     }
 
     /// Handles "stop", "never mind" and "cancel…". Background work only ends if the user clearly means it.
@@ -288,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Listens for the name whenever the assistant is not listening or speaking already.
     private func updateStandby() {
-        if Settings.wakeWord, Settings.onboarded, !isListening, !isTeaching, !speaker.isSpeaking { listener.standBy() } else { listener.leaveStandby() }
+        if Settings.wakeWord, Settings.onboarded, !isListening, !isTeaching, isSilent || !speaker.isSpeaking { listener.standBy() } else { listener.leaveStandby() }
     }
 
     /// Learns how the recogniser spells the name in this user's voice.
@@ -326,9 +402,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Answering
 
-    /// Returns false if the request was turned down.
-    @discardableResult
-    private func ask(_ text: String, typed: Bool = false) -> Bool {
+    /// Stops speaking and listening, because something was typed.
+    private func fallSilent() {
         speaker.stop()
         if isTeaching {
             stopTeaching()
@@ -339,13 +414,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             listener.stop()
         }
         keepTalking = false
+    }
+
+    /// Returns false if the request was turned down.
+    @discardableResult
+    private func ask(_ text: String, typed: Bool = false) -> Bool {
+        fallSilent()
         if brain.background.count + (brain.foreground == nil ? 0 : 1) > 3 {
             return refuse(text, typed, "I've already got four things on the go. Let me finish one first.")
         }
         if Settings.provider != .local, network.currentPath.status == .unsatisfied {
             return refuse(text, typed, "I can't reach the internet right now.")
         }
-        speaker.warm()
+        if !isSilent { speaker.warm() }
         let recent = state.log.suffix(8).map { "\($0.fromUser ? "User" : "You"): \($0.text.prefix(500))" }.joined(separator: "\n")
         state.log.append(Entry(fromUser: true, text: text))
         let deep = Settings.deepDive || deepNext || Brain.asksForDeepDive(text)
@@ -379,19 +460,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let unsaid = String(Memory.visible(job.streamed, isComplete: true).dropFirst(job.spoken))
             if unsaid.contains(where: \.isLetter) { announcements.append(unsaid) }
         case .tool(let detail):
-            if !job.isBackground, !isListening, !speaker.isSpeaking { show(.thinking, detail) }
+            // Only long work shows its steps.
+            if !job.isBackground, !isListening, !speaker.isSpeaking, Date().timeIntervalSince(job.started) > 8 { show(.thinking, detail) }
         case .done(let error):
-            if job.isBackground {
+            if job.isBackground, job.isQuiet, job.answer.isEmpty, error == nil {
+                state.log.append(Entry(fromUser: false, text: "Done: \(job.prompt)"))
+            } else if job.isBackground {
                 let answer = error ?? (job.answer.isEmpty ? "I've finished: \(job.prompt)" : job.answer)
                 state.log.append(Entry(fromUser: false, text: answer))
                 announcements.append(answer)
                 if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil {
                     settle()
-                    keepTalking = job.isResumed && !typed && Settings.keepListening // it may have asked something
+                    keepTalking = job.isResumed && !typed && Settings.keepListening && !isSilent // it may have asked something
                 }
             } else if let error {
                 state.log.append(Entry(fromUser: false, text: error))
                 if isListening { announcements.append(error) } else { report(error) }
+            } else if job.isQuiet, job.answer.isEmpty { // a simple command: doing it was the answer
+                state.log.append(Entry(fromUser: false, text: "Done."))
+                guard !isListening else { return }
+                keepTalking = !typed && Settings.keepListening && !isSilent
+                show(.idle, "Done")
+                settle(after: 1.2)
             } else if job.answer.isEmpty, !isListening {
                 state.log.append(Entry(fromUser: false, text: "Got it.")) // it only saved a note
                 report("Got it.")
@@ -407,7 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let end = isComplete ? reply.count : completeSentences(reply)
         guard end > job.spoken else { return }
         let new = String(reply.prefix(end).dropFirst(job.spoken))
-        keepTalking = !typed && Settings.keepListening
+        keepTalking = !typed && Settings.keepListening && !isSilent
         show(.speaking, reply.prefix(end).filter { !"*`".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines), replacing: job.spoken == 0)
         job.spoken = end
         speaker.say(new)
@@ -455,17 +545,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.phase = phase
         if replacing, caption != state.caption { state.captionID += 1 }
         state.caption = caption
-        if !centre.isKeyWindow, !state.visible || !panel.isVisible { panel.present() }
+        if !centre.isKeyWindow, !state.visible || !popUp.isVisible { popUp.present() }
         state.visible = true
-        if phase == .speaking { listener.leaveStandby() } else { updateStandby() }
+        if phase == .speaking, !isSilent { listener.leaveStandby() } else { updateStandby() }
     }
 
-    private func hide() {
-        if panel.isDragging { return settle(after: 1) }
+    private func hide(atOnce: Bool = false) {
+        if !atOnce, popUp.isBusy, state.visible { return settle(after: 1.5) } // being moved or read
         state.visible = false
         state.phase = .idle
         hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
+        let work = DispatchWorkItem { [weak self] in self?.popUp.orderOut(nil) }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
         updateStandby()
@@ -483,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         listener.stop()
         if let job = brain.foreground { brain.cancel(job) }
         speaker.stop()
-        hide()
+        hide(atOnce: true)
     }
 
     private func newConversation() {
@@ -495,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Shows the pop-up for a moment while its size or position is being changed.
     private func previewOrb() {
-        guard state.phase == .idle else { return }
+        guard state.phase == .idle, !isSilent else { return }
         panel.present()
         state.visible = true
         settle(after: 2)
@@ -546,6 +636,21 @@ func selfCheck() {
     precondition(Memory.visible("Hi. <Remember name=\"X\"/>There. <forget name=\"Rex\">Rex</forget>") == "Hi. There. ")
     precondition(Memory.parse("# Rex\r\nAlso: my dog\r\n\r\nCollie.\r\n", name: "x") == Note(name: "Rex", also: ["my dog"], facts: "Collie."))
     precondition(Memory.visible("2 < 3") == "2 < 3")
+    func silent(_ text: String, _ phrase: String = "silent mode") -> Bool? { Silent.wanted(by: text, phrase: phrase, name: "Eris", learned: []) }
+    for yes in ["Eris, silent mode", "Turn on silent mode, please.", "go into silence mode", "I want silent mode", "I'd like silent mode", "turn silent mode back on", "turn on silent mood", "Can you switch to silent mode?", "put yourself in silent mode", "turn on the silent mode right now", "go silent"] { precondition(silent(yes) == true, yes) }
+    for no in ["Turn silent mode off", "turn of silent mode", "Eris, exit silent mode", "get out of silent mode", "cancel silent mode", "switch back from silent mode", "turn off the silent mode, thanks", "stop silent mode", "I'm done with silent mode"] { precondition(silent(no) == false, no) }
+    for other in ["What is silent mode?", "don't turn on silent mode", "put my phone in silent mode", "put it in silent mode", "can I use silent mode", "can you use silent mode", "would you like silent mode", "silent", "open Notes"] { precondition(silent(other) == nil, other) }
+    precondition(silent("Eris, go dark", "go dark") == true && silent("turn off go dark", "go dark") == false && silent("stop go dark", "go dark") == false && silent("silent mode", "go dark") == true && silent("why did it go dark", "go dark") == nil)
+    precondition(silent("open notes", "notes") == nil && silent("stop the music", "music") == nil && silent("turn off silent mode", "silent") == false && silent("hush", "Eris hush") == true)
+    for good in ["Library mode", "go dark", "whisper", "Eris hush", "silent mood lighting", "silent", "Café Mode", "don't speak"] { precondition(Silent.allows(good), good) }
+    for bad in ["stop", "a", "", "Eris", "open", "read", "turn off", "thank you", "yes", "deep dive", "what", "please", "music", "lights", "scroll down", "quiet again", "hush now"] { precondition(!Silent.allows(bad), bad) }
+    precondition(corrected("Paris silent mode") == "Eris, silent mode" && corrected("Where is the silent mode") == "Where is the silent mode")
+    precondition(Memory.visible("<quiet/>", isComplete: true).isEmpty && Memory.visible("`<quiet/>`.", isComplete: true).isEmpty && Memory.visible("<quiet>Done</quiet>", isComplete: true).isEmpty && Memory.visible("Nine. <quiet", isComplete: true) == "Nine. " && Memory.visible("<quiet/>.\n").isEmpty && Memory.visible("<qui").isEmpty && Memory.visible("Hi. <quiet/>") == "Hi. ")
+    func corrected(_ text: String) -> String { WakeWord.corrected(text, name: "Eris", learned: []) }
+    precondition(corrected("Where is scroll down a bit?") == "Eris, scroll down a bit?" && corrected("Hey Siri, what's the weather?") == "Eris, what's the weather?" )
+    var heard = Transcript(); heard.update("Set a timer for five minutes"); heard.keep(); heard.update("set a timer for ten minutes too")
+    precondition(heard.text == "Set a timer for five minutes set a timer for ten minutes too")
+    for other in ["Paris.", "Paris would be nice", "Eric will be late", "Where is my phone?", "Here is what I think", "Paris is lovely", "Eric opened it", "Here is", "Eris, open Notes"] { precondition(corrected(other) == other, other) }
     let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
     precondition(Memory.parse(Memory.text(rex), name: "x") == rex && rex.links == ["park vet"])
     precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))
