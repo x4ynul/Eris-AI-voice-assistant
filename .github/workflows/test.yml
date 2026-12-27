@@ -1,0 +1,60 @@
+# Checks both versions. The Windows installer is also tried when started by hand and before a release.
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash -n install.sh
+      - run: ./build.sh
+      - name: It also works elsewhere, and under another name
+        run: |
+          eris=build/Eris.app/Contents/MacOS/Eris
+          for zone in Asia/Tokyo Europe/Berlin America/New_York Pacific/Kiritimati; do TZ=$zone $eris --self-check; done
+          for place in th_TH ja_JP@calendar=japanese ar_SA; do $eris -AppleLocale $place --self-check; done
+          $eris -assistantName Friday --self-check
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r windows/requirements.txt
+      - run: python windows/eris.py --self-check
+      - name: Every part loads
+        run: python -c "import sys; sys.path.insert(0, 'windows'); import audio, listener, memorymap, orb, silent, speaker, window"
+      - name: The installer has no syntax errors
+        shell: powershell
+        run: |
+          $errors = $null
+          [Management.Automation.Language.Parser]::ParseFile("$pwd\windows\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; exit 1 }
+
+  install-windows:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    continue-on-error: true # a preview: it must not hold up the Mac version
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File windows\install.ps1
+      - name: It is still running
+        shell: powershell
+        run: |
+          Start-Sleep 15
+          Get-Content "$env:LOCALAPPDATA\Eris\eris.log" -ErrorAction SilentlyContinue
+          Get-Process pythonw

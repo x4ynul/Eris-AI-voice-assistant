@@ -71,6 +71,7 @@ struct CommandCentre: View {
     private var header: some View {
         HStack(spacing: 8) {
             Spacer()
+            if let update = state.update { Chip(title: "Update to \(update)…", symbol: "arrow.down.circle", action: Updates.install).help("Opens Terminal and installs it. Eris restarts.") }
             toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")
             toggle("Activity", "clock.arrow.circlepath", $showActivity)
             toggle("Memory", "point.3.connected.trianglepath.dotted", $showMemory)

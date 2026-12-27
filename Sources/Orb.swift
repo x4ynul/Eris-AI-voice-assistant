@@ -34,6 +34,7 @@ final class OrbState: ObservableObject {
     @Published var talks: [Talk] = [] // saved conversations
     @Published var acts: [Act] = [] // what it did
     @Published var isConfirming = false // the key is being held to allow something
+    @Published var update: String? // a newer version
     @Published var notes: [Note] = [] // the long-term memory
     @Published var tasks: [Job] = [] // running in the background
     var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode

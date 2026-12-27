@@ -2,17 +2,18 @@ import Foundation
 
 /// Everything the user can change. Read when needed, so changes apply to the next request.
 enum Settings {
+    static let defaults: [String: Any] = [
+        "onboarded": false, "assistantName": "Eris", "userName": "",
+        "voice": "lily", "pace": 1.05,
+        "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
+        "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
+        "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
+        "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
+        "remember": true, "saveTalks": true, "readCalendar": false, "readMail": false, "findUpdates": true, "showChat": true, "showSettings": false,
+        "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
+    ]
     static let store: UserDefaults = {
-        UserDefaults.standard.register(defaults: [
-            "onboarded": false, "assistantName": "Eris", "userName": "",
-            "voice": "lily", "pace": 1.05,
-            "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
-            "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
-            "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
-            "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-            "remember": true, "saveTalks": true, "readCalendar": false, "readMail": false, "showChat": true, "showSettings": false,
-            "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
-        ])
+        UserDefaults.standard.register(defaults: defaults)
         // A damaged setting goes back to its default.
         let ranges: [String: ClosedRange<Double>] = ["pace": 0.5...2, "endSilence": 1...60, "pause": 0.3...10, "hold": 0.3...10,
                                                      "orbSize": 0.2...2, "orbX": 0...1, "orbY": 0...1, "silentX": 0...1, "silentY": 0...1]

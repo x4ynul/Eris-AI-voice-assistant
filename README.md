@@ -2,6 +2,10 @@
 
 A voice assistant for Mac and Windows that does things instead of just talking about them. Say its name, and a glowing orb appears, listens, answers out loud, and gets on with the job: opening apps, working with files, searching the web, writing research reports.
 
+![Eris answers a question about tomorrow, then asks before it deletes files](docs/demo.gif)
+
+*The Mac app's own interface, with an invented conversation.*
+
 - **Your AI.** Works with Claude, ChatGPT, or a model running on your own computer.
 - **Your name for it.** It asks what you want to call it the first time it opens.
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
@@ -17,11 +21,11 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash
 ```
 
-You need a Mac with Apple silicon and macOS 15 or later. The installer downloads about 400 MB for the voice, builds the app, and puts it in `~/Applications`. The voice uses about 1 GB of memory while in use and unloads after ten quiet minutes. Run the same command to update.
+You need a Mac with Apple silicon and macOS 15 or later. The installer downloads the latest release and about 400 MB for the voice, and puts Eris in `~/Applications`. The voice uses about 1 GB of memory while in use and unloads after ten quiet minutes. At every start and once a day, Eris asks GitHub whether there is a newer release, and shows **Update** at the top of its window if so. The same command also updates it. The app is not signed with an Apple certificate, which is why there is no ready-made download to double-click.
 
-### Windows (experimental)
+### Windows (preview)
 
-The Windows version has not been tested on a real PC yet. Please [report](https://github.com/x4ynul/Eris-AI-voice-assistant/issues) what breaks. In PowerShell:
+The Windows version is behind the Mac version and has not been used on a real PC yet: it lacks the app's own safety checks, instant commands, "look at this", saved conversations, calendar and email. Please [report](https://github.com/x4ynul/Eris-AI-voice-assistant/issues) what breaks. In PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
@@ -33,7 +37,7 @@ You need 64-bit Windows 10 (1809) or later on an Intel or AMD processor. The ins
 
 When Eris opens, it asks for a name and which AI to use. If that AI still needs installing or signing in, press **Set up…** and it opens Terminal or PowerShell on the right command.
 
-macOS then asks for two permissions: the microphone and speech recognition. To click, type, scroll, change the brightness or control music, it also needs Accessibility: switch it on in the settings. Windows does not ask, but **Settings > Privacy & security > Microphone** must let desktop apps use it.
+On a Mac, the next page asks for what macOS has to allow: the microphone, speech recognition and, if you want Eris to click, type, scroll, change the brightness or control music, Accessibility. Then it asks you to try it with "What time is it?", which works without the AI. Windows does not ask, but **Settings > Privacy & security > Microphone** must let desktop apps use it.
 
 ## Use
 
@@ -95,6 +99,7 @@ With ChatGPT, a local model or on Windows, Eris is told to ask first, but that i
 - What you ask is sent to the AI you chose, which may keep a record. Claude Code and Codex also save conversations on your computer.
 - Eris checks only whether the talk key is held on its own. It never records what you type. See [HoldKey.swift](Sources/HoldKey.swift) and [holdkey.py](windows/holdkey.py).
 - macOS remembers the microphone permission by Eris's name, not by a paid Apple certificate. Malicious software already on your Mac could copy that name to use the permission.
+- On a Mac, looking for updates shows GitHub your internet address and that you use Eris, but nothing about your requests. Switch it off with **Look for updates** in the settings.
 - With Bluetooth headphones, an open microphone can lower the sound quality of your music.
 
 ## Build it yourself
@@ -104,9 +109,11 @@ With ChatGPT, a local model or on Windows, Eris is told to ask first, but that i
 ./install.sh   # also sets up the voice and installs the app
 ```
 
-There is no Xcode project: just Swift files in `Sources` and one Python file for the voice.
+This needs Apple's command line tools: `xcode-select --install`. There is no Xcode project: just Swift files in `Sources` and one Python file for the voice.
 
 The Windows version is a separate Python app in [windows](windows). It shares only the voice with the Mac app. From a checkout, run `powershell -ExecutionPolicy Bypass -File windows\install.ps1`.
+
+GitHub checks both versions after every change. [phrases.json](tests/phrases.json) holds sentences that both have to understand in the same way. To publish a version, change [VERSION](VERSION) and push a tag such as `v1.1.0`: GitHub builds the Mac app, adds it to a release, installs it from there, and only then makes it the latest one. It also tries the Windows installer, but a failure there does not stop the release.
 
 To add another AI, change [Provider.swift](Sources/Provider.swift) and [provider.py](windows/provider.py): how to run it, and how to read its output.
 

@@ -1,0 +1,120 @@
+{
+ "deep dive": [
+  "Eris, do a deep-dive on batteries",
+  "Deep dive into electric bikes",
+  "Give me a deep dive on that",
+  "compare these two phones, deep dive",
+  "I want a deep dive",
+  "compare these, deep dive"
+ ],
+ "no deep dive": [
+  "dive deep into the sea",
+  "Don't do a deep dive, just a quick answer",
+  "What is a deep dive?",
+  "Book a deep dive in the Red Sea",
+  "no need for a deep dive on this"
+ ],
+ "silent mode on": [
+  "Eris, silent mode",
+  "Turn on silent mode, please.",
+  "go into silence mode",
+  "I want silent mode",
+  "I'd like silent mode",
+  "turn silent mode back on",
+  "turn on silent mood",
+  "Can you switch to silent mode?",
+  "put yourself in silent mode",
+  "turn on the silent mode right now",
+  "go silent"
+ ],
+ "silent mode off": [
+  "Turn silent mode off",
+  "turn of silent mode",
+  "Eris, exit silent mode",
+  "get out of silent mode",
+  "cancel silent mode",
+  "switch back from silent mode",
+  "turn off the silent mode, thanks",
+  "stop silent mode",
+  "I'm done with silent mode"
+ ],
+ "not silent mode": [
+  "What is silent mode?",
+  "don't turn on silent mode",
+  "put my phone in silent mode",
+  "put it in silent mode",
+  "can I use silent mode",
+  "can you use silent mode",
+  "would you like silent mode",
+  "silent",
+  "open Notes"
+ ],
+ "silent phrase": [
+  "Library mode",
+  "go dark",
+  "whisper",
+  "Eris hush",
+  "silent mood lighting",
+  "silent",
+  "Café Mode",
+  "don't speak"
+ ],
+ "no silent phrase": [
+  "stop",
+  "a",
+  "",
+  "Eris",
+  "open",
+  "read",
+  "turn off",
+  "thank you",
+  "yes",
+  "deep dive",
+  "what",
+  "please",
+  "music",
+  "lights",
+  "scroll down",
+  "quiet again",
+  "hush now"
+ ],
+ "unchanged": [
+  "Harris, can you help",
+  "Paris.",
+  "Paris would be nice",
+  "Eric will be late",
+  "Where is my phone?",
+  "Here is what I think",
+  "Paris is lovely",
+  "Eric opened it",
+  "Here is",
+  "Eris, open Notes",
+  "Eric, can you pass the salt?",
+  "Harris, how are you",
+  "Where is the silent mode"
+ ],
+ "called by name": [
+  "What's the weather like, Eris?",
+  "Iris, open Notes",
+  "Hey Ares what's up"
+ ],
+ "not called by name": [
+  "I flew to Paris with Eric",
+  "What's the weather like?"
+ ],
+ "corrected": {
+  "Where is scroll down a bit?": "Eris, scroll down a bit?",
+  "Hey Siri, what's the weather?": "Eris, what's the weather?",
+  "Terrace silent mode": "Eris, silent mode",
+  "Erase, open Notes": "Eris, open Notes"
+ },
+ "no stop": [
+  "What's the next stop?",
+  "open Notes"
+ ],
+ "stops talking": [
+  "Be quiet",
+  "Never mind.",
+  "That's enough"
+ ]
+}

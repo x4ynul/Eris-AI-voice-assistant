@@ -37,7 +37,9 @@ function Install-Eris($Checkout) {
         Say 'Downloading Eris'
         $download = Join-Path ([IO.Path]::GetTempPath()) "eris-$([guid]::NewGuid())"
         New-Item -ItemType Directory $download | Out-Null
-        Invoke-WebRequest "https://github.com/$repo/archive/refs/heads/main.zip" -OutFile "$download\eris.zip" -UseBasicParsing
+        # The latest release, or the newest code if there is none.
+        $ref = try { "tags/$((Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -UseBasicParsing).tag_name)" } catch { if ($_.Exception.Response.StatusCode -ne 404) { throw }; 'heads/main' }
+        Invoke-WebRequest "https://github.com/$repo/archive/refs/$ref.zip" -OutFile "$download\eris.zip" -UseBasicParsing
         Expand-Archive "$download\eris.zip" $download
         $source = (Get-ChildItem $download -Directory | Select-Object -First 1).FullName
     }

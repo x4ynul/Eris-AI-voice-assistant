@@ -170,7 +170,7 @@ enum Lookup: Equatable {
     static func list(_ messages: [Message], _ words: String?, _ count: Int) -> String {
         let all = messages.sorted { $0.date > $1.date }, found = words.map { words in all.filter { has(words, in: "\($0.sender) \($0.subject)") } } ?? all
         let shown = found.prefix(30).map { mail in
-            "number \(mail.id) | \(mail.date.formatted(.iso8601.year().month().day())) \(mail.date.formatted(date: .omitted, time: .shortened)) | \(mail.isRead ? "read" : "unread") | from \(flat(mail.sender)) | \(flat(mail.subject))"
+            "number \(mail.id) | \(mail.date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())) \(mail.date.formatted(date: .omitted, time: .shortened)) | \(mail.isRead ? "read" : "unread") | from \(flat(mail.sender)) | \(flat(mail.subject))"
         }
         return list(shown + (found.count > 30 ? ["… and \(found.count - 30) more, \(found.count(where: { !$0.isRead })) unread in all"] : []))
             + "\n(Only the latest \(count) messages of each inbox were looked at.)"

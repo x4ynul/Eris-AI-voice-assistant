@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.state.log.append(Entry(fromUser: false, text: "My voice isn't working, so I'll show my answers instead. Running the install command again should fix it."))
         }
         network.start(queue: .main)
+        Updates.start { [weak self] in self?.state.update = $0 }
         // The installer and a shutdown end the app this way. Quit properly, or a running AI would carry on unseen.
         signal(SIGTERM, SIG_IGN)
         quitSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -154,17 +155,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func startListening() {
+    private func startListening(asks: Bool = true) {
         HoldKey.start(onArm: { [weak self] in self?.armed() }, onRelease: { [weak self] in self?.released() })
-        Listener.requestPermissions { [weak self] in self?.updateStandby() }
+        if asks { Listener.requestPermissions { [weak self] in self?.updateStandby() } } else { updateStandby() }
     }
 
     /// The first-launch questions have been answered.
     private func begin() {
         Settings.store.set(true, forKey: "onboarded")
         centre.title = Settings.assistantName
-        startListening()
-        let hello = "Hi\(Settings.userName.isEmpty ? "" : ", \(Settings.userName)"). I'm \(Settings.assistantName). Good to meet you."
+        startListening(asks: false) // the page before did
+        Updates.look()
+        // Telling the time needs no AI, so this tries only the key, the microphone, the recognition and the voice.
+        let trial = !Listener.mayListen ? "I can't hear you yet, so type to me below." : Settings.wakeWord ? "Try me: say, \(Settings.assistantName), what time is it?"
+            : "Try me: hold the Option key for two seconds, then ask me what time it is."
+        let hello = "Hi\(Settings.userName.isEmpty ? "" : ", \(Settings.userName)"). I'm \(Settings.assistantName). \(trial)"
         show(.speaking, hello)
         speaker.say(hello)
     }
@@ -866,7 +871,47 @@ func completeSentences(_ text: String) -> Int {
     text.ranges(of: #/[.!?]["”’)]*\s/#).last.map { text.distance(from: text.startIndex, to: $0.upperBound) } ?? 0
 }
 
+/// Unlike Swift's own, this says what is wrong in a finished build too, and leaves no crash report.
+func precondition(_ isRight: @autoclosure () -> Bool, _ problem: @autoclosure () -> String = "", line: Int = #line) {
+    if isRight() { return }
+    print("self-check failed (main.swift:\(line)) \(problem())")
+    exit(1)
+}
+
+/// The same phrases are checked on Windows, so that both understand people alike.
+func phraseCheck(_ file: String) throws {
+    guard let all = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any] else { preconditionFailure("\(file) can't be read") }
+    var wrong: [String] = [], unused = Set(all.keys)
+    func check(_ kind: String, _ isRight: (String) -> Bool) {
+        unused.remove(kind)
+        guard let phrases = all[kind] as? [String], !phrases.isEmpty else { return wrong.append("nothing under “\(kind)”") }
+        wrong += phrases.filter { !isRight($0) }.map { "\(kind): \($0)" }
+    }
+    func silent(_ text: String) -> Bool? { Silent.wanted(by: text, phrase: "silent mode", name: "Eris", learned: []) }
+    func corrected(_ text: String) -> String { WakeWord.corrected(text, name: "Eris", learned: []) }
+    check("deep dive") { Brain.asksForDeepDive($0) }
+    check("no deep dive") { !Brain.asksForDeepDive($0) }
+    check("silent mode on") { silent($0) == true }
+    check("silent mode off") { silent($0) == false }
+    check("not silent mode") { silent($0) == nil }
+    check("silent phrase", Silent.allows)
+    check("no silent phrase") { !Silent.allows($0) }
+    check("called by name") { WakeWord.isIn($0, name: "Eris", learned: []) }
+    check("not called by name") { !WakeWord.isIn($0, name: "Eris", learned: []) }
+    check("stops talking") { Halt($0, name: "Eris", learned: []) == .quiet }
+    check("no stop") { Halt($0, name: "Eris", learned: []) == nil }
+    check("unchanged") { corrected($0) == $0 }
+    let pairs = all["corrected"] as? [String: String] ?? [:]
+    wrong += pairs.filter { corrected($0) != $1 }.map { "corrected: \($0.key)" }
+    precondition(!pairs.isEmpty && unused == ["corrected"], "phrases that nothing checks: \(unused)")
+    precondition(wrong.isEmpty, wrong.joined(separator: "\n"))
+    print("phrases passed")
+}
+
 func selfCheck() {
+    // The same result whatever the user has chosen. Other arguments, such as a region, stay.
+    let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain).merging(Settings.defaults) { $1 }
+    UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
     func parse(_ provider: Provider, _ s: String) -> [BrainEvent] { provider.parse(Data(s.utf8)) }
     precondition(parse(.claude, #"{"type":"system","subtype":"init","session_id":"a"}"#) == [.session("a")])
     precondition(parse(.claude, #"{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},{"type":"tool_use","name":"Bash","input":{"description":"Open Safari"}}]}}"#)
@@ -877,12 +922,6 @@ func selfCheck() {
     precondition(parse(.claude, #"{"type":"result","is_error":false,"result":"Hi"}"#) == [.done(error: nil)])
     precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"boom"}"#) == [.done(error: "boom")])
     precondition(parse(.claude, "not json") == [])
-    for yes in ["Eris, do a deep-dive on batteries", "Deep dive into electric bikes", "Give me a deep dive on that", "compare these two phones, deep dive", "I want a deep dive"] {
-        precondition(Brain.asksForDeepDive(yes), yes)
-    }
-    for no in ["dive deep into the sea", "Don't do a deep dive, just a quick answer", "What is a deep dive?", "Book a deep dive in the Red Sea", "no need for a deep dive on this"] {
-        precondition(!Brain.asksForDeepDive(no), no)
-    }
     func halt(_ text: String) -> Halt? { Halt(text, name: "Eris", learned: []) }
     precondition(halt("Eris, please stop") == .everything && halt("Stop it") == .everything && halt("Be quiet") == .quiet && halt("Never mind.") == .quiet && halt("That's enough") == .quiet)
     precondition(halt("cancel that") == .cancel("") && halt("stop that") == .cancel("") && halt("can you stop") == .everything && halt("stop everything you're doing") == .everything && halt("cancel all tasks") == .everything && halt("stop right now") == .everything && halt("stop the music") == .cancel("music") && halt("cancel the research task") == .cancel("research"))
@@ -898,20 +937,15 @@ func selfCheck() {
     precondition(Memory.parse("# Rex\r\nAlso: my dog\r\n\r\nCollie.\r\n", name: "x") == Note(name: "Rex", also: ["my dog"], facts: "Collie."))
     precondition(Memory.visible("2 < 3") == "2 < 3")
     func silent(_ text: String, _ phrase: String = "silent mode") -> Bool? { Silent.wanted(by: text, phrase: phrase, name: "Eris", learned: []) }
-    for yes in ["Eris, silent mode", "Turn on silent mode, please.", "go into silence mode", "I want silent mode", "I'd like silent mode", "turn silent mode back on", "turn on silent mood", "Can you switch to silent mode?", "put yourself in silent mode", "turn on the silent mode right now", "go silent"] { precondition(silent(yes) == true, yes) }
-    for no in ["Turn silent mode off", "turn of silent mode", "Eris, exit silent mode", "get out of silent mode", "cancel silent mode", "switch back from silent mode", "turn off the silent mode, thanks", "stop silent mode", "I'm done with silent mode"] { precondition(silent(no) == false, no) }
-    for other in ["What is silent mode?", "don't turn on silent mode", "put my phone in silent mode", "put it in silent mode", "can I use silent mode", "can you use silent mode", "would you like silent mode", "silent", "open Notes"] { precondition(silent(other) == nil, other) }
     precondition(silent("Eris, go dark", "go dark") == true && silent("turn off go dark", "go dark") == false && silent("stop go dark", "go dark") == false && silent("silent mode", "go dark") == true && silent("why did it go dark", "go dark") == nil)
     precondition(silent("open notes", "notes") == nil && silent("stop the music", "music") == nil && silent("turn off silent mode", "silent") == false && silent("hush", "Eris hush") == true)
-    for good in ["Library mode", "go dark", "whisper", "Eris hush", "silent mood lighting", "silent", "Café Mode", "don't speak"] { precondition(Silent.allows(good), good) }
-    for bad in ["stop", "a", "", "Eris", "open", "read", "turn off", "thank you", "yes", "deep dive", "what", "please", "music", "lights", "scroll down", "quiet again", "hush now"] { precondition(!Silent.allows(bad), bad) }
     precondition(corrected("Terrace silent mode") == "Eris, silent mode" && corrected("Where is the silent mode") == "Where is the silent mode")
     precondition(Memory.visible("<quiet/>", isComplete: true).isEmpty && Memory.visible("`<quiet/>`.", isComplete: true).isEmpty && Memory.visible("<quiet>Done</quiet>", isComplete: true).isEmpty && Memory.visible("Nine. <quiet", isComplete: true) == "Nine. " && Memory.visible("<quiet/>.\n").isEmpty && Memory.visible("<qui").isEmpty && Memory.visible("Hi. <quiet/>") == "Hi. ")
     func corrected(_ text: String) -> String { WakeWord.corrected(text, name: "Eris", learned: []) }
     precondition(corrected("Where is scroll down a bit?") == "Eris, scroll down a bit?" && corrected("Hey Siri, what's the weather?") == "Eris, what's the weather?")
     var heard = Transcript(); heard.update("Set a timer for five minutes"); heard.keep(); heard.update("set a timer for ten minutes too")
     precondition(heard.text == "Set a timer for five minutes set a timer for ten minutes too")
-    for other in ["Eric, open the door", "Paris, play something", "Harris, can you help", "Paris.", "Paris would be nice", "Eric will be late", "Where is my phone?", "Here is what I think", "Paris is lovely", "Eric opened it", "Here is", "Eris, open Notes"] { precondition(corrected(other) == other, other) }
+    for other in ["Eric, open the door", "Paris, play something"] { precondition(corrected(other) == other, other) } // Windows still takes these as its name
     let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
     precondition(Memory.parse(Memory.text(rex), name: "x") == rex && rex.links == ["park vet"])
     precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))
@@ -941,6 +975,7 @@ func selfCheck() {
     interruptionCheck()
     extrasCheck()
     lookupCheck()
+    precondition(Updates.isNewer("v1.10.0", than: "1.9.2") && Updates.isNewer("1.2", than: "1.1.9") && !Updates.isNewer("v1.1.0", than: "1.1.0") && !Updates.isNewer("1.1", than: "1.1.0") && !Updates.isNewer("nightly; rm", than: "1.0"))
     precondition(!WakeWord.isIn("I flew to Paris with Eric", name: "Eris", learned: []))
     precondition(!WakeWord.isIn("Iris, open Notes", name: "Friday", learned: []))
     precondition(WakeWord.isIn("hey my man do it", name: "Maimun", learned: ["my man"]))
@@ -1100,7 +1135,7 @@ func extrasCheck() {
 
 /// Nothing here opens the real calendar or Mail.
 func lookupCheck() {
-    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date { Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
+    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date { Calendar(identifier: .gregorian).date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
     precondition(Lookup("eris-calendar 2027-01-03 2027-01-09") == .events(from: date(2027, 1, 3), to: date(2027, 1, 9)) && Lookup("eris-calendar 2027-01-03") == .events(from: date(2027, 1, 3), to: date(2027, 1, 3)))
     precondition(Lookup("eris-calendar find \"team lunch\"") == .findEvents("team lunch") && Lookup("eris-mail") == .inbox && Lookup(" eris-mail find anna ") == .findMail("anna") && Lookup("eris-mail read 42") == .readMail(42))
     precondition(Lookup("eris-calendar \"2027-01-03\" 2>/dev/null") == Lookup("eris-calendar 2027-01-03") && Lookup("eris-calendar today") == Lookup("eris-calendar") && Lookup("eris-mail find \"Q&A\"") == .findMail("Q&A"))
@@ -1207,8 +1242,9 @@ signal(SIGPIPE, SIG_IGN) // a helper that quits early must not take the app with
 setvbuf(stdout, nil, _IOLBF, 0)
 let delegate = AppDelegate()
 let app = NSApplication.shared
-if CommandLine.arguments.contains("--self-check") {
+if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
     selfCheck()
+    if i + 1 < CommandLine.arguments.count { try phraseCheck(CommandLine.arguments[i + 1]) }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.
     let listener = Listener()

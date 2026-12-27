@@ -1,0 +1,43 @@
+# Publishes a version: change VERSION, then push a tag such as v1.1.0.
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: test "$TAG" = "v$(cat VERSION)"
+      - run: ./build.sh
+      - run: ditto -c -k --keepParent build/Eris.app Eris.app.zip
+      - run: gh release create "$TAG" Eris.app.zip --verify-tag --generate-notes --title "Eris ${TAG#v}" --prerelease
+
+  # Installed the way people do it. Only then does it become the version that everyone gets.
+  try:
+    needs: publish
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - run: curl -fsSL "https://raw.githubusercontent.com/$GH_REPO/$TAG/install.sh" | ERIS_VERSION=$TAG bash
+      - run: sleep 15 && pgrep -x Eris
+      - run: gh release edit "$TAG" --prerelease=false --latest

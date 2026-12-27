@@ -13,6 +13,35 @@ def complete_sentences(text):
     return ends[-1] if ends else 0
 
 
+def phrase_check(file):
+    """The same phrases are checked on the Mac, so that both understand people alike."""
+    import json
+    phrases, wrong = json.loads(file.read_text(encoding="utf-8")), []
+    eris = {"name": "Eris", "learned": []}
+    silent = lambda text: wakeword.wants_silence(text, "silent mode", **eris)
+    checks = {
+        "deep dive": thinking.asks_for_deep_dive,
+        "no deep dive": lambda text: not thinking.asks_for_deep_dive(text),
+        "silent mode on": lambda text: silent(text) is True,
+        "silent mode off": lambda text: silent(text) is False,
+        "not silent mode": lambda text: silent(text) is None,
+        "silent phrase": wakeword.is_good_phrase,
+        "no silent phrase": lambda text: not wakeword.is_good_phrase(text),
+        "called by name": lambda text: wakeword.is_in(text, **eris),
+        "not called by name": lambda text: not wakeword.is_in(text, **eris),
+        "stops talking": lambda text: wakeword.halt(text, **eris) == ("quiet", ""),
+        "no stop": lambda text: wakeword.halt(text, **eris) is None,
+        "unchanged": lambda text: wakeword.corrected(text, **eris) == text,
+    }
+    assert set(phrases) == {*checks, "corrected"} and phrases["corrected"], "phrases that nothing checks"
+    for kind, is_right in checks.items():
+        assert phrases[kind], kind
+        wrong += [f"{kind}: {text}" for text in phrases[kind] if not is_right(text)]
+    wrong += [f"corrected: {heard}" for heard, meant in phrases["corrected"].items() if wakeword.corrected(heard, **eris) != meant]
+    assert not wrong, "\n".join(wrong)
+    print("phrases passed")
+
+
 def self_check():
     from provider import arguments, parse
     assert parse("claude", '{"type":"system","subtype":"init","session_id":"a"}') == [("session", "a")]
@@ -47,10 +76,6 @@ def self_check():
     assert halt("Eris, please stop") == halt("Never mind.") == halt("That's enough") == ("quiet", "")
     assert halt("cancel that") == ("cancel", "") and halt("cancel the research task") == ("cancel", "research")
     assert halt("What's the next stop?") is None and halt("open Notepad") is None
-    for yes in ("Eris, do a deep-dive on batteries", "Deep dive into electric bikes", "Give me a deep dive on that", "compare these, deep dive"):
-        assert thinking.asks_for_deep_dive(yes), yes
-    for no in ("dive deep into the sea", "Don't do a deep dive, just a quick answer", "What is a deep dive?", "Book a deep dive in the Red Sea"):
-        assert not thinking.asks_for_deep_dive(no), no
     assert thinking.is_only_deep_dive("Eris, do a deep dive.") and not thinking.is_only_deep_dive("deep dive on that")
 
     rex = memory.Note("Rex", ["my dog"], "Border collie. Vet: [[Park Vet]].")
@@ -77,24 +102,9 @@ def self_check():
     corrected = lambda text: wakeword.corrected(text, "Eris", [])
     assert corrected("Where is scroll down a bit?") == "Eris, scroll down a bit?" and corrected("Hey Siri, what's the weather?") == "Eris, what's the weather?"
     assert corrected("Paris silent mode") == "Eris, silent mode"
-    for other in ("Paris.", "Paris would be nice", "Eric, can you pass the salt?", "Harris, how are you", "Eric will be late", "Where is my phone?", "Here is what I think", "Where is the silent mode", "Eris, open Notes"):
-        assert corrected(other) == other, other
     silent = lambda text, phrase="silent mode": wakeword.wants_silence(text, phrase, "Eris", [])
-    for yes in ("Eris, silent mode", "Turn on silent mode, please.", "go into silence mode", "I'd like silent mode", "turn silent mode back on",
-                "Can you switch to silent mode?", "put yourself in silent mode", "turn on the silent mode right now", "go silent"):
-        assert silent(yes) is True, yes
-    for no in ("Turn silent mode off", "turn of silent mode", "Eris, exit silent mode", "get out of silent mode", "stop silent mode",
-               "switch back from silent mode", "turn off the silent mode, thanks", "I'm done with silent mode"):
-        assert silent(no) is False, no
-    for other in ("What is silent mode?", "don't turn on silent mode", "put my phone in silent mode", "can I use silent mode",
-                  "can you use silent mode", "silent", "open Notes"):
-        assert silent(other) is None, other
     assert silent("Eris, go dark", "go dark") and silent("stop go dark", "go dark") is False and silent("silent mode", "go dark")
     assert silent("open notes", "notes") is None and silent("turn off silent mode", "silent") is False and silent("hush", "Eris hush")
-    for good in ("Library mode", "go dark", "whisper", "Eris hush", "Café Mode", "don't speak"):
-        assert wakeword.is_good_phrase(good), good
-    for bad in ("stop", "a", "", "Eris", "open", "read", "turn off", "thank you", "yes", "deep dive", "what", "please", "music", "lights", "scroll down", "quiet again", "hush now"):
-        assert not wakeword.is_good_phrase(bad), bad
 
     hold = HoldGesture()
     assert [hold.update(True, False), hold.update(True, False), hold.update(False, False), hold.update(False, False)] == ["arm", None, "release", None]
@@ -722,6 +732,9 @@ def main():
 if __name__ == "__main__":
     if "--self-check" in sys.argv:
         self_check()
+        shared = Path(__file__).parents[1] / "tests" / "phrases.json"  # only in a checkout
+        if shared.exists():
+            phrase_check(shared)
     elif "--hear" in sys.argv[:-1]:
         hear(sys.argv[sys.argv.index("--hear") + 1])
     else:

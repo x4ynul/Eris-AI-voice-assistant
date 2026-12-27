@@ -24,6 +24,7 @@ struct SettingsPanel: View {
     @AppStorage("effort") private var effort = Settings.effort
     @AppStorage("remember") private var remember = Settings.remembers
     @AppStorage("saveTalks") private var savesTalks = Settings.savesTalks
+    @AppStorage("findUpdates") private var findsUpdates = true
     @AppStorage("readCalendar") private var readsCalendar = Settings.readsCalendar
     @AppStorage("readMail") private var readsMail = Settings.readsMail
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
@@ -65,6 +66,7 @@ struct SettingsPanel: View {
         .animation(.glide, value: provider)
         .animation(.glide, value: readsCalendar)
         .animation(.glide, value: readsMail)
+        .onChange(of: findsUpdates) { Updates.look() }
         .onChange(of: readsCalendar) { if readsCalendar { Lookup.askForCalendar() } }
         .onChange(of: voice) { actions.preview() }
         .onChange(of: orbSize) { actions.previewOrb() }
@@ -80,6 +82,8 @@ struct SettingsPanel: View {
             row("Name") { SoftField("Name", "Eris", $assistantName, alignment: .trailing).frame(width: 140) }
             row("Calls you") { SoftField("Calls you", "Nothing", $userName, alignment: .trailing).frame(width: 140) }
             LoginSwitch()
+            row("Look for updates") { Toggle("Look for updates", isOn: $findsUpdates) }
+            note("Version \(Updates.version). At every start and once a day, Eris asks GitHub whether there is a newer one.")
         }
         card {
             stack("Voice") {
@@ -228,29 +232,53 @@ struct SettingsPanel: View {
     }
 }
 
-private struct Permissions: View {
+/// What macOS has to allow. On the first launch only what is needed from the start, with a reason.
+struct Permissions: View {
+    var isFirst = false
+    @State private var hasAsked = false // macOS shows its own way to the settings the first time
+
     var body: some View {
         // macOS doesn't announce permission changes, so look again every two seconds.
         TimelineView(.periodic(from: .now, by: 2)) { _ in
-            VStack(spacing: 11) {
-                row("Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone")
-                row("Speech recognition", SFSpeechRecognizer.authorizationStatus() == .authorized, "Privacy_SpeechRecognition")
-                row("Click, type and scroll", AXIsProcessTrusted(), "Privacy_Accessibility")
-                row("Look at a window when asked", CGPreflightScreenCaptureAccess(), "Privacy_ScreenCapture")
+            VStack(spacing: isFirst ? 16 : 11) {
+                row("Microphone", "To hear you", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone") {
+                    guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else { return true }
+                    AVCaptureDevice.requestAccess(for: .audio) { _ in }
+                    return false
+                }
+                row("Speech recognition", "To turn what you say into text", SFSpeechRecognizer.authorizationStatus() == .authorized, "Privacy_SpeechRecognition") {
+                    guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else { return true }
+                    SFSpeechRecognizer.requestAuthorization { _ in }
+                    return false
+                }
+                row("Click, type and scroll", "Optional: to use your apps for you", AXIsProcessTrusted(), "Privacy_Accessibility") {
+                    // This also puts the app on the list, so that the user only has to switch it on.
+                    AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+                    defer { hasAsked = true }
+                    return hasAsked
+                }
+                if !isFirst {
+                    row("Look at a window when asked", "", CGPreflightScreenCaptureAccess(), "Privacy_ScreenCapture") { !CGRequestScreenCaptureAccess() }
+                }
             }
         }
     }
 
-    private func row(_ title: String, _ granted: Bool, _ page: String) -> some View {
+    /// `ask` lets macOS ask, and returns true if the user has to go to System Settings.
+    private func row(_ title: String, _ reason: String, _ granted: Bool, _ page: String, ask: @escaping () -> Bool) -> some View {
         HStack {
-            Text(title)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(isFirst ? .semibold : .regular)
+                if isFirst { Text(reason).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)) }
+            }
             Spacer()
             if granted {
                 Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(accent)
             } else {
-                Chip(title: "Turn on…", color: warning, symbol: "exclamationmark.triangle.fill") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)")!)
+                Chip(title: isFirst ? "Allow…" : "Turn on…", color: isFirst ? accent : warning, symbol: isFirst ? nil : "exclamationmark.triangle.fill") {
+                    if ask() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)")!) }
                 }
+                .accessibilityLabel("Allow \(title)")
             }
         }
     }

@@ -230,6 +230,8 @@ final class Listener {
         }
     }
 
+    static var mayListen: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && SFSpeechRecognizer.authorizationStatus() == .authorized }
+
     static func requestPermissions(then done: @escaping () -> Void) {
         SFSpeechRecognizer.requestAuthorization { _ in
             AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async(execute: done) }
