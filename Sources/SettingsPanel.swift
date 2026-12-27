@@ -1,4 +1,5 @@
 import AVFoundation
+import EventKit
 import Speech
 import SwiftUI
 
@@ -23,6 +24,8 @@ struct SettingsPanel: View {
     @AppStorage("effort") private var effort = Settings.effort
     @AppStorage("remember") private var remember = Settings.remembers
     @AppStorage("saveTalks") private var savesTalks = Settings.savesTalks
+    @AppStorage("readCalendar") private var readsCalendar = Settings.readsCalendar
+    @AppStorage("readMail") private var readsMail = Settings.readsMail
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
     @AppStorage("interrupt") private var interrupt = Settings.interrupt
     @AppStorage("heardAs") private var heardAs = ""
@@ -60,6 +63,9 @@ struct SettingsPanel: View {
         .tint(accent)
         .animation(.glide, value: wakeWord)
         .animation(.glide, value: provider)
+        .animation(.glide, value: readsCalendar)
+        .animation(.glide, value: readsMail)
+        .onChange(of: readsCalendar) { if readsCalendar { Lookup.askForCalendar() } }
         .onChange(of: voice) { actions.preview() }
         .onChange(of: orbSize) { actions.previewOrb() }
         .padding(16)
@@ -109,6 +115,20 @@ struct SettingsPanel: View {
                 + (provider == .claude ? "it gets the strongest model and helpers working side by side." : "it gets the most thinking this model can do."))
         }
         card { UsageMeter(provider: provider) }
+        card {
+            row("Read my calendar") { Toggle("Read my calendar", isOn: $readsCalendar) }
+            if readsCalendar {
+                TimelineView(.periodic(from: .now, by: 2)) { _ in // macOS doesn't announce permission changes
+                    if !Lookup.mayReadCalendar { row("macOS permission") { Chip(title: "Allow…", color: warning, action: Lookup.askForCalendar) } }
+                }
+            }
+            row("Read my email") { Toggle("Read my email", isOn: $readsMail) }
+            if readsMail {
+                note("Reads the inbox of Apple's Mail app. For Gmail, add your Google account there once. The first time, macOS asks whether Eris may control Mail.")
+                row("Accounts") { Chip(title: "Open Mail") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mail.app")) } }
+            }
+            note(provider == .claude ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider == .claude ? .white.opacity(0.6) : warning)
+        }
         card {
             row("Save conversations") { Toggle("Save conversations", isOn: $savesTalks) }
             note("Keeps the last 200 on this Mac. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next request starts a new one. Switching this off keeps what is already saved.")

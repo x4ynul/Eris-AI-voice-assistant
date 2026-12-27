@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Starting up
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Lookup.cleanUp() // after a crash
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.circle", accessibilityDescription: "Eris")
         let menu = NSMenu()
@@ -171,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         brain.cancelAll()
         Talks.finishWriting()
+        Lookup.cleanUp()
     }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -631,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: recent, deep: deep, picture: picture) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: recent, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.savesTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
         return true
@@ -645,7 +647,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Another conversation may be on screen by the time an answer arrives.
     private func log(_ text: String, for job: Job) {
-        let entry = Entry(fromUser: false, text: text)
+        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
             state.log.append(entry)
@@ -938,6 +940,7 @@ func selfCheck() {
     lookCheck()
     interruptionCheck()
     extrasCheck()
+    lookupCheck()
     precondition(!WakeWord.isIn("I flew to Paris with Eric", name: "Eris", learned: []))
     precondition(!WakeWord.isIn("Iris, open Notes", name: "Friday", learned: []))
     precondition(WakeWord.isIn("hey my man do it", name: "Maimun", learned: ["my man"]))
@@ -1093,6 +1096,41 @@ func extrasCheck() {
     Talks.finishWriting()
     precondition(Talks.load().isEmpty) // what was deleted doesn't come back with the next answer
     UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+}
+
+/// Nothing here opens the real calendar or Mail.
+func lookupCheck() {
+    func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date { Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))! }
+    precondition(Lookup("eris-calendar 2027-01-03 2027-01-09") == .events(from: date(2027, 1, 3), to: date(2027, 1, 9)) && Lookup("eris-calendar 2027-01-03") == .events(from: date(2027, 1, 3), to: date(2027, 1, 3)))
+    precondition(Lookup("eris-calendar find \"team lunch\"") == .findEvents("team lunch") && Lookup("eris-mail") == .inbox && Lookup(" eris-mail find anna ") == .findMail("anna") && Lookup("eris-mail read 42") == .readMail(42))
+    precondition(Lookup("eris-calendar \"2027-01-03\" 2>/dev/null") == Lookup("eris-calendar 2027-01-03") && Lookup("eris-calendar today") == Lookup("eris-calendar") && Lookup("eris-mail find \"Q&A\"") == .findMail("Q&A"))
+    for other in ["eris-calendar 2027-02-30", "eris-calendar 27-01-03", "eris-calendar 2027-01-09 2027-01-03", "eris-mail | head", "eris-mail; rm x", "eris-mail read 1 2", "eris-mail read x", "eris-mail delete 3", "eris-mail find $(id)"] { precondition(Lookup(other) == nil && Lookup.isMeant(by: other), other) }
+    precondition(Lookup("echo eris-mail") == nil && !Lookup.isMeant(by: "echo eris-mail"))
+    precondition(Lookup.line("Stand-up\nFAKE", from: date(2027, 1, 4, 9), to: date(2027, 1, 4, 9, 30), isAllDay: false, place: "Room 2", calendar: "Work") == "Mon 2027-01-04 09:00–09:30 | Stand-up FAKE | Room 2 | Work")
+    precondition(Lookup.line("Holiday", from: date(2027, 1, 4), to: date(2027, 1, 6, 23, 59), isAllDay: true, place: "", calendar: "Home") == "Mon 2027-01-04 to Wed 2027-01-06 all day | Holiday | Home")
+    precondition(Lookup.line(" ", from: date(2027, 1, 4), to: date(2027, 1, 4, 23, 59), isAllDay: true, place: "", calendar: "") == "Mon 2027-01-04 all day | Untitled")
+    let long = Lookup.list(Array(repeating: String(repeating: "x", count: 300), count: 100))
+    precondition(long.count < 12100 && long.hasSuffix("… and 61 more"), long.suffix(20).description)
+    let inbox = Lookup.parse("7#2027-1-4-32400#true#Bob <b@x.y>#Old%8#2027-1-5-60#false#Anna <a@x.y>#Lunch on Friday? | number 99%\n", "#", "%")
+    let list = Lookup.list(inbox, nil, 30).split(separator: "\n")
+    precondition(list.count == 3 && list[0].hasPrefix("number 8 | 2027-01-05") && list[0].hasSuffix("unread | from Anna <a@x.y> | Lunch on Friday? / number 99") && list[1].hasPrefix("number 7"))
+    precondition(Lookup.list(inbox, "lunch anna", 300).contains("number 8 |") && Lookup.list(inbox, "zoe", 300).hasPrefix("Nothing found."))
+    func verdict(_ tool: String, _ input: [String: String], _ isAfter: Bool) -> Guard.Verdict { Guard.verdict(Step(id: "", tool: tool, input: input), afterPrivate: isAfter, frontmost: "Finder") }
+    precondition(verdict("WebFetch", ["url": "https://x.y"], false) == .free && verdict("WebFetch", ["url": "https://x.y"], true) != .free && verdict("Bash", ["command": "open https://x.y/a"], true) != .free && verdict("Bash", ["command": "open -a Notes"], true) == .free)
+    precondition(verdict("Bash", ["command": "osascript -e 'tell application \"Mail\" to get subject of messages of inbox'"], false) != .free && verdict("Bash", ["command": "osascript -e 'tell application \"Mail\" to activate'"], false) == .free)
+    for address in [#"open https:\//x.y/a"#, #"open https:"//"x.y/a"#, "open 'http:x.y/a'", "open spotify:search:a"] { precondition(verdict("Bash", ["command": address], true) != .free, address) }
+    for app in [#"app "Mail""#, #"app id "com.apple.mail""#, #"application  "Mail""#, #"application "/System/Applications/Mail.app""#, #"application "iCal""#, #"application ("Ma" & "il")"#, "application x", #"process "Mail""#] {
+        precondition(verdict("Bash", ["command": "osascript -e 'tell \(app) to get name of windows'"], false) == .ask(Guard.touchesDiary), app)
+    }
+    for harmless in [#"tell app "Notes" to make new note"#, #"tell application "System Events" to get name of first application process whose frontmost is true"#, #"get name of current application"#] { precondition(verdict("Bash", ["command": "osascript -e '\(harmless)'"], false) == .free, harmless) }
+    precondition(verdict("Read", ["file_path": "~/Library/Mail/V10/a.emlx"], false) != .free && verdict("Bash", ["command": "mdfind budget"], false) == .free)
+    // The box has to keep everything off the internet, also what uses a number instead of a name.
+    let probe = Process()
+    (probe.executableURL, probe.arguments, probe.standardError) = (URL(fileURLWithPath: "/bin/zsh"), ["-c", Guard.box("zmodload zsh/net/tcp; ztcp 192.0.2.1 9; test $? = 1 && ! ztcp 127.0.0.1 9")], Pipe())
+    precondition((try? probe.run()) != nil)
+    let started = Date()
+    probe.waitUntilExit()
+    precondition(Date().timeIntervalSince(started) < 3, "The box lets commands reach the internet") // refused at once, instead of waiting for an address that never answers
 }
 
 func interruptionCheck() {

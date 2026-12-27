@@ -12,6 +12,7 @@
 	<key>LSUIElement</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Eris listens when you ask it to. With the wake word on, it listens for its name, on this Mac only.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Eris turns what you say into text.</string>
-	<key>NSAppleEventsUsageDescription</key><string>Eris controls other apps when you ask it to.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Eris reads your calendar when you ask about it. It never changes it.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Eris controls other apps when you ask it to. If you switch on email, it also reads the inbox in Mail.</string>
 </dict>
 </plist>

@@ -44,6 +44,7 @@ struct Entry: Identifiable, Codable {
     var id = UUID()
     let fromUser: Bool
     let text: String
+    var isPrivate: Bool? // it may hold something from the calendar or email
 }
 
 /// Draws the orb. Everything eases towards its target, so state changes flow into each other.

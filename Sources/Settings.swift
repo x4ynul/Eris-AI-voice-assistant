@@ -10,7 +10,7 @@ enum Settings {
             "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
             "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
             "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-            "remember": true, "saveTalks": true, "showChat": true, "showSettings": false,
+            "remember": true, "saveTalks": true, "readCalendar": false, "readMail": false, "showChat": true, "showSettings": false,
             "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
         ])
         // A damaged setting goes back to its default.
@@ -33,6 +33,8 @@ enum Settings {
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
     static var remembers: Bool { store.bool(forKey: "remember") }
     static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
+    static var readsCalendar: Bool { store.bool(forKey: "readCalendar") }
+    static var readsMail: Bool { store.bool(forKey: "readMail") }
     static var effort: String { string("effort") }
     static var keepListening: Bool { store.bool(forKey: "keepListening") }
     /// Silence that ends the conversation, silence that ends a sentence, and how long to hold the key.

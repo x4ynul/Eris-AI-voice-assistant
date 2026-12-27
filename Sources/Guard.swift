@@ -43,6 +43,19 @@ enum Guard {
     static let workspace = folder.appending(path: "workspace"), reports = folder.appending(path: "reports")
     private static let home = FileManager.default.homeDirectoryForCurrentUser.path
 
+    static let touchesDiary = "read or change your calendar or email"
+
+    /// An address can carry away what was read in the calendar or email.
+    static func verdict(_ step: Step, prompt: String = "", afterWeb: Bool = false, afterPrivate: Bool, frontmost: String? = NSWorkspace.shared.frontmostApplication?.localizedName) -> Verdict {
+        let verdict = verdict(step, prompt: prompt, afterWeb: afterWeb, frontmost: frontmost)
+        guard afterPrivate else { return verdict }
+        if case .ask(let concern) = verdict { return .ask(concern.replacing("after reading web pages", with: "after reading your calendar or email")) }
+        let command = step.input["command"] ?? ""
+        let opensAddress = (split(command) ?? []).contains { $0[0].hasSuffix("open") && $0.dropFirst().contains { $0.contains(#/^(?!mailto:|x-apple\.systempreferences:)[a-zA-Z][\w+.\-]*:/#) } }
+        guard verdict == .free, step.tool == "WebFetch" || opensAddress || command.contains(#/:\/\/|www\.|\bcurl\b/#) else { return verdict }
+        return .ask("open a web page after reading your calendar or email")
+    }
+
     static func verdict(_ step: Step, prompt: String = "", afterWeb: Bool = false, frontmost: String? = NSWorkspace.shared.frontmostApplication?.localizedName) -> Verdict {
         switch step.tool {
         case "Bash": return command(step.input["command"] ?? "", prompt.lowercased(), afterWeb, frontmost?.lowercased() ?? "")
@@ -84,7 +97,8 @@ enum Guard {
         switch (program as NSString).lastPathComponent {
         case let name where readers.contains(name): return .boxed
         case "screencapture": return !afterWeb && ["screenshot", "screen shot", "capture", "picture of"].contains(where: prompt.contains) ? .free : .ask("take a picture of your screen")
-        case "say", "afplay", "caffeinate", "pbcopy", "pbpaste", "mdfind", "brightness", "nowplaying-cli", "SwitchAudioSource": return .free
+        case "say", "afplay", "caffeinate", "pbcopy", "pbpaste", "brightness", "nowplaying-cli", "SwitchAudioSource": return .free
+        case "mdfind": return words.contains { $0.lowercased().contains(#/subject|author|recipient|email|emlx|com\.apple\.(?:mail|ical)|calendar/#) } ? .ask(touchesDiary) : .free
         case "open": return open(words, afterWeb)
         case "osascript":
             var lines: [String] = [], rest = words[...]
@@ -194,7 +208,7 @@ enum Guard {
 
     /// AppleScript can press any button in any app. What it does stands outside the quotes, so a reminder to "buy milk" is no purchase.
     private static func script(_ text: String, _ afterWeb: Bool, _ frontmost: String) -> Verdict {
-        let text = text.lowercased(), bare = text.replacing(#/"(?:[^"\\]|\\.)*"/#, with: "\"\"")
+        let text = text.lowercased().replacing(#/¬\s*/#, with: " "), bare = text.replacing(#/"(?:[^"\\]|\\.)*"/#, with: "\"\"")
         func does(_ pattern: String) -> Bool { bare.range(of: pattern, options: .regularExpression) != nil }
         func says(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
         if does(#"\b(?:do shell script|do script|run script|load script|use framework|store script|write|open for access)\b|«"#) { return .ask("run a hidden command") }
@@ -204,10 +218,15 @@ enum Guard {
         if does(#"\blogin items?\b"#) { return .ask("change what runs by itself") }
         if says(#"\b(?:click|perform action|press|select)\b[^\n]*"[^"\n]*\b(?:send|post|publish|share|submit|reply|tweet|buy|pay|purchase|checkout|check out|order|subscribe|book|confirm|delete|remove|erase|discard|sign out|allow|install)\b[^"\n]*""#) { return .ask("press a button that sends, buys or removes something") }
         if says("javascript"), says(#"click\(|submit\(|fetch\(|xmlhttp|sendbeacon|cookie|storage|\.value|eval|location|import\("#) { return .ask("run a script in a web page") }
-        let apps = text.matches(of: #/(?:application|process) "([^"]+)"/#).map { String($0.1) }.filter { $0 != "system events" } + [frontmost]
+        let named = text.matches(of: #/\b(?:app|application|process)\s+(?:id\s+)?"([^"]+)"/#).map { (String($0.1).replacing(#/(?:\.app)?\/?$/#, with: "") as NSString).lastPathComponent }
+        let apps = named.filter { $0 != "system events" } + [frontmost]
         if does(#"key code (?:36|76)\b|keystroke\b[^\n]*\b(?:return|enter|linefeed)\b|character (?:id )?1[03]\b|keystroke \S+ using [^\n]*shift"#), let app = apps.lazy.compactMap(reach).first { return .ask("press Return in \(app)") }
         if does(#"\bkeystroke\b"#), let app = apps.lazy.compactMap(reach).first(where: \.isShell) { return .ask("type into \(app)") }
-        let isSimple = bare.split(whereSeparator: \.isNewline).allSatisfy { $0.contains(#/^\s*(tell application ""( to)?|end tell)?\s*(activate|play|pause|playpause|next track|previous track|set volume.*|get volume settings)?\s*$/#) }
+        let isSimple = bare.split(whereSeparator: \.isNewline).allSatisfy { $0.contains(#/^\s*(tell app(lication)? ""( to)?|end tell)?\s*(activate|play|pause|playpause|next track|previous track|set volume.*|get volume settings)?\s*$/#) }
+        // Reading these is for the user to switch on, and goes through `Lookup`.
+        // shortcut: the script of a window that is in front can still read what it shows, until System Events itself needs consent.
+        let isHidden = does(#"\bapp(?:lication)?\s*(?:id\s*)?\(|\b(?:tell|to|from)\s+app(?:lication)?\s+(?:id\s+)?(?!"|id\b|process)\S"#) // which app it is only shows when it runs
+        if !isSimple, isHidden || named.contains(where: ["mail", "calendar", "ical", "microsoft outlook", "com.apple.mail", "com.apple.ical", "com.microsoft.outlook"].contains) { return .ask(touchesDiary) }
         return afterWeb && !isSimple ? .ask("control an app after reading web pages") : .free
     }
 
@@ -275,7 +294,7 @@ enum Guard {
         return "/usr/bin/sandbox-exec -p \(quoted(profile)) /bin/zsh -c \(quoted(command))"
     }
     private static let secretPlaces = [".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".config/gh", ".config/gcloud", ".claude", ".claude.json", ".codex",
-                                       "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Messages", "Library/Safari", "Library/Application Support/Google", "Library/Application Support/Firefox",
+                                       "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Calendars", "Library/Group Containers/group.com.apple.calendar", "Library/Messages", "Library/Safari", "Library/Application Support/Google", "Library/Application Support/Firefox",
                                        "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations"]
     private static let profile: String = {
         func path(_ text: String) -> String { "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
@@ -288,7 +307,9 @@ enum Guard {
         (allow file-write* \(own.map { "(subpath \(path($0)))" }.joined(separator: " ")) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))
         (deny file-read* \(secretPlaces.map { "(subpath \(path(home + "/" + $0)))" }.joined(separator: " ")))
         (deny network*)
-        (allow network* (local ip "localhost:*") (remote ip "localhost:*"))
+        (allow network-bind network-inbound (local ip "localhost:*"))
+        (allow network-outbound (remote ip "localhost:*"))
+        (deny mach-lookup (global-name-regex #"^com\\.apple\\.(calaccessd|CalendarAgent)"))
         (deny appleevent-send)
         (deny lsopen)
         (deny job-creation)
@@ -315,7 +336,7 @@ enum Guard {
         return rest.contains("/.") || rest.hasPrefix("/library/") || rest.hasPrefix("/applications/") || rest.hasPrefix("/eris/memory")
     }
     private static func holdsSecrets(_ text: String) -> Bool {
-        text.lowercased().replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\bid_(?:rsa|ed25519)|keychain|git-credentials|\.npmrc|\.kube|config\/gh\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|credentials\.json|\.claude\.json|library\/messages|auth\.json|application support\/eris(?:\/conversations|\/activity|\/?["']?(?:\s|$))/#)
+        text.lowercased().replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\bid_(?:rsa|ed25519)|keychain|git-credentials|\.npmrc|\.kube|config\/gh\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|credentials\.json|\.claude\.json|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|application support\/eris(?:\/conversations|\/activity|\/?["']?(?:\s|$))/#)
     }
     /// A long query can carry away what was read before.
     private static func carriesData(_ url: String) -> Bool { url.contains("$") || (url.firstIndex(of: "?").map { url[$0...].count } ?? 0) > 200 || url.count > 600 }
