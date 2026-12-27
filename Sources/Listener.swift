@@ -16,6 +16,9 @@ struct Transcript {
         }
         current = new
     }
+
+    /// The recogniser is about to start again from nothing.
+    mutating func keep() { (committed, current) = (text, "") }
 }
 
 /// Finds the assistant's name in a sentence.
@@ -24,13 +27,13 @@ enum WakeWord {
     private static let soundsLikeEris = ["aris", "ares", "iris", "arris", "erris", "eres", "heiress", "heris", "airis"]
 
     static func words(_ text: String) -> String {
-        text.lowercased().replacing("’s", with: "").replacing("'s", with: "")
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacing("’s", with: "").replacing("'s", with: "")
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private static func spellings(_ name: String, _ learned: [String]) -> [String] {
-        let name = words(name)
-        return ([name] + (name == "eris" ? soundsLikeEris : []) + learned.map(words)).filter { !$0.isEmpty }
+        let undotted = words(name.replacing(".", with: "")), name = words(name) // "J.A.R.V.I.S." is heard as "Jarvis"
+        return ([name, undotted] + (name == "eris" ? soundsLikeEris : []) + learned.map(words)).filter { !$0.isEmpty }
     }
 
     static func isIn(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> Bool {
@@ -52,6 +55,23 @@ enum WakeWord {
     }
 }
 
+/// Requests the app answers itself instead of asking the AI.
+enum Halt: Equatable {
+    case quiet // stop talking and end the conversation
+    case cancel(String) // give up on a task; the words say which, or are empty for the latest
+
+    init?(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) {
+        func without(_ fillers: [String], _ words: [String]) -> [String] { words.filter { !fillers.contains($0) } }
+        let said = without(["please", "hey", "ok", "okay", "just", "now"], WakeWord.remainder(of: text, name: name, learned: learned).split(separator: " ").map(String.init))
+        if ["stop", "stop talking", "be quiet", "quiet", "shush", "shut up", "enough", "that enough", "thats enough", "never mind", "nevermind",
+            "forget it", "stop speaking"].contains(said.joined(separator: " ")) {
+            self = .quiet
+        } else if let first = said.first, ["cancel", "stop"].contains(first) {
+            self = .cancel(without(["the", "my", "that", "this", "it", "task", "job", "request", "background", "working", "on"], Array(said.dropFirst())).joined(separator: " "))
+        } else { return nil }
+    }
+}
+
 /// Turns speech into text, either on demand or while standing by for the wake word.
 final class Listener {
     private enum Mode { case off, standby, active }
@@ -67,6 +87,7 @@ final class Listener {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var recognitionEnded = false
+    private var audioEnded = false
     private var transcript = Transcript()
     private var completion: ((String) -> Void)?
     private var generation = 0
@@ -202,6 +223,7 @@ final class Listener {
         quietTime = isLoud ? 0 : quietTime + duration
         if quietTime > 1 || segmentTime > 30 {
             request.endAudio()
+            audioEnded = true
             // Give the final result a moment to arrive before listening afresh.
             let current = generation
             quietTime = -.infinity
@@ -212,8 +234,10 @@ final class Listener {
         }
     }
 
-    private func recognise() {
+    private func recognise(keeping earlier: Transcript = Transcript()) {
         endRecognition()
+        transcript = earlier
+        transcript.keep()
         guard let recognizer else { return }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.addsPunctuation = true
@@ -231,6 +255,7 @@ final class Listener {
                     if self.mode == .standby, WakeWord.isIn(text) {
                         self.mode = .active
                         self.onWake(text)
+                        if self.audioEnded, self.mode == .active { return self.recognise(keeping: self.transcript) } // the name came through late: hear the rest
                     }
                 }
                 if error != nil || result?.isFinal == true {
@@ -247,6 +272,7 @@ final class Listener {
         task = nil
         request = nil
         recognitionEnded = false
+        audioEnded = false
         transcript = Transcript()
         loudBuffers = 0
         quietTime = 0

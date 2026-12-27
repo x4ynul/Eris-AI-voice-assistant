@@ -30,27 +30,28 @@ struct Onboarding: View {
 
             VStack(alignment: .leading, spacing: 24) {
                 question("What should I be called?") {
-                    TextField("Eris", text: $assistantName).textFieldStyle(.roundedBorder).controlSize(.large)
+                    SoftField("What should I be called?", "Eris", $assistantName)
                 }
                 question("What should I call you?") {
-                    TextField("Optional", text: $userName).textFieldStyle(.roundedBorder).controlSize(.large)
+                    SoftField("What should I call you?", "Optional", $userName)
                 }
                 question("Which AI should I use?") {
                     VStack(spacing: 8) {
                         ForEach(Provider.allCases, id: \.self) { choice in
                             Button { provider = choice } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: provider == choice ? "largecircle.fill.circle" : "circle").foregroundStyle(cyan)
+                                    Image(systemName: provider == choice ? "largecircle.fill.circle" : "circle").foregroundStyle(accent)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(choice.title).fontWeight(.semibold)
                                         Text(choice.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer()
                                     if provider == choice { ProviderStatus(provider: choice) }
                                 }
                                 .padding(10)
                                 .contentShape(Rectangle())
-                                .background(.white.opacity(provider == choice ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 8))
+                                .background(.white.opacity(provider == choice ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(provider == choice ? .isSelected : [])
@@ -69,14 +70,15 @@ struct Onboarding: View {
                 Button(action: begin) {
                     Text("Wake up").fontWeight(.semibold).foregroundStyle(.black)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(cyan, in: RoundedRectangle(cornerRadius: 10))
+                        .background(accent, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SoftButton())
                 .keyboardShortcut(.defaultAction)
             }
             .font(.system(size: 13))
             .frame(width: 380)
-            .modifier(Panel(fills: false))
+            .padding(22)
+            .glass()
         }
         .padding(.horizontal, 24)
         .frame(maxHeight: .infinity)
@@ -93,6 +95,7 @@ struct Onboarding: View {
 /// Says whether an AI is ready, and opens Terminal on the one command that is missing if not.
 struct ProviderStatus: View {
     let provider: Provider
+    var model = "" // checked again when it changes
     @State private var missing: String?
     @State private var checked = false
 
@@ -101,15 +104,20 @@ struct ProviderStatus: View {
             if !checked {
                 ProgressView().controlSize(.small)
             } else if let missing {
-                Button("Set up…") { runInTerminal(missing) }.tint(magenta).help(missing)
+                Chip(title: "Set up…", color: warning, symbol: "exclamationmark.triangle.fill") { runInTerminal(missing) }.help(missing)
             } else {
-                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(cyan)
+                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(accent)
             }
         }
         .fixedSize()
-        .task(id: provider) {
+        .task(id: provider.rawValue + model) {
             checked = false
+            try? await Task.sleep(for: .seconds(0.4)) // the name may still be being typed
             while !Task.isCancelled {
+                if checked, NSApp.activationPolicy() != .regular { // the window is hidden
+                    try? await Task.sleep(for: .seconds(2))
+                    continue
+                }
                 let step = await Task.detached { [provider] in provider.missingStep() }.value
                 if Task.isCancelled { return }
                 missing = step

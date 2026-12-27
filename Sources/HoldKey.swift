@@ -31,7 +31,7 @@ enum HoldKey {
             if !isDown { pressedAt = now }
             let held = now - pressedAt
             let interrupted = isDown && (
-                !flags.isDisjoint(with: [.maskCommand, .maskControl, .maskShift])
+                NSEvent.pressedMouseButtons != 0 || !flags.isDisjoint(with: [.maskCommand, .maskControl, .maskShift])
                 || [CGEventType.keyDown, .leftMouseDown].contains { CGEventSource.secondsSinceLastEventType(source, eventType: $0) < held })
             switch gesture.update(isDown: isDown, interrupted: interrupted) {
             case .arm: onArm()

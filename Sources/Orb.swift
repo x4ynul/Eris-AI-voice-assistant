@@ -4,8 +4,10 @@ import SwiftUI
 enum Phase: String {
     case listening = "Listening", thinking = "Working", speaking = "Speaking", idle = "Ready"
     /// Linear RGB for the orb; `color` is a lighter version for text.
+    /// The user's colour replaces every one except working, which stays amber.
     var tint: SIMD3<Float> {
-        switch self {
+        if self != .thinking, let chosen = OrbColor.tint(Settings.orbColor) { return chosen }
+        return switch self {
         case .thinking: [1, 0.46, 0.10]
         case .speaking: [0.12, 0.70, 1]
         case .listening: [0.05, 0.85, 0.80]
@@ -23,7 +25,11 @@ final class OrbState: ObservableObject {
     @Published var caption = ""
     @Published var captionID = 0 // changes when a new caption replaces the old one, not when it grows
     @Published var visible = false
+    @Published var isDeep = false // working on a deep dive
+    var status: String { isDeep && phase == .thinking ? "Deep dive" : phase.rawValue }
+    @Published var layout = OrbLayout() // of the pop-up
     @Published var log: [Entry] = []
+    @Published var notes: [Note] = [] // the long-term memory
     @Published var tasks: [Job] = [] // running in the background
     var level = 0.0 // read by the renderer every frame, so no need to publish it
 }
@@ -147,19 +153,20 @@ struct OrbView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: -22) {
-            Spacer(minLength: 0)
+        let layout = state.layout
+        ZStack(alignment: layout.captionAbove ? .bottom : .top) {
             Button(action: onStop) {
                 Reactor(renderer: renderer, running: state.visible, reduceMotion: reduceMotion, color: state.phase.color)
-                    .frame(width: 320, height: 320)
-                    .contentShape(Circle().inset(by: 50))
+                    .frame(width: layout.orb, height: layout.orb)
+                    .contentShape(Circle().inset(by: layout.orb * 0.16))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(Settings.assistantName), \(state.phase.rawValue). Stop.")
-            OrbCaption(state: state)
+            .accessibilityLabel("\(Settings.assistantName), \(state.status). Stop.")
+            .offset(x: layout.shift)
+            OrbCaption(state: state, side: abs(layout.shift) < 60 ? .center : layout.shift < 0 ? .leading : .trailing)
+                .padding(layout.captionAbove ? .bottom : .top, max(0, layout.orb - 22))
         }
-        .padding(.bottom, 26)
-        .frame(width: 460, height: 500)
+        .frame(width: OrbLayout.width, height: layout.orb + OrbLayout.caption, alignment: layout.captionAbove ? .bottom : .top)
         .opacity(state.visible ? 1 : 0)
         .blur(radius: state.visible || reduceMotion ? 0 : 10)
         .animation(.smooth(duration: 0.6), value: state.visible)
@@ -169,21 +176,23 @@ struct OrbView: View {
 struct OrbCaption: View {
     @ObservedObject var state: OrbState
     var maxHeight: CGFloat = 92
+    var side = Alignment.center // where the orb is
     var backed = true // a soft shadow, so the words stay readable over any window
 
     var body: some View {
         VStack(spacing: 7) {
             ZStack {
-                Text(state.phase.rawValue.uppercased())
+                Text(state.status.uppercased())
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .tracking(4)
                     .foregroundStyle(state.phase.color)
-                    .id(state.phase)
+                    .id(state.status)
                     .transition(.blurReplace)
             }
-            .animation(.smooth(duration: 0.5), value: state.phase)
+            .animation(.smooth(duration: 0.5), value: state.status)
             ZStack(alignment: .top) {
-                FlowingText(text: state.caption, maxHeight: maxHeight)
+                // Speech runs at about three words a second; the words keep just ahead of it.
+                FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.pace : 0.065)
                     .id(state.captionID)
                     .transition(.opacity.animation(.smooth(duration: 0.25)))
             }
@@ -192,7 +201,7 @@ struct OrbCaption: View {
         .background {
             if backed { RoundedRectangle(cornerRadius: 34).fill(.black.opacity(0.8)).blur(radius: 15) }
         }
-        .frame(maxWidth: 430)
+        .frame(maxWidth: 430, alignment: side)
         .animation(.smooth(duration: 0.5), value: state.captionID)
     }
 }
@@ -201,10 +210,15 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Floats above every app without taking keyboard focus.
+/// Floats above every app without taking keyboard focus. The orb can be dragged to a new spot.
 final class OrbPanel: NSPanel {
+    private let state: OrbState
+    private var grab: (mouse: CGPoint, origin: CGPoint)?
+    private(set) var isDragging = false
+
     init(state: OrbState, onStop: @escaping () -> Void) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 500),
+        self.state = state
+        super.init(contentRect: NSRect(x: 0, y: 0, width: OrbLayout.width, height: 400),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -215,11 +229,47 @@ final class OrbPanel: NSPanel {
         contentView = FirstClickHostingView(rootView: OrbView(state: state, renderer: OrbRenderer(state: state), onStop: onStop))
     }
 
+    private func area(at point: CGPoint) -> CGRect? { (NSScreen.screens.first { $0.frame.contains(point) } ?? .main)?.visibleFrame }
+
     func present() {
-        let mouse = NSEvent.mouseLocation
-        if let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? .main)?.visibleFrame {
-            setFrameOrigin(NSPoint(x: area.midX - frame.width / 2, y: area.minY + 12))
+        if let area = area(at: NSEvent.mouseLocation) {
+            state.layout = OrbLayout(place: Settings.orbPlace, orb: 320 * Settings.orbSize, in: area)
+            setFrame(state.layout.frame, display: true)
         }
         orderFrontRegardless()
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        let mouse = event.type == .leftMouseDown || grab != nil ? convertPoint(toScreen: event.locationInWindow) : .zero
+        switch event.type {
+        case .leftMouseDown:
+            grab = (mouse, frame.origin)
+        case .leftMouseDragged:
+            guard let grab else { break }
+            let moved = CGPoint(x: mouse.x - grab.mouse.x, y: mouse.y - grab.mouse.y)
+            isDragging = isDragging || hypot(moved.x, moved.y) > 4
+            if isDragging { setFrameOrigin(CGPoint(x: grab.origin.x + moved.x, y: grab.origin.y + moved.y)) }
+            return
+        case .leftMouseUp:
+            grab = nil
+            guard isDragging else { break }
+            isDragging = false
+            let centre = state.layout.centre(at: frame.origin)
+            if let area = area(at: centre) {
+                let place = OrbLayout.place(of: centre, orb: state.layout.orb, in: area)
+                Settings.store.set(place.x, forKey: "orbX")
+                Settings.store.set(place.y, forKey: "orbY")
+                state.layout = OrbLayout(place: place, orb: state.layout.orb, in: area)
+                setFrame(state.layout.frame, display: true)
+            }
+            // Let go of the button away from the orb, so that a drag doesn't also count as a click.
+            if let away = NSEvent.mouseEvent(with: .leftMouseUp, location: CGPoint(x: -9999, y: -9999), modifierFlags: [], timestamp: event.timestamp,
+                                             windowNumber: windowNumber, context: nil, eventNumber: event.eventNumber, clickCount: 1, pressure: 0) {
+                super.sendEvent(away)
+            }
+            return
+        default: break
+        }
+        super.sendEvent(event)
     }
 }

@@ -1,0 +1,214 @@
+import AVFoundation
+import Speech
+import SwiftUI
+
+struct SettingsPanel: View {
+    private enum Page: String, CaseIterable {
+        case voice = "Voice", orb = "Orb", ai = "AI", listening = "Listening"
+    }
+
+    let actions: CentreActions
+    @State private var page = Page.voice
+    @AppStorage("assistantName") private var assistantName = Settings.assistantName
+    @AppStorage("userName") private var userName = Settings.userName
+    @AppStorage("voice") private var voice = Settings.voice
+    @AppStorage("pace") private var pace = Settings.pace
+    @AppStorage("orbSize") private var orbSize = Settings.orbSize
+    @AppStorage("orbColor") private var orbColor = Settings.orbColor
+    @AppStorage("provider") private var provider = Settings.provider
+    @AppStorage("claudeModel") private var claudeModel = Settings.model(for: .claude)
+    @AppStorage("chatgptModel") private var chatgptModel = Settings.model(for: .chatgpt)
+    @AppStorage("localModel") private var localModel = Settings.model(for: .local)
+    @AppStorage("effort") private var effort = Settings.effort
+    @AppStorage("deepDive") private var deepDive = Settings.deepDive
+    @AppStorage("remember") private var remember = Settings.remembers
+    @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
+    @AppStorage("heardAs") private var heardAs = ""
+    @AppStorage("keepListening") private var keepListening = Settings.keepListening
+    @AppStorage("endSilence") private var endSilence = Settings.endSilence
+    @AppStorage("pause") private var pause = Settings.pause
+    @AppStorage("hold") private var hold = Settings.hold
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Settings").font(.system(size: 14, weight: .semibold, design: .rounded)).frame(height: 24).accessibilityAddTraits(.isHeader)
+            Segments(title: "Settings page", options: Page.allCases.map { ($0.rawValue, $0) }, selection: $page)
+            ScrollView {
+                VStack(spacing: 12) {
+                    switch page {
+                    case .voice: voicePage
+                    case .orb: orbPage
+                    case .ai: aiPage
+                    case .listening: listeningPage
+                    }
+                }
+                .padding(.vertical, 8)
+                .id(page)
+                .transition(.blurReplace)
+            }
+            .scrollIndicators(.never)
+            .mask(fadedEdges)
+            .animation(.smooth(duration: 0.35), value: page)
+        }
+        .font(.system(size: 12.5))
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .tint(accent)
+        .animation(.glide, value: wakeWord)
+        .animation(.glide, value: provider)
+        .onChange(of: voice) { actions.preview() }
+        .onChange(of: orbSize) { actions.previewOrb() }
+        .padding(16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .glass()
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder private var voicePage: some View {
+        card {
+            row("Name") { SoftField("Name", "Eris", $assistantName, alignment: .trailing).frame(width: 140) }
+            row("Calls you") { SoftField("Calls you", "Nothing", $userName, alignment: .trailing).frame(width: 140) }
+        }
+        card {
+            stack("Voice") {
+                Segments(title: "Voice", options: ["lily", "emma", "alice", "isabella"].map { ($0.capitalized, $0) }, selection: $voice)
+            }
+            slider("Pace", $pace, 0.8...1.3, 0.05, String(format: "%.2f×", pace), whenDone: actions.preview)
+        }
+    }
+
+    @ViewBuilder private var orbPage: some View {
+        card {
+            slider("Size", $orbSize, 0.4...1.25, 0.05, "\(Int((orbSize * 100).rounded()))%")
+            OrbSettings(preview: actions.previewOrb)
+        }
+    }
+
+    @ViewBuilder private var aiPage: some View {
+        card {
+            Segments(title: "AI", options: Provider.allCases.map { ($0.title, $0) }, selection: $provider)
+            row("Status") { ProviderStatus(provider: provider, model: provider == .local ? localModel : "") }
+            switch provider {
+            case .claude:
+                stack("Model") {
+                    Segments(title: "Model", options: [("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Opus", "opus")], selection: $claudeModel)
+                }
+            case .chatgpt: row("Model") { SoftField("Model", "Automatic", $chatgptModel, alignment: .trailing).frame(width: 140) }
+            case .local: row("Model") { SoftField("Model", "gpt-oss:20b", $localModel, alignment: .trailing).frame(width: 140) }
+            }
+            stack("Thinking") {
+                Segments(title: "Thinking", options: [("Quick", "low"), ("Medium", "medium"), ("Deep", "high")], selection: $effort)
+            }
+            note("Bigger models and deeper thinking are slower and use more of your plan.")
+        }
+        card {
+            row("Deep dive every time") { Toggle("Deep dive every time", isOn: $deepDive) }
+            note((provider == .claude ? "The strongest model, more thinking and helpers working side by side. Slow, and uses much more of your plan."
+                                      : "The most thinking this model can do. The strongest model and helpers need Claude.")
+                + " When this is off, say “deep dive” in a request to get it once.")
+        }
+        card {
+            row("Remember things") { Toggle("Remember things", isOn: $remember) }
+            note("Keeps short notes on this Mac about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
+            row("Notes") { Chip(title: "Show files") {
+                try? FileManager.default.createDirectory(at: Memory.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                NSWorkspace.shared.open(Memory.folder)
+            } }
+        }
+    }
+
+    @ViewBuilder private var listeningPage: some View {
+        card {
+            row("Wake on “\(assistantName)”") { Toggle("Wake word", isOn: $wakeWord) }
+            if wakeWord {
+                if WakeWord.words(assistantName).count < 3 {
+                    note("This name is too short to listen for. Pick one with at least three letters.", color: warning)
+                }
+                row("Not hearing it?") {
+                    HStack(spacing: 6) {
+                        if !heardAs.isEmpty { Chip(title: "Forget") { heardAs = "" }.help("Forget the spellings it was taught") }
+                        Chip(title: "Teach…", action: actions.teach)
+                    }
+                }
+            }
+        }
+        card {
+            row("Keep talking") { Toggle("Keep the conversation going", isOn: $keepListening) }
+            slider("End after silence", $endSilence, 3...15, 1, "\(Int(endSilence)) s").disabled(!keepListening).opacity(keepListening ? 1 : 0.4)
+            slider("Answer after a pause of", $pause, 0.8...3, 0.1, String(format: "%.1f s", pause))
+            slider("Hold ⌥ for", $hold, 0.6...3, 0.2, String(format: "%.1f s", hold))
+        }
+        card { Permissions() }
+    }
+
+    // MARK: Parts
+
+    private func card(@ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 13, content: content)
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack {
+            Text(title).lineLimit(1).accessibilityHidden(true)
+            Spacer(minLength: 8)
+            control().labelsHidden().fixedSize()
+        }
+    }
+
+    private func stack(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).accessibilityHidden(true)
+            control()
+        }
+    }
+
+    private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double,
+                        _ label: String, whenDone: @escaping () -> Void = {}) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(label).monospacedDigit().foregroundStyle(accent).contentTransition(.numericText()).animation(.smooth(duration: 0.2), value: label)
+            }
+            // Rounding here instead of `step:` avoids a row of tick marks.
+            Slider(value: Binding { value.wrappedValue } set: { value.wrappedValue = ($0 / step).rounded() * step }, in: range) {
+                Text(title)
+            } onEditingChanged: { if !$0 { whenDone() } }
+                .labelsHidden()
+        }
+    }
+}
+
+private struct Permissions: View {
+    var body: some View {
+        // macOS doesn't announce permission changes, so look again every two seconds.
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            VStack(spacing: 11) {
+                row("Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone")
+                row("Speech recognition", SFSpeechRecognizer.authorizationStatus() == .authorized, "Privacy_SpeechRecognition")
+            }
+        }
+    }
+
+    private func row(_ title: String, _ granted: Bool, _ page: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if granted {
+                Label("On", systemImage: "checkmark.circle.fill").foregroundStyle(accent)
+            } else {
+                Chip(title: "Turn on…", color: warning, symbol: "exclamationmark.triangle.fill") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)")!)
+                }
+            }
+        }
+    }
+}

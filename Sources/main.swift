@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -11,7 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var quietWork: DispatchWorkItem?
     private var openedByCharge = false
     private var isListening = false
-    private var isTeaching = false
+    private var teachWork: DispatchWorkItem?
+    private var isTeaching: Bool { teachWork != nil }
+    private var deepNext = false // "deep dive" was said on its own, so the request is still to come
+    private var wasInterrupted = false // the user started talking over an answer
+    private let network = NWPathMonitor()
+    private var quitSignal: DispatchSourceSignal?
     private var handsFree = false
     private var keepTalking = false
     private var announcements: [String] = [] // answers that arrived while the user was talking or being answered
@@ -33,8 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             actions: CentreActions(
                 talk: { [weak self] in self?.listen(handsFree: true) },
                 stop: { [weak self] in self?.stop() },
-                send: { [weak self] in self?.ask($0, typed: true) },
+                send: { [weak self] in self?.typed($0) ?? false },
                 preview: { [weak self] in self?.previewVoice() },
+                previewOrb: { [weak self] in self?.previewOrb() },
                 teach: { [weak self] in self?.teachName() },
                 cancel: { [weak self] in self?.brain.cancel($0) },
                 newConversation: { [weak self] in self?.newConversation() },
@@ -64,6 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             if self.brain.foreground != nil { self.state.phase = .thinking; self.updateStandby() } else { self.settle() }
         }
+        speaker.onFailure = { [weak self] in
+            guard let self else { return }
+            self.state.log.append(Entry(fromUser: false, text: "My voice isn't working, so I'll show my answers instead. Running the install command again should fix it."))
+        }
+        network.start(queue: .main)
+        // The installer and a shutdown end the app this way. Quit properly, or a running AI would carry on unseen.
+        signal(SIGTERM, SIG_IGN)
+        quitSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        quitSignal?.setEventHandler { NSApp.terminate(nil) }
+        quitSignal?.resume()
         speaker.onLevel = { [weak self] in self?.state.level = $0 }
         listener.onText = { [weak self] in
             guard let self, self.isListening else { return }
@@ -73,8 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         listener.onLevel = { [weak self] in if self?.isListening == true { self?.state.level = $0 } }
         listener.onWake = { [weak self] in self?.woke($0) }
         brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background ?? [] }
+        brain.onMemoryChange = { [weak self] in self?.state.notes = Memory.all() }
         _ = Settings.store // loading it posts the notification below, which would read it again and deadlock
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.state.objectWillChange.send() // the orb's colour is a setting
             self?.updateStandby()
         }
 
@@ -147,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func armed() {
         let charge = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            self.warm()
             if !self.state.visible {
                 self.openedByCharge = true
                 self.show(.idle, "")
@@ -173,7 +193,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func listen(handsFree: Bool) {
         openedByCharge = false
         quietWork?.cancel()
+        stopTeaching()
+        wasInterrupted = speaker.isSpeaking
         speaker.stop()
+        warm()
         isListening = true
         self.handsFree = handsFree
         show(.listening, "")
@@ -186,10 +209,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The name was heard while standing by. The listener keeps going, so the whole sentence counts.
     private func woke(_ text: String) {
         guard !isListening, !isTeaching else { return }
+        warm()
+        wasInterrupted = false
         isListening = true
         handsFree = true
         show(.listening, text)
         finishWhenQuiet()
+    }
+
+    /// Gets the AI and the voice ready while the user is still talking.
+    private func warm() {
+        brain.warm()
+        speaker.warm()
     }
 
     /// Waits for a pause after speech, or gives up if nothing is said.
@@ -207,16 +238,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func heard(_ text: String) {
         if text.isEmpty {
+            deepNext = false
             if announcements.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if ["stop", "cancel", "stop that", "cancel that", "never mind", "nevermind"].contains(WakeWord.remainder(of: text)),
-                  let job = brain.foreground ?? brain.background.last {
-            brain.cancel(job)
-            report("Okay, I've stopped.")
+        } else if halt(text) {
+            return
+        } else if Brain.isOnlyDeepDive(text) {
+            deepNext = true
+            show(.speaking, "Deep dive it is. What should I look into?")
+            speaker.say(state.caption)
+            keepTalking = true
         } else {
             ask(text)
         }
+    }
+
+    private func typed(_ text: String) -> Bool {
+        wasInterrupted = speaker.isSpeaking
+        if Halt(text) != nil { speaker.stop() }
+        return halt(text) || ask(text, typed: true)
+    }
+
+    /// Handles "stop", "never mind" and "cancel…". Background work only ends if the user clearly means it.
+    private func halt(_ text: String) -> Bool {
+        guard let halt = Halt(text) else { return false }
+        var job = brain.foreground
+        if case .cancel(let words) = halt {
+            if !words.isEmpty {
+                let wanted = Set(words.split(separator: " "))
+                job = (brain.background + [brain.foreground].compactMap { $0 }).last { wanted.isSubset(of: Set(WakeWord.words($0.prompt).split(separator: " "))) }
+                if job == nil { return false } // "cancel my meeting" is for the AI
+            } else if job == nil, !wasInterrupted { job = brain.background.last }
+        }
+        keepTalking = false
+        deepNext = false
+        if let job {
+            let wasInBackground = job.isBackground
+            brain.cancel(job)
+            if wasInBackground {
+                report("Okay, I've cancelled this one: \(job.prompt)")
+                return true
+            }
+        }
+        settle(after: 0)
+        return true
     }
 
     /// Listens for the name whenever the assistant is not listening or speaking already.
@@ -227,57 +293,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Learns how the recogniser spells the name in this user's voice.
     private func teachName() {
         guard !isListening, !isTeaching, !speaker.isSpeaking else { return }
-        isTeaching = true
+        let work = DispatchWorkItem { [weak self] in self?.learnName() }
+        teachWork = work
         show(.listening, "Say “\(Settings.assistantName)”")
         if let problem = listener.start() {
-            isTeaching = false
+            teachWork = nil
             return report(problem)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            self?.listener.finish { text in
-                guard let self else { return }
-                self.isTeaching = false
-                let heard = WakeWord.words(text)
-                if heard.count < 3 || heard.split(separator: " ").count > 2 {
-                    self.show(.idle, heard.isEmpty ? "I didn't hear anything. Try again." : "I heard “\(text)”. Say only my name.")
-                } else {
-                    if !WakeWord.isIn(heard) { Settings.store.set((Settings.heardAs + [heard]).joined(separator: ","), forKey: "heardAs") }
-                    self.show(.idle, "I heard “\(text)”. I'll answer to that.")
-                }
-                self.settle()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    private func learnName() {
+        listener.finish { [weak self] text in
+            guard let self else { return }
+            self.teachWork = nil
+            let heard = WakeWord.words(text)
+            if heard.count < 3 || heard.split(separator: " ").count > 2 {
+                self.show(.idle, heard.isEmpty ? "I didn't hear anything. Try again." : "I heard “\(text)”. Say only my name.")
+            } else {
+                if !WakeWord.isIn(heard) { Settings.learn(heard) }
+                self.show(.idle, "I heard “\(text)”. I'll answer to that.")
             }
+            self.settle()
         }
+    }
+
+    private func stopTeaching() {
+        teachWork?.cancel()
+        teachWork = nil
     }
 
     // MARK: Answering
 
-    private func ask(_ text: String, typed: Bool = false) {
+    /// Returns false if the request was turned down.
+    @discardableResult
+    private func ask(_ text: String, typed: Bool = false) -> Bool {
         speaker.stop()
+        if isTeaching {
+            stopTeaching()
+            listener.stop()
+        }
         if isListening { // typed while the microphone was open
             isListening = false
             listener.stop()
         }
         keepTalking = false
         if brain.background.count + (brain.foreground == nil ? 0 : 1) > 3 {
-            return report("I've already got four things on the go. Let me finish one first.")
+            return refuse(text, typed, "I've already got four things on the go. Let me finish one first.")
         }
-        let recent = state.log.suffix(8).map { "\($0.fromUser ? "User" : "You"): \($0.text)" }.joined(separator: "\n")
+        if Settings.provider != .local, network.currentPath.status == .unsatisfied {
+            return refuse(text, typed, "I can't reach the internet right now.")
+        }
+        speaker.warm()
+        let recent = state.log.suffix(8).map { "\($0.fromUser ? "User" : "You"): \($0.text.prefix(500))" }.joined(separator: "\n")
         state.log.append(Entry(fromUser: true, text: text))
+        let deep = Settings.deepDive || deepNext || Brain.asksForDeepDive(text)
+        deepNext = false
+        state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: recent) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: recent, deep: deep) { [weak self] in self?.handle($0, $1, typed: typed) }
         stepAside(from: job, after: 15)
+        return true
+    }
+
+    private func refuse(_ text: String, _ typed: Bool, _ reason: String) -> Bool {
+        if !typed { state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: reason)] } // typed words stay in the text box
+        report(reason)
+        return false
     }
 
     private func handle(_ job: Job, _ event: BrainEvent, typed: Bool) {
         switch event {
         case .session: break
+        case .delta(let words):
+            job.streamed += words
+            if !job.isBackground, !isListening { speak(job, typed: typed) }
         case .text(let reply):
+            defer { (job.streamed, job.spoken) = ("", 0) }
             if job.isBackground { return } // only its final answer matters
+            if job.streamed.isEmpty { job.streamed = reply }
+            guard reply.contains(where: { !$0.isWhitespace }) else { return } // it only saved a note
             state.log.append(Entry(fromUser: false, text: reply))
-            if isListening { return announcements.append(reply) }
-            keepTalking = !typed && Settings.keepListening
-            show(.speaking, reply)
-            speaker.say(reply)
+            if !isListening { return speak(job, typed: typed, isComplete: true) }
+            let unsaid = String(Memory.visible(job.streamed, isComplete: true).dropFirst(job.spoken))
+            if unsaid.contains(where: \.isLetter) { announcements.append(unsaid) }
         case .tool(let detail):
             if !job.isBackground, !isListening, !speaker.isSpeaking { show(.thinking, detail) }
         case .done(let error):
@@ -285,13 +384,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let answer = error ?? (job.answer.isEmpty ? "I've finished: \(job.prompt)" : job.answer)
                 state.log.append(Entry(fromUser: false, text: answer))
                 announcements.append(answer)
-                if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil { settle() }
+                if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil {
+                    settle()
+                    keepTalking = job.isResumed && !typed && Settings.keepListening // it may have asked something
+                }
             } else if let error {
+                state.log.append(Entry(fromUser: false, text: error))
                 if isListening { announcements.append(error) } else { report(error) }
+            } else if job.answer.isEmpty, !isListening {
+                state.log.append(Entry(fromUser: false, text: "Got it.")) // it only saved a note
+                report("Got it.")
             } else if !isListening, !speaker.isSpeaking {
                 settle()
             }
         }
+    }
+
+    /// Says the sentences that have arrived, without waiting for the rest of the reply.
+    private func speak(_ job: Job, typed: Bool, isComplete: Bool = false) {
+        let reply = Memory.visible(job.streamed, isComplete: isComplete)
+        let end = isComplete ? reply.count : completeSentences(reply)
+        guard end > job.spoken else { return }
+        let new = String(reply.prefix(end).dropFirst(job.spoken))
+        keepTalking = !typed && Settings.keepListening
+        show(.speaking, reply.prefix(end).filter { !"*`".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines), replacing: job.spoken == 0)
+        job.spoken = end
+        speaker.say(new)
     }
 
     /// Long jobs leave the screen and carry on in the background.
@@ -342,6 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func hide() {
+        if panel.isDragging { return settle(after: 1) }
         state.visible = false
         state.phase = .idle
         hideWork?.cancel()
@@ -355,6 +474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func stop() {
         chargeWork?.cancel()
         quietWork?.cancel()
+        stopTeaching()
+        deepNext = false
         isListening = false
         keepTalking = false
         listener.stop()
@@ -370,6 +491,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.caption = ""
     }
 
+    /// Shows the pop-up for a moment while its size or position is being changed.
+    private func previewOrb() {
+        guard state.phase == .idle else { return }
+        panel.present()
+        state.visible = true
+        settle(after: 2)
+    }
+
     private func previewVoice() {
         guard brain.foreground == nil, !isListening, !isTeaching else { return }
         speaker.stop()
@@ -379,15 +508,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+/// How many characters at the start of a growing reply are finished sentences.
+func completeSentences(_ text: String) -> Int {
+    text.ranges(of: #/[.!?]["”’)]*\s/#).last.map { text.distance(from: text.startIndex, to: $0.upperBound) } ?? 0
+}
+
 func selfCheck() {
     func parse(_ provider: Provider, _ s: String) -> [BrainEvent] { provider.parse(Data(s.utf8)) }
     precondition(parse(.claude, #"{"type":"system","subtype":"init","session_id":"a"}"#) == [.session("a")])
     precondition(parse(.claude, #"{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},{"type":"tool_use","name":"Bash","input":{"description":"Open Safari"}}]}}"#)
         == [.text("Hi"), .tool("Open Safari")])
     precondition(parse(.claude, #"{"type":"assistant","error":"x","message":{"content":[{"type":"text","text":"Not logged in"}]}}"#) == [])
+    precondition(parse(.claude, #"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#) == [.delta("Hi")])
+    precondition(completeSentences("It's 3.5 miles") == 0 && completeSentences("Hi. How are") == 4 && completeSentences("Hi.") == 0)
     precondition(parse(.claude, #"{"type":"result","is_error":false,"result":"Hi"}"#) == [.done(error: nil)])
     precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"boom"}"#) == [.done(error: "boom")])
     precondition(parse(.claude, "not json") == [])
+    for yes in ["Eris, do a deep-dive on batteries", "Deep dive into electric bikes", "Give me a deep dive on that", "compare these two phones, deep dive", "I want a deep dive"] {
+        precondition(Brain.asksForDeepDive(yes), yes)
+    }
+    for no in ["dive deep into the sea", "Don't do a deep dive, just a quick answer", "What is a deep dive?", "Book a deep dive in the Red Sea", "no need for a deep dive on this"] {
+        precondition(!Brain.asksForDeepDive(no), no)
+    }
+    func halt(_ text: String) -> Halt? { Halt(text, name: "Eris", learned: []) }
+    precondition(halt("Eris, please stop") == .quiet && halt("Never mind.") == .quiet && halt("That's enough") == .quiet)
+    precondition(halt("cancel that") == .cancel("") && halt("Stop it") == .cancel("") && halt("cancel the research task") == .cancel("research"))
+    precondition(halt("What's the next stop?") == nil && halt("open Notes") == nil)
+    precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"API Error: 529 {\"type\":\"error\"}"}"#) == [.done(error: "Claude is overloaded right now. Try again in a minute.")])
+    for reply in ["Lovely name. <remember name=\"Rex\" also=\"my dog\">Border collie.</remember>", "Lovely name. <rem", "Lovely name. <remember name=\"Rex\">Bord", "Lovely name. <forget name=\"Rex\"/>"] {
+        precondition(Memory.visible(reply) == "Lovely name. ", reply)
+    }
+    precondition(!Note(name: "A").isMentioned(in: "what a day"))
+    precondition(Note(name: "Tax files").isMentioned(in: "where's my tax file") && Note(name: "C++").isMentioned(in: "learn c++") && Note(name: "東京").isMentioned(in: "東京の天気"))
+    precondition(Memory.visible("Hi.\n<remember name=\"X\">no end\nBye.", isComplete: true) == "Hi.\n\nBye.")
+    precondition(Memory.visible("Hi. <Remember name=\"X\"/>There. <forget name=\"Rex\">Rex</forget>") == "Hi. There. ")
+    precondition(Memory.parse("# Rex\r\nAlso: my dog\r\n\r\nCollie.\r\n", name: "x") == Note(name: "Rex", also: ["my dog"], facts: "Collie."))
+    precondition(Memory.visible("2 < 3") == "2 < 3")
+    let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
+    precondition(Memory.parse(Memory.text(rex), name: "x") == rex && rex.links == ["park vet"])
+    precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))
+    precondition(NoteMap.edges([rex, Note(name: "Park Vet")]).count == 1 && NoteMap([rex, Note(name: "Park Vet")]).places.count == 2)
+    precondition(!isSpeakable("日本の首都は東京です。") && isSpeakable("Café in Tokyo (東京) costs £3") && isSpeakable("42"))
+    precondition(Brain.isOnlyDeepDive("Eris, do a deep dive.") && !Brain.isOnlyDeepDive("deep dive on that"))
+    precondition(Provider.claude.arguments(persona: "", deep: true).contains("opus"))
     precondition(parse(.chatgpt, #"{"type":"thread.started","thread_id":"b"}"#) == [.session("b")])
     precondition(parse(.chatgpt, #"{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"Hi"}}"#) == [.text("Hi")])
     precondition(parse(.chatgpt, #"{"type":"item.started","item":{"id":"1","type":"command_execution","command":"ls"}}"#) == [.tool("Running a command")])
@@ -404,6 +567,7 @@ func selfCheck() {
     precondition(!WakeWord.isIn("I flew to Paris with Eric", name: "Eris", learned: []))
     precondition(!WakeWord.isIn("Iris, open Notes", name: "Friday", learned: []))
     precondition(WakeWord.isIn("hey my man do it", name: "Maimun", learned: ["my man"]))
+    precondition(WakeWord.isIn("Hello Zoe", name: "Zoë", learned: []) && WakeWord.isIn("Jarvis, hi", name: "J.A.R.V.I.S.", learned: []))
     precondition(WakeWord.isAll(of: "Hey, Eris!", name: "Eris", learned: []) && !WakeWord.isAll(of: "Eris stop", name: "Eris", learned: []))
     precondition(WakeWord.remainder(of: "Eris, stop that.", name: "Eris", learned: []) == "stop that")
 
@@ -412,12 +576,26 @@ func selfCheck() {
     precondition(t.text == "open the notes app and write hello")
     t.update("Open the notes app and write hello.")
     precondition(t.text == "Open the notes app and write hello.")
+    t.keep()
+    t.update("then save it")
+    precondition(t.text == "Open the notes app and write hello. then save it")
+    precondition(wordPieces("hi https://example.com/a/long/path").map(\.text).joined() == "hihttps://example.com/a/long/path")
+    precondition(wordPieces("hi there").allSatisfy { !$0.isJoined } && wordPieces(String(repeating: "あ", count: 25)).map(\.isJoined) == [false, true, true])
 
     var g = HoldGesture()
     precondition(g.update(isDown: true, interrupted: false) == .arm && g.update(isDown: true, interrupted: false) == .none)
     precondition(g.update(isDown: false, interrupted: false) == .release && g.update(isDown: false, interrupted: false) == .none)
     precondition(g.update(isDown: true, interrupted: false) == .arm && g.update(isDown: true, interrupted: true) == .release)
     precondition(g.update(isDown: true, interrupted: false) == .none) // still held after typing: wait for a fresh press
+
+    let screen = CGRect(x: 100, y: 50, width: 1400, height: 800)
+    for place in [CGPoint(x: 0, y: 0), CGPoint(x: 0.5, y: 0.3), CGPoint(x: 1, y: 1)] {
+        let layout = OrbLayout(place: place, orb: 240, in: screen)
+        precondition(screen.contains(layout.frame), "the pop-up leaves the screen")
+        let back = OrbLayout.place(of: layout.centre(at: layout.frame.origin), orb: 240, in: screen)
+        precondition(hypot(back.x - place.x, back.y - place.y) < 0.001, "the orb moves when it is let go")
+    }
+    precondition(OrbColor.hex(OrbColor.color("8A5CFF")!) == "8A5CFF" && OrbColor.tint("") == nil && OrbColor.tint("000000") != nil)
     precondition(OrbRenderer(state: OrbState()) != nil, "the orb shader did not compile")
     print("self-check passed")
 }

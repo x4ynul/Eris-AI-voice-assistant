@@ -1,5 +1,11 @@
 import AVFoundation
 
+/// The voice only knows English; other scripts come out as long nonsense.
+func isSpeakable(_ text: String) -> Bool {
+    let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+    return letters.filter { $0.value < 0x250 }.count * 2 >= letters.count
+}
+
 /// Plays speech from the local neural voice in voice/server.py.
 final class Speaker {
     private let engine = AVAudioEngine()
@@ -9,23 +15,41 @@ final class Speaker {
     private var input: FileHandle?
     private var generation: UInt32 = 1
     private var utterances = 0 // still being generated
-    private var buffers = 0 // still being played
+    private var queue: [AVAudioPCMBuffer] = [] // still being played
+    private var run = 0 // changes when the queue is played again on another output
+    private var unheardWords = 0 // since it last fell silent
+    private var reading = 0 // answers left on screen because the voice failed
+    private var lastSign = Date() // of life from the voice
+    private let writing = DispatchQueue(label: "voice input") // a stuck voice must not freeze the app
+    var onFailure: () -> Void = {} // once
+    private var hasFailed = false
     var onIdle: () -> Void = {}
     var onLevel: (Double) -> Void = { _ in }
-    var isSpeaking: Bool { utterances + buffers > 0 }
+    var isSpeaking: Bool { utterances + queue.count + reading > 0 }
 
     init() {
+        // Connecting headphones stops the engine.
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in self?.playAgain() }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         player.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             let level = min(1, loudness(buffer) * 5)
             DispatchQueue.main.async { if self?.isSpeaking == true { self?.onLevel(level) } }
         }
-        startVoice()
+        warm()
+    }
+
+    /// Starts the voice if it is not running. It takes a gigabyte of memory, so it leaves after ten quiet minutes.
+    func warm() {
+        lastSign = Date()
+        if process?.isRunning != true { startVoice() }
     }
 
     func say(_ text: String) {
-        if process?.isRunning != true { startVoice() }
+        warm()
+        // Languages without spaces have about two letters to a word.
+        unheardWords += max(text.split(separator: " ").count, isSpeakable(text) ? 0 : text.count / 2)
+        guard isSpeakable(text) else { return leaveOnScreen() }
         utterances += 1
         send(["gen": generation, "text": text.filter { !"*`#".contains($0) },
               "voice": Settings.voice, "pace": Settings.pace])
@@ -33,8 +57,7 @@ final class Speaker {
 
     func stop() {
         generation += 1
-        utterances = 0
-        buffers = 0
+        (utterances, queue, reading, unheardWords) = (0, [], 0, 0)
         player.stop()
         engine.pause()
         send(["gen": generation])
@@ -43,7 +66,7 @@ final class Speaker {
     private func send(_ message: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
         data.append(10)
-        try? input?.write(contentsOf: data)
+        writing.async { [input] in try? input?.write(contentsOf: data) }
     }
 
     private func startVoice() {
@@ -58,6 +81,7 @@ final class Speaker {
         input = stdin.fileHandleForWriting
         process = p
         do { try p.run() } catch { return DispatchQueue.main.async { self.voiceEnded(p) } }
+        watch(p)
 
         Thread.detachNewThread { [weak self] in
             let output = stdout.fileHandleForReading
@@ -80,7 +104,19 @@ final class Speaker {
         }
     }
 
+    /// Restarts a voice that hangs, and lets an unused one go.
+    private func watch(_ p: Process) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.process === p, p.isRunning else { return }
+            let quiet = Date().timeIntervalSince(self.lastSign)
+            if quiet > (self.utterances > 0 && self.queue.isEmpty ? 20 : self.isSpeaking ? .infinity : 600) { kill(p.processIdentifier, SIGKILL) }
+            if !self.queue.isEmpty, !self.engine.isRunning { self.playAgain() }
+            self.watch(p)
+        }
+    }
+
     private func receive(_ gen: UInt32, _ samples: Data) {
+        lastSign = Date()
         guard gen == generation else { return } // stopped since
         if samples.isEmpty {
             utterances -= 1
@@ -91,28 +127,57 @@ final class Speaker {
         buffer.frameLength = AVAudioFrameCount(count)
         samples.withUnsafeBytes { _ = memcpy(buffer.floatChannelData![0], $0.baseAddress!, samples.count) }
         if !engine.isRunning { do { try engine.start() } catch { return } }
-        buffers += 1
+        queue.append(buffer)
+        schedule(buffer)
+        player.play()
+    }
+
+    private func schedule(_ buffer: AVAudioPCMBuffer) {
+        let (gen, run) = (generation, run)
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async {
-                guard let self, self.generation == gen else { return }
-                self.buffers -= 1
+                // An engine that stopped by itself reports everything as played.
+                guard let self, self.generation == gen, self.run == run, self.engine.isRunning, !self.queue.isEmpty else { return }
+                self.queue.removeFirst()
                 self.idleIfDone()
             }
         }
+    }
+
+    /// Repeats the sentence that was cut off, then carries on.
+    private func playAgain() {
+        guard !queue.isEmpty else { return }
+        run += 1
+        player.stop()
+        guard (try? engine.start()) != nil else { return }
+        queue.forEach(schedule)
         player.play()
     }
 
     private func idleIfDone() {
         guard !isSpeaking else { return }
+        unheardWords = 0
         onLevel(0)
         engine.pause()
         onIdle()
     }
 
-    /// The captions still show the answer, so carry on without sound; the next reply restarts the voice.
+    /// The captions still show the answer, so leave time to read it. The next reply restarts the voice.
     private func voiceEnded(_ p: Process) {
         guard process === p, utterances > 0 else { return }
+        if !hasFailed { onFailure() }
+        hasFailed = true
         utterances = 0
-        idleIfDone()
+        leaveOnScreen()
+    }
+
+    private func leaveOnScreen() {
+        reading += 1
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(40, max(3, Double(unheardWords) * 0.3))) { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.reading -= 1
+            self.idleIfDone()
+        }
     }
 }

@@ -8,8 +8,14 @@ enum Settings {
             "voice": "lily", "pace": 1.05,
             "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
             "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
-            "wakeWord": false, "heardAs": "",
+            "wakeWord": false, "heardAs": "", "heardFor": "",
+            "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
+            "deepDive": false, "remember": true, "showChat": true, "showSettings": false,
         ])
+        // A damaged setting goes back to its default.
+        let ranges: [String: ClosedRange<Double>] = ["pace": 0.5...2, "endSilence": 1...60, "pause": 0.3...10, "hold": 0.3...10,
+                                                     "orbSize": 0.2...2, "orbX": 0...1, "orbY": 0...1]
+        for (key, range) in ranges where !range.contains(UserDefaults.standard.double(forKey: key)) { UserDefaults.standard.removeObject(forKey: key) }
         return .standard
     }()
     private static func string(_ key: String) -> String { store.string(forKey: key) ?? "" }
@@ -24,6 +30,9 @@ enum Settings {
     static var pace: Double { store.double(forKey: "pace") }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
+    /// Whether every request is a deep dive, not just those that say so.
+    static var deepDive: Bool { store.bool(forKey: "deepDive") }
+    static var remembers: Bool { store.bool(forKey: "remember") }
     static var effort: String { string("effort") }
     static var keepListening: Bool { store.bool(forKey: "keepListening") }
     /// Silence that ends the conversation, silence that ends a sentence, and how long to hold the key.
@@ -31,6 +40,18 @@ enum Settings {
     static var pause: Double { store.double(forKey: "pause") }
     static var hold: Double { store.double(forKey: "hold") }
     static var wakeWord: Bool { store.bool(forKey: "wakeWord") }
+    static var orbSize: Double { store.double(forKey: "orbSize") }
+    /// Six hex digits, or empty for the original colours.
+    static var orbColor: String { string("orbColor") }
+    /// Where the pop-up sits, from the bottom left (0, 0) to the top right (1, 1) of the screen.
+    static var orbPlace: CGPoint { CGPoint(x: store.double(forKey: "orbX"), y: store.double(forKey: "orbY")) }
     /// Other spellings the recogniser gives for the name, learned from "Teach".
-    static var heardAs: [String] { string("heardAs").split(separator: ",").map(String.init) }
+    /// They belong to the name that was taught, so a new name starts without them.
+    static var heardAs: [String] {
+        string("heardFor") == assistantName.lowercased() ? string("heardAs").split(separator: ",").map(String.init) : []
+    }
+    static func learn(_ spelling: String) {
+        store.set((heardAs + [spelling]).joined(separator: ","), forKey: "heardAs")
+        store.set(assistantName.lowercased(), forKey: "heardFor")
+    }
 }

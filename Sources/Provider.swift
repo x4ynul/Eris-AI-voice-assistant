@@ -2,7 +2,8 @@ import Foundation
 
 enum BrainEvent: Equatable {
     case session(String)
-    case text(String)
+    case delta(String) // a few more words of a reply
+    case text(String) // a complete reply
     case tool(String)
     case done(error: String?)
 }
@@ -47,44 +48,73 @@ enum Provider: String, CaseIterable {
             return self == .claude ? "curl -fsSL https://claude.ai/install.sh | bash" : "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
         }
         if self == .local {
-            return Self.isInstalled("ollama") ? nil : "open https://ollama.com/download"
+            guard Self.isInstalled("ollama") else { return "open https://ollama.com/download" }
+            guard let models = Self.run(["ollama", "list"]) else { return "open -a Ollama" }
+            let model = Settings.model(for: self)
+            let isPlain = !model.isEmpty && model.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._:/-".contains($0)) } // it goes into a shell command
+            let hasModel = models.split(separator: "\n").contains { $0.hasPrefix(model + " ") || $0.hasPrefix(model + ":latest ") }
+            return hasModel || !isPlain ? nil : "ollama pull \(model)"
         }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = self == .claude ? ["claude", "auth", "status"] : ["codex", "login", "status"]
-        p.environment = Self.environment
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? nil : (self == .claude ? "claude auth login" : "codex login")
+        return Self.run(self == .claude ? ["claude", "auth", "status"] : ["codex", "login", "status"]) == nil
+            ? (self == .claude ? "claude auth login" : "codex login") : nil
     }
 
-    func arguments(persona: String, session: String?) -> [String] {
-        let model = Settings.model(for: self)
+    /// What a command prints, or nil if it fails.
+    private static func run(_ command: [String]) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = command
+        p.environment = environment
+        let output = Pipe()
+        p.standardOutput = output
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? text : nil
+    }
+
+    /// Whether one process answers many requests.
+    var staysConnected: Bool { self == .claude }
+
+    /// How a request is written to the process.
+    func input(_ message: String) -> Data {
+        guard self == .claude else { return Data(message.utf8) }
+        let json: [String: Any] = ["type": "user", "message": ["role": "user", "content": message]]
+        return ((try? JSONSerialization.data(withJSONObject: json)) ?? Data()) + Data("\n".utf8)
+    }
+
+    /// Goes after `arguments`.
+    func resuming(_ session: String?) -> [String] {
+        self == .claude ? session.map { ["--resume", $0] } ?? [] : session.map { ["resume", $0, "-"] } ?? ["-"]
+    }
+
+    /// A deep dive uses the strongest model and the most thinking, whatever the settings say.
+    func arguments(persona: String, deep: Bool) -> [String] {
+        let model = self == .claude && deep ? "opus" : Settings.model(for: self)
+        let effort = !deep ? Settings.effort : self == .claude ? "xhigh" : "high"
         switch self {
         case .claude:
             return [
-                "claude", "-p", "--output-format", "stream-json", "--verbose",
-                "--model", model, "--effort", Settings.effort,
+                "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+                "--model", model, "--effort", effort,
                 // Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
                 "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-                "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch",
+                "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep ? ",Task" : ""), // Task: helpers that work in parallel
                 // Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
                 "--permission-mode", "auto", "--permission-prompts", "none",
                 // Snapshot off, or a new name would be ignored until the next conversation.
                 "--system-prompt", persona, "--system-prompt-snapshot", "off",
-            ] + (session.map { ["--resume", $0] } ?? [])
+            ]
         case .chatgpt, .local:
             return [
                 "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
                 // Sandboxed to the home folder; anything beyond that goes to Codex's automatic reviewer.
                 "--approve-for-me",
-                "-c", "model_reasoning_effort=\(Settings.effort)", "-c", "web_search=\"live\"",
+                "-c", "model_reasoning_effort=\(effort)", "-c", "web_search=\"live\"",
                 "-c", "developer_instructions=\(Self.quoted(persona))",
             ] + (model.isEmpty ? [] : ["-m", model])
                 + (self == .local ? ["--oss", "--local-provider", "ollama"] : [])
-                + (session.map { ["resume", $0, "-"] } ?? ["-"])
         }
     }
 
@@ -100,12 +130,25 @@ enum Provider: String, CaseIterable {
         return self == .claude ? parseClaude(json) : parseCodex(json)
     }
 
+    /// Errors are read aloud, so no codes or JSON.
+    private func plain(_ reason: String) -> String {
+        if reason.contains("529") || reason.lowercased().contains("overloaded") { return "\(title) is overloaded right now. Try again in a minute." }
+        if ["Connection", "ENOTFOUND", "ECONNREFUSED", "timed out"].contains(where: reason.contains) { return "I couldn't reach \(title). Check the internet connection." }
+        if reason.contains("{") || reason.contains("API Error") || reason.count > 200 { return "\(title) had a problem and couldn't answer. Try again in a moment." }
+        return reason
+    }
+
     private var signInMessage: String { "I need you to sign in to \(title) first. Open my settings and choose Set up." }
 
     private func parseClaude(_ json: [String: Any]) -> [BrainEvent] {
         switch json["type"] as? String {
         case "system" where json["subtype"] as? String == "init":
             return (json["session_id"] as? String).map { [.session($0)] } ?? []
+        case "system" where json["subtype"] as? String == "api_retry": return [.tool("Trouble connecting. Trying again…")]
+        case "stream_event":
+            let delta = (json["event"] as? [String: Any])?["delta"] as? [String: Any]
+            if json["parent_tool_use_id"] is String { return [] }
+            return (delta?["text"] as? String).map { [.delta($0)] } ?? []
         case "assistant":
             // API errors also arrive as assistant text; the result line reports them. Skip subagents too.
             if json["error"] is String || json["parent_tool_use_id"] is String { return [] }
@@ -123,7 +166,7 @@ enum Provider: String, CaseIterable {
         case "result":
             guard json["is_error"] as? Bool == true else { return [.done(error: nil)] }
             let reason = json["result"] as? String ?? "Something went wrong."
-            return [.done(error: reason.contains("Not logged in") ? signInMessage : reason)]
+            return [.done(error: reason.contains("Not logged in") ? signInMessage : plain(reason))]
         default: return []
         }
     }
@@ -145,7 +188,7 @@ enum Provider: String, CaseIterable {
         case "error", "turn.failed":
             let reason = (json["error"] as? [String: Any])?["message"] as? String ?? json["message"] as? String ?? "Something went wrong."
             if reason.contains("401") { return [.done(error: signInMessage)] } // it would retry for 20 seconds
-            return json["type"] as? String == "turn.failed" ? [.done(error: reason)] : []
+            return json["type"] as? String == "turn.failed" ? [.done(error: plain(reason))] : []
         default: return []
         }
     }
