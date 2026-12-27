@@ -9,6 +9,7 @@ struct SettingsPanel: View {
 
     let actions: CentreActions
     @State private var page = Page.voice
+    @State private var showsTiming = false
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("userName") private var userName = Settings.userName
     @AppStorage("voice") private var voice = Settings.voice
@@ -20,9 +21,10 @@ struct SettingsPanel: View {
     @AppStorage("chatgptModel") private var chatgptModel = Settings.model(for: .chatgpt)
     @AppStorage("localModel") private var localModel = Settings.model(for: .local)
     @AppStorage("effort") private var effort = Settings.effort
-    @AppStorage("deepDive") private var deepDive = Settings.deepDive
     @AppStorage("remember") private var remember = Settings.remembers
+    @AppStorage("saveTalks") private var savesTalks = Settings.savesTalks
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
+    @AppStorage("interrupt") private var interrupt = Settings.interrupt
     @AppStorage("heardAs") private var heardAs = ""
     @AppStorage("silentMode") private var silentMode = Settings.silentMode
     @AppStorage("silentPhrase") private var silentPhrase = ""
@@ -71,6 +73,7 @@ struct SettingsPanel: View {
         card {
             row("Name") { SoftField("Name", "Eris", $assistantName, alignment: .trailing).frame(width: 140) }
             row("Calls you") { SoftField("Calls you", "Nothing", $userName, alignment: .trailing).frame(width: 140) }
+            LoginSwitch()
         }
         card {
             stack("Voice") {
@@ -102,13 +105,13 @@ struct SettingsPanel: View {
             stack("Thinking") {
                 Segments(title: "Thinking", options: [("Quick", "low"), ("Medium", "medium"), ("Deep", "high")], selection: $effort)
             }
-            note("Bigger models and deeper thinking are slower and use more of your plan.")
+            note("Bigger models and deeper thinking are slower and use more of your plan. For one big job, say “deep dive” in the request: "
+                + (provider == .claude ? "it gets the strongest model and helpers working side by side." : "it gets the most thinking this model can do."))
         }
+        card { UsageMeter(provider: provider) }
         card {
-            row("Deep dive every time") { Toggle("Deep dive every time", isOn: $deepDive) }
-            note((provider == .claude ? "The strongest model, more thinking and helpers working side by side. Slow, and uses much more of your plan."
-                                      : "The most thinking this model can do. The strongest model and helpers need Claude.")
-                + " When this is off, say “deep dive” in a request to get it once.")
+            row("Save conversations") { Toggle("Save conversations", isOn: $savesTalks) }
+            note("Keeps the last 200 on this Mac. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next request starts a new one. Switching this off keeps what is already saved.")
         }
         card {
             row("Remember things") { Toggle("Remember things", isOn: $remember) }
@@ -127,6 +130,8 @@ struct SettingsPanel: View {
                 if WakeWord.words(assistantName).count < 3 {
                     note("This name is too short to listen for. Pick one with at least three letters.", color: warning)
                 }
+                row("Talk over \(assistantName)") { Toggle("Talk over \(assistantName)", isOn: $interrupt) }
+                note("Say “\(assistantName)…” or “stop” while an answer is being spoken.")
                 row("Not hearing it?") {
                     HStack(spacing: 6) {
                         if !heardAs.isEmpty { Chip(title: "Forget") { heardAs = "" }.help("Forget the spellings it was taught") }
@@ -147,9 +152,13 @@ struct SettingsPanel: View {
         }
         card {
             row("Keep talking") { Toggle("Keep the conversation going", isOn: $keepListening) }
-            slider("End after silence", $endSilence, 3...15, 1, "\(Int(endSilence)) s").disabled(!keepListening).opacity(keepListening ? 1 : 0.4)
-            slider("Answer after a pause of", $pause, 0.8...3, 0.1, String(format: "%.1f s", pause))
-            slider("Hold ⌥ for", $hold, 0.6...3, 0.2, String(format: "%.1f s", hold))
+            row("Advanced") { Chip(title: showsTiming ? "Hide" : "Show") { withAnimation(.glide) { showsTiming.toggle() } } }
+            if showsTiming {
+                slider("End after silence", $endSilence, 3...15, 1, "\(Int(endSilence)) s").disabled(!keepListening).opacity(keepListening ? 1 : 0.4)
+                slider("Wait after you speak", $pause, 0.8...3, 0.1, String(format: "%.1f s", pause))
+                note("Shorter when your sentence sounds finished, longer when it stops on a word like “and”.")
+                slider("Hold ⌥ for", $hold, 0.6...3, 0.2, String(format: "%.1f s", hold))
+            }
         }
         card { Permissions() }
     }
@@ -206,6 +215,8 @@ private struct Permissions: View {
             VStack(spacing: 11) {
                 row("Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "Privacy_Microphone")
                 row("Speech recognition", SFSpeechRecognizer.authorizationStatus() == .authorized, "Privacy_SpeechRecognition")
+                row("Click, type and scroll", AXIsProcessTrusted(), "Privacy_Accessibility")
+                row("Look at a window when asked", CGPreflightScreenCaptureAccess(), "Privacy_ScreenCapture")
             }
         }
     }

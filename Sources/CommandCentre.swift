@@ -9,7 +9,9 @@ struct CentreActions {
     var teach: () -> Void = {}
     var cancel: (Job) -> Void = { _ in }
     var newConversation: () -> Void = {}
+    var open: (Talk) -> Void = { _ in }
     var begin: () -> Void = {}
+    var answer: (Bool) -> Void = { _ in } // to an action that waits for consent
 }
 
 /// The main window: the orb, with the conversation and the settings sliding in from the sides.
@@ -23,6 +25,7 @@ struct CommandCentre: View {
     @AppStorage("showSettings") private var showSettings = false
     @AppStorage("silentMode") private var silentMode = false
     @State private var showMemory = false
+    @State private var showActivity = false
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,7 +36,7 @@ struct CommandCentre: View {
                     if showChat {
                         ConversationPanel(state: state, actions: actions).frame(width: 272).transition(slide(from: .leading))
                     }
-                    Stage(state: state, renderer: renderer, actions: actions, showMemory: showMemory).frame(minWidth: 340, maxWidth: .infinity)
+                    Stage(state: state, renderer: renderer, actions: actions, showMemory: showMemory, showActivity: showActivity).frame(minWidth: 340, maxWidth: .infinity)
                     if showSettings {
                         SettingsPanel(actions: actions).frame(width: 308).transition(slide(from: .trailing))
                     }
@@ -42,7 +45,9 @@ struct CommandCentre: View {
                 .overlay(alignment: .top) { header }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
-                .onChange(of: state.phase) { if state.phase != .idle { showMemory = false } } // back to the orb for the answer
+                .onChange(of: state.phase) { if state.phase != .idle { (showMemory, showActivity) = (false, false) } } // back to the orb for the answer
+                .onChange(of: showMemory) { if showMemory { showActivity = false } }
+                .onChange(of: showActivity) { if showActivity { showMemory = false } }
                 .transition(.opacity)
             } else {
                 Onboarding(state: state, renderer: renderer, begin: actions.begin).padding(.top, 34).padding(.bottom, 14).transition(.opacity)
@@ -67,6 +72,7 @@ struct CommandCentre: View {
         HStack(spacing: 8) {
             Spacer()
             toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")
+            toggle("Activity", "clock.arrow.circlepath", $showActivity)
             toggle("Memory", "point.3.connected.trianglepath.dotted", $showMemory)
             toggle("Conversation", "bubble.left.and.text.bubble.right", $showChat)
             toggle("Settings", "slider.horizontal.3", $showSettings)
@@ -99,6 +105,7 @@ private struct Stage: View {
     let renderer: OrbRenderer?
     let actions: CentreActions
     let showMemory: Bool
+    let showActivity: Bool
     @AppStorage("userName") private var userName = Settings.userName
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
@@ -108,11 +115,16 @@ private struct Stage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showMemory { MemoryView(state: state).transition(.opacity) } else { orb.transition(.opacity) }
+            if showMemory { MemoryView(state: state).transition(.opacity) }
+            else if showActivity { ActivityView(state: state).transition(.opacity) }
+            else { orb.transition(.opacity) }
+            if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }
             tasks
             InputBar(state: state, actions: actions)
         }
         .animation(.smooth(duration: 0.45), value: showMemory)
+        .animation(.smooth(duration: 0.45), value: showActivity)
+        .animation(.glide, value: state.phase == .asking)
         .padding(.horizontal, 22)
     }
 
@@ -141,6 +153,14 @@ private struct Stage: View {
 
             Spacer(minLength: 0)
         }
+    }
+
+    private var consent: some View {
+        HStack(spacing: 8) {
+            Chip(title: "Don’t allow", color: .white.opacity(0.85)) { actions.answer(false) }
+            Chip(title: "Allow", color: warning) { actions.answer(true) }
+        }
+        .padding(.bottom, 14)
     }
 
     private var welcome: some View {
@@ -195,7 +215,6 @@ private struct Stage: View {
 private struct InputBar: View {
     @ObservedObject var state: OrbState
     let actions: CentreActions
-    @AppStorage("deepDive") private var deepDive = Settings.deepDive
     @State private var draft = ""
     @FocusState private var typing: Bool
 
@@ -204,21 +223,21 @@ private struct InputBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button { deepDive.toggle() } label: {
+            Button { state.deepNext.toggle() } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: "sparkles").symbolEffect(.bounce, value: deepDive)
+                    Image(systemName: "sparkles").symbolEffect(.bounce, value: state.deepNext)
                     Text("Deep dive")
                 }
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(deepDive ? accent : .white.opacity(0.62))
+                .foregroundStyle(state.deepNext ? accent : .white.opacity(0.62))
                 .padding(.horizontal, 11).frame(height: 30)
-                .background(deepDive ? accent.opacity(0.18) : .white.opacity(0.05), in: Capsule())
-                .overlay(Capsule().strokeBorder(accent.opacity(deepDive ? 0.55 : 0), lineWidth: 0.75))
+                .background(state.deepNext ? accent.opacity(0.18) : .white.opacity(0.05), in: Capsule())
+                .overlay(Capsule().strokeBorder(accent.opacity(state.deepNext ? 0.55 : 0), lineWidth: 0.75))
                 .fixedSize()
             }
             .buttonStyle(SoftButton())
-            .help("Every request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
-            .accessibilityLabel("Deep dive").accessibilityValue(deepDive ? "On" : "Off")
+            .help("Your next request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
+            .accessibilityLabel("Deep dive").accessibilityValue(state.deepNext ? "On" : "Off")
 
             TextField("Ask me anything", text: $draft)
                 .textFieldStyle(.plain).font(.system(size: 14))
@@ -242,7 +261,7 @@ private struct InputBar: View {
         .frame(maxWidth: 540)
         .animation(.smooth(duration: 0.3), value: typing)
         .animation(.smooth(duration: 0.3), value: showsStop)
-        .animation(.smooth(duration: 0.3), value: deepDive)
+        .animation(.smooth(duration: 0.3), value: state.deepNext)
     }
 
     private func send() {
@@ -255,13 +274,23 @@ private struct InputBar: View {
 private struct ConversationPanel: View {
     @ObservedObject var state: OrbState
     let actions: CentreActions
+    @State private var showsTalks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Conversation").font(.system(size: 14, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
+                Text(showsTalks ? "Saved conversations" : "Conversation").font(.system(size: 14, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: actions.newConversation) {
+                Button { showsTalks.toggle() } label: {
+                    Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(showsTalks ? accent : .white.opacity(0.7)).frame(width: 26, height: 24)
+                }
+                .buttonStyle(SoftButton())
+                .help(showsTalks ? "Back to the conversation" : "Show saved conversations")
+                .accessibilityLabel("Saved conversations").accessibilityValue(showsTalks ? "On" : "Off")
+                Button {
+                    actions.newConversation()
+                    showsTalks = false
+                } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 13)).foregroundStyle(accent).frame(width: 26, height: 24)
                 }
                 .buttonStyle(SoftButton())
@@ -269,7 +298,12 @@ private struct ConversationPanel: View {
                 .accessibilityLabel("New conversation")
                 .disabled(state.log.isEmpty)
             }
-            if state.log.isEmpty {
+            if showsTalks {
+                TalkList(state: state) {
+                    actions.open($0)
+                    showsTalks = false
+                }
+            } else if state.log.isEmpty {
                 Text("What we talk about shows up here.")
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 Spacer()
@@ -289,6 +323,8 @@ private struct ConversationPanel: View {
             }
         }
         .animation(.glide, value: state.log.count)
+        .animation(.smooth(duration: 0.35), value: showsTalks)
+        .onChange(of: state.log.count) { if state.log.last?.fromUser == true { showsTalks = false } }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
         .glass()

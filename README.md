@@ -6,6 +6,7 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 - **Your name for it.** It asks what you want to call it the first time it opens.
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
 - **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map.
+- **Quick.** On a Mac, everyday commands such as volume, play, pause, opening apps and timers usually happen at once, without the AI or the internet. When it isn't sure what you mean, the AI takes over.
 - **Multitasks.** Long jobs move to the background, and it tells you when they are done.
 
 ## Install
@@ -32,7 +33,7 @@ You need 64-bit Windows 10 (1809) or later on an Intel or AMD processor. The ins
 
 When Eris opens, it asks for a name and which AI to use. If that AI still needs installing or signing in, press **Set up…** and it opens Terminal or PowerShell on the right command.
 
-macOS then asks for two permissions: the microphone and speech recognition. Windows does not ask, but **Settings > Privacy & security > Microphone** must let desktop apps use it.
+macOS then asks for two permissions: the microphone and speech recognition. To click, type, scroll, change the brightness or control music, it also needs Accessibility: switch it on in the settings. Windows does not ask, but **Settings > Privacy & security > Microphone** must let desktop apps use it.
 
 ## Use
 
@@ -41,11 +42,17 @@ macOS then asks for two permissions: the microphone and speech recognition. Wind
 | Wake it by name | Switch on **Wake on "Eris"** at first launch or in the settings, then say any sentence with its name in it: "What's the weather like, Eris?" |
 | Wake it by keyboard | Hold either Option (⌥) key, or Ctrl on Windows, for two seconds, then talk |
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
-| Interrupt | Click the orb, press Escape in the command centre, or hold the key and say "stop". To end background work, say "cancel that" or "cancel the research". It does not listen for its name while it is talking |
+| Interrupt | Click the orb, press Escape in the command centre, or hold the key and say "be quiet". "Stop" ends everything on a Mac, including background work. To end one task, say "cancel the research". On a Mac with the wake word on, you can also talk over it: say its name and your request, or just "stop". While it speaks, "stop" only ends the talking, and "stop everything" ends background work too. Other people who say "stop" or a name like Iris can interrupt it as well |
+| Show it something (Mac, Claude) | "Look at this", "what's on my screen?", "explain this error". It gets one picture of the window in front. After that, more actions in the same conversation need your OK |
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
-| Get its best work | Say "deep dive" in the request, or switch **Deep dive** on beside the text box for every request. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
+| Get its best work | Say "deep dive" in the request, or press **Deep dive** beside the text box before you ask. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
 | Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See and delete notes under **Memory** at the top of the command centre |
+| Go back to an earlier conversation (Mac) | Press the list button above the conversation. You can search, reopen and delete saved conversations there |
+| See what it uses (Mac) | Open the settings and choose **AI**. With a Claude plan you see how much of your 5-hour and weekly limits is used |
+| Start it with your Mac | Switch on **Start at login** in the settings, under **Voice** |
+| See what it did | Press **Activity** at the top of the command centre (Mac). Take back notes and file edits there, or copy error details for a bug report |
+| Set a timer (Mac) | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". Quitting Eris loses its timers |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
 
 If it does not react to its name, press **Teach…** in the settings, under Listening, and say the name once.
@@ -64,11 +71,25 @@ Each one is a separate command-line agent with its own login. Eris never sees yo
 
 Eris can run commands on your computer, so treat it like someone sitting at your keyboard.
 
-- Actions go through the AI's own automatic safety check. Eris is also told to ask before it deletes, sends or buys anything, but that is an instruction to the AI, not a hard lock.
+On a Mac with Claude, the app itself checks every action before it happens:
+
+- Things known to be harmless, such as opening an app or changing the volume, just happen.
+- Things known to be risky, such as deleting, sending, installing or changing settings, wait for you. The orb turns red and shows the command. Hold ⌥ to allow it. Saying "yes" is not enough. After ten minutes without an answer, it is refused.
+- Every other command runs in a box enforced by macOS. It can read most files, but it can write only in `~/Eris/workspace`, `~/Eris/reports` and temporary folders. It cannot use the internet, control other apps or open common places for passwords. If it needs more, you are asked.
+- Once a request has read web pages, more things wait for you, in case a page tries to give Eris orders.
+
+This is a strong net, not a perfect one. Eris can still click and type in most apps without asking, and can edit ordinary files; edits can be undone under **Activity** until you quit Eris. See [Guard.swift](Sources/Guard.swift).
+
+With ChatGPT, a local model or on Windows, Eris is told to ask first, but that is an instruction to the AI, not a hard lock.
+
+- Actions also go through the AI's own automatic safety check.
+- On a Mac, **Activity** lists the last 300 actions and what you said to start them. The list stays on your computer, and you can clear it.
 - With ChatGPT or a local model, Eris can change files in your home folder without a check. Anything beyond that folder goes to Codex's reviewer.
 - Eris ignores your own Claude Code and Codex settings, including any rules that deny commands.
+- On a Mac, the last 200 conversations are saved in `~/Library/Application Support/Eris/conversations`, readable only by your user account. After two quiet hours, your next request starts a new one. Switch saving off with **Save conversations** in the settings; what is already saved stays until you delete it. When you reopen one, its last few messages go to your AI with your next request.
 - What it remembers is stored as plain text files in `~/Eris/memory`. Notes that fit a request, and a list of note names, are sent to your AI. Turn this off with **Remember things** in the settings.
 - With the wake word on, the microphone stays on. Listening for the name happens only on your computer.
+- When you ask it to look at something, one picture of the front window goes to Claude. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. macOS asks for Screen Recording permission the first time.
 - What you ask is sent to the AI you chose, which may keep a record. Claude Code and Codex also save conversations on your computer.
 - Eris checks only whether the talk key is held on its own. It never records what you type. See [HoldKey.swift](Sources/HoldKey.swift) and [holdkey.py](windows/holdkey.py).
 - macOS remembers the microphone permission by Eris's name, not by a paid Apple certificate. Malicious software already on your Mac could copy that name to use the permission.
@@ -89,7 +110,7 @@ To add another AI, change [Provider.swift](Sources/Provider.swift) and [provider
 
 ## Uninstall
 
-Quit Eris, then delete:
+Switch off **Start at login** if you use it, quit Eris, then delete:
 
 - **Mac:** `~/Applications/Eris.app` and `~/Library/Application Support/Eris`. To remove its settings too, run `defaults delete app.eris.assistant`
 - **Windows:** `%LOCALAPPDATA%\Eris`, and the Eris shortcut in the Start menu

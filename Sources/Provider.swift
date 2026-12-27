@@ -5,6 +5,11 @@ enum BrainEvent: Equatable {
     case delta(String) // a few more words of a reply
     case text(String) // a complete reply
     case tool(String)
+    case ready // it has agreed to ask before every action
+    case step(Step)
+    case ask(UUID) // an action is waiting for the user
+    case used(tokens: Int)
+    case plan([PlanUse])
     case done(error: String?)
 }
 
@@ -60,6 +65,8 @@ enum Provider: String, CaseIterable {
     }
 
     /// What a command prints, or nil if it fails.
+    static func version(of command: String) -> String? { run([command, "--version"])?.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private static func run(_ command: [String]) -> String? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -78,11 +85,36 @@ enum Provider: String, CaseIterable {
     var staysConnected: Bool { self == .claude }
 
     /// How a request is written to the process.
-    func input(_ message: String) -> Data {
+    func input(_ message: String, picture: Data? = nil) -> Data {
         guard self == .claude else { return Data(message.utf8) }
-        let json: [String: Any] = ["type": "user", "message": ["role": "user", "content": message]]
-        return ((try? JSONSerialization.data(withJSONObject: json)) ?? Data()) + Data("\n".utf8)
+        guard let picture else { return Self.line(["type": "user", "message": ["role": "user", "content": message]]) }
+        let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]]
+        return Self.line(["type": "user", "message": ["role": "user", "content": [image, ["type": "text", "text": message]]] as [String: Any]])
     }
+
+    /// Whether it lets the app decide about each action before it happens. Codex can't, so it only gets a rule in its instructions.
+    var asksFirst: Bool { self == .claude }
+
+    /// Asks Claude to check with the app before every action.
+    static let guardRequest = line(["type": "control_request", "request_id": "guard", "request": [
+        "subtype": "initialize", "hooks": ["PreToolUse": [["matcher": NSNull(), "hookCallbackIds": ["guard"], "timeout": 900] as [String: Any]]]]])
+
+    /// `isAllowed` is nil when the app has no objection, which leaves the decision to Claude's own safety check.
+    /// `command` runs in place of the one it asked for.
+    static func answer(to id: String, isAllowed: Bool?, command: String? = nil, timeout: Int? = nil) -> Data {
+        if let command {
+            var input: [String: Any] = ["command": command]
+            if let timeout { input["timeout"] = timeout }
+            let output: [String: Any] = ["hookEventName": "PreToolUse", "updatedInput": input]
+            return line(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": ["hookSpecificOutput": output]] as [String: Any]])
+        }
+        let decision: [String: Any]? = isAllowed.map {
+            ["hookEventName": "PreToolUse", "permissionDecision": $0 ? "allow" : "deny",
+             "permissionDecisionReason": $0 ? "The user allowed this." : "The user did not allow this. Do not try it another way. Say briefly that you left it."] }
+        return line(["type": "control_response", "response": ["subtype": "success", "request_id": id,
+                                                              "response": decision.map { ["hookSpecificOutput": $0] } ?? [:]] as [String: Any]])
+    }
+    private static func line(_ json: [String: Any]) -> Data { ((try? JSONSerialization.data(withJSONObject: json)) ?? Data()) + Data("\n".utf8) }
 
     /// Goes after `arguments`.
     func resuming(_ session: String?) -> [String] {
@@ -102,14 +134,14 @@ enum Provider: String, CaseIterable {
                 "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
                 "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep ? ",Task" : ""), // Task: helpers that work in parallel
                 // Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
-                "--permission-mode", "auto", "--permission-prompts", "none",
+                "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", Guard.reports.path,
                 // Snapshot off, or a new name would be ignored until the next conversation.
                 "--system-prompt", persona, "--system-prompt-snapshot", "off",
             ]
         case .chatgpt, .local:
             return [
-                "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
-                // Sandboxed to the home folder; anything beyond that goes to Codex's automatic reviewer.
+                "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--add-dir", Guard.reports.path,
+                // Sandboxed to its own folder; anything beyond that goes to Codex's automatic reviewer.
                 "--approve-for-me",
                 "-c", "model_reasoning_effort=\(effort)", "-c", "web_search=\"live\"",
                 "-c", "developer_instructions=\(Self.quoted(persona))",
@@ -138,10 +170,21 @@ enum Provider: String, CaseIterable {
         return reason
     }
 
+    static let tooOld = "Claude Code is too old to ask before it acts. Update it: run claude update in Terminal."
     private var signInMessage: String { "I need you to sign in to \(title) first. Open my settings and choose Set up." }
 
     private func parseClaude(_ json: [String: Any]) -> [BrainEvent] {
         switch json["type"] as? String {
+        case "control_response":
+            let response = json["response"] as? [String: Any]
+            guard response?["request_id"] as? String == "guard" else { return [] }
+            return response?["subtype"] as? String == "success" ? [.ready] : [.done(error: Self.tooOld)]
+        case "control_request":
+            let request = json["request"] as? [String: Any], input = request?["input"] as? [String: Any]
+            // Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
+            let details = input?["tool_input"] as? [String: Any] ?? [:]
+            return [.step(Step(id: json["request_id"] as? String ?? "", tool: input?["tool_name"] as? String ?? request?["subtype"] as? String ?? "something",
+                               input: details.compactMapValues { $0 as? String }, timeout: details["timeout"] as? Int))]
         case "system" where json["subtype"] as? String == "init":
             return (json["session_id"] as? String).map { [.session($0)] } ?? []
         case "system" where json["subtype"] as? String == "api_retry": return [.tool("Trouble connecting. Trying again…")]
@@ -163,12 +206,20 @@ enum Provider: String, CaseIterable {
                 default: return nil
                 }
             }
+        case "rate_limit_event": return [.plan(PlanUse.all(in: json["rate_limit_info"] as? [String: Any] ?? [:]))]
         case "result":
-            guard json["is_error"] as? Bool == true else { return [.done(error: nil)] }
+            let used = Self.used(json, ["input_tokens", "cache_creation_input_tokens", "output_tokens"])
+            guard json["is_error"] as? Bool == true else { return used + [.done(error: nil)] }
             let reason = json["result"] as? String ?? "Something went wrong."
-            return [.done(error: reason.contains("Not logged in") ? signInMessage : plain(reason))]
+            return used + [.done(error: reason.contains("Not logged in") ? signInMessage : plain(reason))]
         default: return []
         }
+    }
+
+    /// New tokens only: what is read again from the cache hardly counts.
+    private static func used(_ json: [String: Any], _ keys: [String], less cached: Int = 0) -> [BrainEvent] {
+        guard let usage = json["usage"] as? [String: Any] else { return [] }
+        return [.used(tokens: max(0, keys.compactMap { usage[$0] as? Int }.reduce(0, +) - cached))]
     }
 
     private func parseCodex(_ json: [String: Any]) -> [BrainEvent] {
@@ -179,12 +230,16 @@ enum Provider: String, CaseIterable {
             return (item?["text"] as? String).map { [.text($0)] } ?? []
         case "item.started":
             switch item?["type"] as? String {
-            case "command_execution": return [.tool("Running a command")]
-            case "web_search": return [.tool("Searching the web")]
-            case "file_change": return [.tool("Editing files")]
+            case "command_execution": return [.step(Step(id: "", tool: "Bash", input: ["command": item?["command"] as? String ?? ""])), .tool("Running a command")]
+            case "web_search": return [.step(Step(id: "", tool: "WebSearch", input: ["query": item?["query"] as? String ?? ""])), .tool("Searching the web")]
+            case "file_change":
+                let paths = (item?["changes"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }
+                return [.step(Step(id: "", tool: "Edit", input: ["file_path": paths.joined(separator: ", ")])), .tool("Editing files")]
             default: return []
             }
-        case "turn.completed": return [.done(error: nil)]
+        case "turn.completed":
+            let cached = (json["usage"] as? [String: Any])?["cached_input_tokens"] as? Int ?? 0 // part of the input here
+            return Self.used(json, ["input_tokens", "output_tokens"], less: cached) + [.done(error: nil)]
         case "error", "turn.failed":
             let reason = (json["error"] as? [String: Any])?["message"] as? String ?? json["message"] as? String ?? "Something went wrong."
             if reason.contains("401") { return [.done(error: signInMessage)] } // it would retry for 20 seconds

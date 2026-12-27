@@ -23,8 +23,10 @@ final class Speaker {
     private let writing = DispatchQueue(label: "voice input") // a stuck voice must not freeze the app
     var onFailure: () -> Void = {} // once
     private var hasFailed = false
+    var onStart: () -> Void = {}
     var onIdle: () -> Void = {}
     var onLevel: (Double) -> Void = { _ in }
+    private(set) var saying = "" // since it last fell silent
     var isSpeaking: Bool { utterances + queue.count + reading > 0 }
 
     init() {
@@ -46,6 +48,9 @@ final class Speaker {
     }
 
     func say(_ text: String) {
+        let wasSpeaking = isSpeaking
+        saying += " " + text
+        defer { if !wasSpeaking { onStart() } }
         if !Settings.silentMode { warm() }
         // Languages without spaces have about two letters to a word.
         unheardWords += max(text.split(separator: " ").count, isSpeakable(text) ? 0 : text.count / 2)
@@ -58,6 +63,7 @@ final class Speaker {
     func stop() {
         generation += 1
         (utterances, queue, reading, unheardWords) = (0, [], 0, 0)
+        saying = ""
         player.stop()
         engine.pause()
         send(["gen": generation])
@@ -157,6 +163,7 @@ final class Speaker {
     private func idleIfDone() {
         guard !isSpeaking else { return }
         unheardWords = 0
+        saying = ""
         onLevel(0)
         engine.pause()
         onIdle()

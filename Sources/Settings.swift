@@ -8,9 +8,9 @@ enum Settings {
             "voice": "lily", "pace": 1.05,
             "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
             "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
-            "wakeWord": false, "heardAs": "", "heardFor": "",
+            "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
             "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-            "deepDive": false, "remember": true, "showChat": true, "showSettings": false,
+            "remember": true, "saveTalks": true, "showChat": true, "showSettings": false,
             "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
         ])
         // A damaged setting goes back to its default.
@@ -31,9 +31,8 @@ enum Settings {
     static var pace: Double { store.double(forKey: "pace") }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
-    /// Whether every request is a deep dive, not just those that say so.
-    static var deepDive: Bool { store.bool(forKey: "deepDive") }
     static var remembers: Bool { store.bool(forKey: "remember") }
+    static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
     static var effort: String { string("effort") }
     static var keepListening: Bool { store.bool(forKey: "keepListening") }
     /// Silence that ends the conversation, silence that ends a sentence, and how long to hold the key.
@@ -41,6 +40,8 @@ enum Settings {
     static var pause: Double { store.double(forKey: "pause") }
     static var hold: Double { store.double(forKey: "hold") }
     static var wakeWord: Bool { store.bool(forKey: "wakeWord") }
+    /// Whether calling the name, or "stop", works while it is talking. Needs the wake word.
+    static var interrupt: Bool { store.bool(forKey: "interrupt") }
     static var orbSize: Double { store.double(forKey: "orbSize") }
     /// Six hex digits, or empty for the original colours.
     static var orbColor: String { string("orbColor") }

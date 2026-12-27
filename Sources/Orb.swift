@@ -2,13 +2,14 @@ import MetalKit
 import SwiftUI
 
 enum Phase: String {
-    case listening = "Listening", thinking = "Working", speaking = "Speaking", idle = "Ready"
+    case listening = "Listening", thinking = "Working", speaking = "Speaking", asking = "Needs your OK", idle = "Ready"
     /// Linear RGB for the orb; `color` is a lighter version for text.
-    /// The user's colour replaces every one except working, which stays amber.
+    /// The user's colour replaces every one except working, which stays amber, and asking, which stays red.
     var tint: SIMD3<Float> {
-        if self != .thinking, let chosen = OrbColor.tint(Settings.orbColor) { return chosen }
+        if self != .thinking, self != .asking, let chosen = OrbColor.tint(Settings.orbColor) { return chosen }
         return switch self {
         case .thinking: [1, 0.46, 0.10]
+        case .asking: [1, 0.12, 0.16]
         case .speaking: [0.12, 0.70, 1]
         case .listening: [0.05, 0.85, 0.80]
         case .idle: [0.10, 0.50, 0.95]
@@ -26,17 +27,21 @@ final class OrbState: ObservableObject {
     @Published var captionID = 0 // changes when a new caption replaces the old one, not when it grows
     @Published var visible = false
     @Published var isDeep = false // working on a deep dive
+    @Published var deepNext = false // the next request will be one
     var status: String { isDeep && phase == .thinking ? "Deep dive" : phase.rawValue }
     @Published var layout = OrbLayout() // of the pop-up
-    @Published var log: [Entry] = []
+    @Published var log: [Entry] = [] { didSet { Talks.keep(log) } }
+    @Published var talks: [Talk] = [] // saved conversations
+    @Published var acts: [Act] = [] // what it did
+    @Published var isConfirming = false // the key is being held to allow something
     @Published var notes: [Note] = [] // the long-term memory
     @Published var tasks: [Job] = [] // running in the background
     var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode
     var level = 0.0 // read by the renderer every frame, so no need to publish it
 }
 
-struct Entry: Identifiable {
-    let id = UUID()
+struct Entry: Identifiable, Codable {
+    var id = UUID()
     let fromUser: Bool
     let text: String
 }
@@ -78,6 +83,7 @@ final class OrbRenderer: NSObject, MTKViewDelegate {
         speed = eased(speed, state.phase == .thinking ? 2.6 : state.phase == .idle ? 0.6 : 1.0, 2.5)
         let target: Double = switch state.phase {
         case .thinking: 0.42 + 0.14 * sin(time * 3.1)
+        case .asking: state.isConfirming ? 1 : 0.3 + 0.1 * sin(time * 2)
         case .idle: 0.18
         case .listening, .speaking: 0.2 + 0.8 * state.level
         }
@@ -192,10 +198,12 @@ struct OrbCaption: View {
             }
             .animation(.smooth(duration: 0.5), value: state.status)
             ZStack(alignment: .top) {
-                // Speech runs at about three words a second; the words keep just ahead of it.
-                FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.pace : 0.065)
-                    .id(state.captionID)
-                    .transition(.opacity.animation(.smooth(duration: 0.25)))
+                if state.phase == .asking { question.transition(.opacity) } else {
+                    // Speech runs at about three words a second; the words keep just ahead of it.
+                    FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.pace : 0.065)
+                        .id(state.captionID)
+                        .transition(.opacity.animation(.smooth(duration: 0.25)))
+                }
             }
         }
         .padding(.horizontal, 30).padding(.vertical, 18)
@@ -204,6 +212,20 @@ struct OrbCaption: View {
         }
         .frame(maxWidth: 430, alignment: side)
         .animation(.smooth(duration: 0.5), value: state.captionID)
+    }
+
+    /// The question, what would be done exactly, and how to answer.
+    private var question: some View {
+        let lines = state.caption.split(separator: "\n").map(String.init)
+        return VStack(spacing: 6) {
+            Text(lines.first ?? "").font(.system(size: 15, weight: .medium, design: .rounded)).foregroundStyle(.white)
+            if lines.count > 2 {
+                Text(lines[1]).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.75)).lineLimit(3).truncationMode(.middle)
+            }
+            Text(state.isConfirming ? "Keep holding…" : lines.last ?? "").font(.system(size: 11.5)).foregroundStyle(state.phase.color)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 370)
     }
 }
 

@@ -46,6 +46,12 @@ enum Memory {
 
     // MARK: Files
 
+    /// Every note as it is on disk.
+    static func files() -> [URL: Data] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return Dictionary(uniqueKeysWithValues: urls.filter { $0.pathExtension == "md" }.compactMap { url in (try? Data(contentsOf: url)).map { (url, $0) } })
+    }
+
     static func all() -> [Note] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         var names = Set<String>()
