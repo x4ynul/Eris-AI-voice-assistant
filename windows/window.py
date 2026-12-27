@@ -3,24 +3,16 @@ import os, re, subprocess, sys, threading, time
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow,
-                               QScrollArea, QSizePolicy, QWidget)
-import memory, settings, wakeword
+                               QSizePolicy, QWidget)
+import memory, settings, updates, wakeword
 import provider as ai
 from memorymap import MemoryView
+from panels import ActivityView, TalkList, UsageMeter, confirmed
 from orb import PRESETS, Caption, Orb, phase_color, tint
 from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
-                   painter_for, row, sheet, text, white)
+                   painter_for, row, scrolling, sheet, text, white)
 
 SMALL = "font-size: 11px; color: rgba(255,255,255,0.6);"
-
-
-def scrolling(widget):
-    area = QScrollArea()
-    area.setWidgetResizable(True)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    area.setWidget(widget)
-    area.viewport().setAutoFillBackground(False)
-    return area
 
 
 class Status(QWidget):
@@ -210,9 +202,27 @@ class SettingsPanel(Glass):
         names, voice, app = Card(), Card(), self.app
         names.row("Name", field("assistantName", "Eris", "Name", self._renamed, 140))
         names.row("Calls you", field("userName", "Nothing", "Calls you", width=140))
+        self.login = Switch("", "Start at login", self._start_at_login)
+        names.row("Start at login", self.login)
+        names.row("Look for updates", Switch("findUpdates", "Look for updates", lambda on: app.look_for_updates()))
+        names.note(f"Version {updates.version()}, a preview for Windows. At every start and once a day, Eris asks GitHub whether there is a newer one.")
+        self._read_login()
         voice.stack("Voice", self._choice("Voice", "voice", [(v, v.capitalize()) for v in ("lily", "emma", "alice", "isabella")], app.preview_voice))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
         return self._page(names, voice)
+
+    def _read_login(self):
+        self.login.blockSignals(True)
+        self.login.setChecked(updates.starts_at_login())
+        self.login._move(float(self.login.isChecked()))
+        self.login.blockSignals(False)
+
+    def _start_at_login(self, on):
+        updates.start_at_login(on)
+        self._read_login()  # Windows may not have accepted it
+
+    def showEvent(self, event):
+        self._read_login()  # it can also be changed in Task Manager
 
     def _orb(self):
         card, app = Card(), self.app
@@ -249,7 +259,7 @@ class SettingsPanel(Glass):
         return self._page(card)
 
     def _ai(self):
-        brain, deep, notes, app = Card(), Card(), Card(), self.app
+        brain, used, diary, saved, notes, app = Card(), Card(), Card(), Card(), Card(), self.app
         status = Status(app.post)
         models = {
             "claude": self._choice("Model", "claudeModel", [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")]),
@@ -260,25 +270,34 @@ class SettingsPanel(Glass):
         def show():
             for provider, control in models.items():
                 control.setVisible(provider == settings.get("provider"))
-            detail.setText(("The strongest model, more thinking and helpers working side by side. Slow, and uses much more of your plan."
-                            if settings.get("provider") == "claude" else
-                            "The most thinking this model can do. The strongest model and helpers need Claude.")
-                           + " When this is off, say “deep dive” in a request to get it once.")
+            is_claude = settings.get("provider") == "claude"
+            deep.setText("Bigger models and deeper thinking are slower and use more of your plan. For one big job, say “deep dive” in the request: "
+                         + ("it gets the strongest model and helpers working side by side." if is_claude else "it gets the most thinking this model can do."))
+            reading.setText(f"{settings.name()} looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later "
+                            "actions in that conversation need your OK more often. It needs the classic Outlook app, with your accounts in it: the new Outlook "
+                            "doesn't let other programs look in." if is_claude else "This only works with Claude.")
+            reading.setStyleSheet(SMALL if is_claude else f"font-size: 11px; color: {WARNING.name()};")
+            meter.refresh()
         brain.column.addWidget(self._choice("AI", "provider", [(p, ai.title(p)) for p in ai.PROVIDERS], lambda: (show(), status.check())))
         brain.row("Status", status)
         brain.column.addWidget(text("Model"))
         for control in models.values():
             brain.column.addWidget(control)
         brain.stack("Thinking", self._choice("Thinking", "effort", [("low", "Quick"), ("medium", "Medium"), ("high", "Deep")]))
-        brain.note("Bigger models and deeper thinking are slower and use more of your plan.")
-        self.deep = Switch("deepDive", "Deep dive every time", lambda on: app.window.deep_changed())
-        deep.row("Deep dive every time", self.deep)
-        detail = deep.note("")
+        deep = brain.note("")
+        meter = UsageMeter()
+        used.column.addWidget(meter)
+        diary.row("Read my calendar", Switch("readCalendar", "Read my calendar"))
+        diary.row("Read my email", Switch("readMail", "Read my email"))
+        reading = diary.note("")
+        saved.row("Save conversations", Switch("saveTalks", "Save conversations"))
+        saved.note("Keeps the last 200 on this PC. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next "
+                   "request starts a new one. Switching this off keeps what is already saved.")
         notes.row("Remember things", Switch("remember", "Remember things"))
         notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
         notes.row("Notes", Button("Show the note files", self._show_files, "Show files"))
         show()
-        return self._page(brain, deep, notes)
+        return self._page(brain, used, diary, saved, notes)
 
     def _show_files(self):
         memory.folder().mkdir(parents=True, exist_ok=True)
@@ -295,16 +314,26 @@ class SettingsPanel(Glass):
         lines = column(extra)
         self.short = text("This name is too short to listen for. Pick one with at least three letters.", f"font-size: 11px; color: {WARNING.name()};", wrap=True)
         lines.addWidget(self.short)
+        lines.addLayout(row("Talk over it", Switch("interrupt", "Talk over it", lambda on: app.update_standby())))
+        lines.addWidget(text("Say its name or “stop” while an answer is being spoken. Works best with headphones: with speakers it can hear itself.", SMALL, wrap=True))
         lines.addLayout(row("Not hearing it?", forget, teach))
         extra.setVisible(settings.get("wakeWord"))
         wake.row(self.wake_label, Switch("wakeWord", "Wake word", lambda on: (extra.setVisible(on), app.update_standby(), self._phrase_changed())))
         wake.column.addWidget(extra)
         silence = []
         talk.row("Keep talking", Switch("keepListening", "Keep the conversation going", lambda on: silence[0].setEnabled(on)))
-        silence.append(talk.slider("End after silence", "endSilence", 3, 15, 1, "{:.0f} s".format))
+        times = Card()
+        times.setStyleSheet("background: transparent;")
+        times.column.setContentsMargins(0, 0, 0, 0)
+        times.hide()
+        more = Button("Advanced", lambda: (times.setVisible(times.isHidden()), more.change(words="Show" if times.isHidden() else "Hide")), "Show")
+        talk.row("Advanced", more)
+        talk.column.addWidget(times)
+        silence.append(times.slider("End after silence", "endSilence", 3, 15, 1, "{:.0f} s".format))
         silence[0].setEnabled(settings.get("keepListening"))
-        talk.slider("Answer after a pause of", "pause", 0.8, 3, 0.1, "{:.1f} s".format)
-        talk.slider("Hold Ctrl for", "hold", 0.6, 3, 0.2, "{:.1f} s".format)
+        times.slider("Wait after you speak", "pause", 0.8, 3, 0.1, "{:.1f} s".format)
+        times.note("Shorter when your sentence sounds finished, longer when it stops on a word like “and”.")
+        times.slider("Hold Ctrl for", "hold", 0.6, 3, 0.2, "{:.1f} s".format)
         quiet = Card()
         self.silent = Switch("silentMode", "Silent mode", lambda on: app.apply_silent())
         quiet.row("Silent mode", self.silent)
@@ -341,8 +370,11 @@ class ConversationPanel(Glass):
         super().__init__()
         self.app, self._said = app, []
         outer = column(self, 12, (16, 14, 12, 12))
-        self.new = Button("Start a new conversation", app.new_conversation, icon="pencil", look="plain", size=(28, 26))
-        outer.addLayout(row(heading("Conversation"), self.new))
+        self.new = Button("Start a new conversation", lambda: (app.new_conversation(), self.saved.setChecked(False)), icon="pencil", look="plain", size=(28, 26))
+        self.saved = Button("Saved conversations", icon="list", look="plain", size=(28, 26), checkable=True, color=lambda: accent() if self.saved.isChecked() else white(0.8))
+        self.saved.toggled.connect(self._show_saved)
+        self.title = heading("Conversation")
+        outer.addLayout(row(self.title, self.saved, self.new))
         inside = QWidget()
         inside.setObjectName("clear")
         self.lines = column(inside, 14, (0, 4, 6, 8))
@@ -353,22 +385,33 @@ class ConversationPanel(Glass):
         bar = self.area.verticalScrollBar()
         bar.rangeChanged.connect(lambda low, high: bar.setValue(high))  # stay with the newest message
         outer.addWidget(self.area, 1)
+        self.talks = TalkList(app, lambda talk: (app.open_talk(talk), self.saved.setChecked(False)))
+        self.talks.hide()
+        outer.addWidget(self.talks, 1)
         app.state.changed.connect(self._refresh)
         self._refresh()
+
+    def _show_saved(self, on):
+        self.title.setText("Saved conversations" if on else "Conversation")
+        self.area.setVisible(not on)
+        self.talks.setVisible(on)
+        self.hint.setVisible(not on and not self._said)
 
     def _refresh(self):
         log = self.app.state.log
         if self._said == log and log:
             return
+        if log and log[-1].from_user:
+            self.saved.setChecked(False)
         if self._said != log[:len(self._said)] or not log:  # a new conversation
             empty(self.lines)
             self.lines.addStretch()
             self._said = []
         for entry in log[len(self._said):]:
-            self.lines.addWidget(self._message(*entry))
+            self.lines.addWidget(self._message(entry.from_user, entry.text))
         self._said = list(log)
         self.new.setEnabled(bool(log))
-        self.hint.setVisible(not log)
+        self.hint.setVisible(not log and not self.saved.isChecked())
 
     def _message(self, from_user, words):
         bubble = Words(words if from_user else re.sub(r"\*\*|`", "", words))
@@ -441,9 +484,8 @@ class InputBar(Glass):
         self.setFixedHeight(46)
         self.setMaximumWidth(540)
         self.deep = Button("Deep dive", None, "Deep dive", "sparkle", size=(102, 30), checkable=True,
-                           hint="Every request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
-        self.deep.setChecked(settings.get("deepDive"))
-        self.deep.toggled.connect(lambda on: (settings.put("deepDive", on), app.window.deep_changed()))
+                           hint="Your next request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
+        self.deep.clicked.connect(lambda on: setattr(app.state, "deep_next", on))
         self.ask = QLineEdit()
         self.ask.setObjectName("ask")
         self.ask.setPlaceholderText("Ask me anything")
@@ -467,6 +509,7 @@ class InputBar(Glass):
         return False
 
     def refresh(self):
+        self.deep.setChecked(self.app.state.deep_next)
         kind = "Send" if self.ask.text().strip() else "Stop" if self.app.state.phase != "idle" else "Talk"
         if self.act.accessibleName() != kind:
             self.act.change(icon={"Send": "up", "Stop": "stop", "Talk": "mic"}[kind], label=kind,
@@ -486,12 +529,25 @@ class Stage(QWidget):
         super().__init__()
         self.app, self._shown_tasks = app, None
         press = lambda: app.stop() if app.state.phase != "idle" else app.listen(hands_free=True)
-        self.orb, self.memory, self.bar = OrbArea(app, press), MemoryView(app), InputBar(app, press)
+        self.orb, self.memory, self.activity, self.bar = OrbArea(app, press), MemoryView(app), ActivityView(app), InputBar(app, press)
         self.memory.hide()
+        self.activity.hide()
+        self.consent = QWidget()
+        answers = QHBoxLayout(self.consent)
+        answers.setContentsMargins(0, 0, 0, 14)
+        answers.setSpacing(8)
+        allow = Button("Allow", app.allow, "Allow", color=lambda: WARNING)
+        allow.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # by keyboard it takes holding Ctrl, so that no stray or made-up key press counts
+        answers.addStretch()
+        answers.addWidget(Button("Don't allow", lambda: app.answer(False), "Don't allow", color=lambda: white(0.85)))
+        answers.addWidget(allow)
+        answers.addStretch()
         self.tasks = column(spacing=6)
         lines = column(self, 0, (22, 0, 22, 0))
         lines.addWidget(self.orb, 1)
         lines.addWidget(self.memory, 1)
+        lines.addWidget(self.activity, 1)
+        lines.addWidget(self.consent)
         lines.addLayout(self._centred(self.tasks))
         middle = QHBoxLayout()
         middle.addWidget(self.bar)
@@ -506,12 +562,14 @@ class Stage(QWidget):
         line.addStretch(1)
         return line
 
-    def show_memory(self, on):
-        self.orb.setVisible(not on)
-        self.memory.setVisible(on)
+    def show_instead(self, memory, activity):
+        self.orb.setVisible(not memory and not activity)
+        self.memory.setVisible(memory)
+        self.activity.setVisible(activity)
 
     def _refresh(self):
         """Background work stays in view whichever panels are open."""
+        self.consent.setVisible(self.app.state.phase == "asking")
         if self._shown_tasks == self.app.state.tasks:
             return
         self._shown_tasks = list(self.app.state.tasks)
@@ -651,13 +709,21 @@ class MainWindow(QMainWindow):
             self.silent_button = toggle("Silent mode", "pane", "Silent mode: answers as text at the top of the screen, and a button that is always there")
             self.silent_button.setChecked(settings.get("silentMode"))
             self.silent_button.clicked.connect(app.set_silent)
-            self.memory_button = toggle("Memory", "graph")
-            self.memory_button.toggled.connect(self.stage.show_memory)
+            self.activity_button, self.memory_button = toggle("Activity", "clock"), toggle("Memory", "graph")
+            show = lambda: self.stage.show_instead(self.memory_button.isChecked(), self.activity_button.isChecked())
+            for button, other in [(self.activity_button, self.memory_button), (self.memory_button, self.activity_button)]:
+                button.toggled.connect(lambda on, other=other: (on and other.setChecked(False), show()))
+            self.update_button = Button("Update Eris", self._update, "Update…", hint="Opens PowerShell and installs it. Eris restarts.")
             header = QHBoxLayout()
             header.setSpacing(8)
-            header.addSpacing(4 * 36 + 3 * 8)  # as wide as the buttons, so that the name sits in the middle
+            left_side = QWidget()
+            left_side.setFixedWidth(5 * 36 + 4 * 8)  # as wide as the buttons, so that the name sits in the middle
+            QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
+            left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
+            header.addWidget(left_side)
             header.addWidget(self.title, 1)
             header.addWidget(self.silent_button)
+            header.addWidget(self.activity_button)
             header.addWidget(self.memory_button)
             for name, icon, drawer, key in [("Conversation", "chat", left, "showChat"), ("Settings", "sliders", right, "showSettings")]:
                 button = toggle(name, icon)
@@ -674,12 +740,14 @@ class MainWindow(QMainWindow):
         else:
             lines.addWidget(Onboarding(app))
         self.setCentralWidget(page)
+        self._back_to_orb()
+        if self.stage:
+            self.stage.bar.ask.setFocus()
         self.rename()
 
-    def deep_changed(self):
-        """The switch in the settings and the button by the text box are the same setting."""
-        for control in (self.stage.bar.deep, self.settings_panel.deep):
-            control.setChecked(settings.get("deepDive"))
+    def _update(self):
+        if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends, and timers are lost.", "Update"):
+            updates.install()
 
     def silent_changed(self):
         if self.stage:
@@ -687,8 +755,15 @@ class MainWindow(QMainWindow):
                 control.setChecked(settings.get("silentMode"))
 
     def _back_to_orb(self):
-        if self.stage and self.app.state.phase != "idle" and self.memory_button.isChecked():
-            self.memory_button.setChecked(False)
+        if not self.stage:
+            return
+        version = self.app.state.update
+        self.update_button.setVisible(bool(version))
+        if version and self.update_button.words != f"Update to {version}…":
+            self.update_button.change(words=f"Update to {version}…")
+        if self.app.state.phase != "idle":
+            for button in (self.memory_button, self.activity_button):
+                button.setChecked(False)
 
     def rename(self):
         self.setWindowTitle(settings.name())

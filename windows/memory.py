@@ -77,6 +77,17 @@ def everything():
     return sorted(notes, key=lambda note: note.id)
 
 
+def snapshot():
+    """What every note file holds, to notice changes and take them back."""
+    found = {}
+    for note in everything():
+        try:
+            found[note.file] = note.file.read_bytes()
+        except OSError:
+            pass
+    return found
+
+
 def _decode(data):
     """Notepad can save in several ways."""
     encodings = ["utf-16"] if data[:2] in (b"\xff\xfe", b"\xfe\xff") else ["utf-8-sig", "cp1252"]
@@ -156,10 +167,15 @@ def _write(note):
 
 
 def forget(name):
-    """Into the Recycle Bin, in case it was a mistake. Returns whether the note is gone."""
-    from PySide6.QtCore import QFile
+    """Returns whether the note is gone."""
     note = _find(name, everything())
-    result = QFile.moveToTrash(str(note.file)) if note else True
+    return trash(note.file) if note else True
+
+
+def trash(file):
+    """Into the Recycle Bin, in case it was a mistake."""
+    from PySide6.QtCore import QFile
+    result = QFile.moveToTrash(str(file))
     return result[0] if isinstance(result, tuple) else result
 
 

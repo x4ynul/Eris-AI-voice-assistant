@@ -13,11 +13,12 @@ DEFAULTS = {
     # Silence that ends the conversation, silence that ends a sentence, and how long to hold the key.
     "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
     # heardAs: other spellings the recogniser gives for the name, learned from "Teach".
-    "wakeWord": False, "heardAs": [], "heardFor": "",
+    # interrupt: calling the name, or "stop", also works while it is talking. Off, because without headphones it hears itself.
+    "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
     # The pop-up: a colour as six hex digits, or empty for the original ones, and a place from the bottom left (0, 0)
     # to the top right (1, 1) of the screen.
     "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-    "deepDive": False, "remember": True, "showChat": True, "showSettings": False,
+    "remember": True, "saveTalks": True, "readCalendar": False, "readMail": False, "findUpdates": True, "showChat": True, "showSettings": False,
     # Answers as text at the top of the screen, never spoken; the phrase that switches it; and where its button sits.
     "silentMode": False, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6, "silentScreen": "",
 }

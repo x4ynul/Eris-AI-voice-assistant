@@ -11,8 +11,9 @@ SECONDS = BLOCK / RATE
 class Listener:
     def __init__(self, post):
         self._post = post  # runs a function on the main thread
-        self.on_text = self.on_level = self.on_wake = lambda value: None
-        self._mode = "off"  # off, armed (recording a moment ahead), standby or active
+        self.on_text = self.on_level = self.on_wake = self.on_interrupt = lambda value: None
+        self.saying = lambda: ""  # what the assistant itself is saying
+        self._mode = "off"  # off, armed (recording a moment ahead), standby, interrupting (standing by while it talks) or active
         self._stream = None
         self._completion = None
         self._generation = 0
@@ -34,6 +35,7 @@ class Listener:
         self._fresh = False  # something was said since the last look
         self._looked_at = 0
         self._heard_speech = self._closing = False
+        self._talked_over = None  # what the assistant was saying when the user began, to leave out its own words
 
     # Main thread
 
@@ -45,6 +47,7 @@ class Listener:
     def start(self, is_fresh=False):
         """Returns a message for the user if listening could not start. is_fresh leaves out what was heard just before."""
         is_open = self._stream and not self._completion and not self._is_stuck()
+        is_fresh = is_fresh or self._mode == "interrupting"  # or its own last words could count as the reply
         before, had_voice = list(self._recent), self._had_voice
         if self._broken:
             self.stop()
@@ -61,14 +64,18 @@ class Listener:
             self._fresh = self._heard_speech = had_voice > time.monotonic() - 1.5
         return None
 
-    def stand_by(self):
-        if self._mode == "armed":
-            self.stop()
-        if self._mode == "off" and not self._broken and not self._open_microphone():
-            self._mode = "standby"
+    def stand_by(self, is_interrupting=False):
+        """Waits for the name, or also for "stop" while the assistant is talking."""
+        mode = "interrupting" if is_interrupting else "standby"
+        if self._mode in ("active", mode) or self._broken:
+            return
+        if self._mode == "off" and self._open_microphone():
+            return
+        self._reset()
+        self._mode = mode
 
     def leave_standby(self):
-        if self._mode in ("armed", "standby"):
+        if self._mode in ("armed", "standby", "interrupting"):
             self.stop()
 
     def _is_stuck(self):
@@ -76,15 +83,24 @@ class Listener:
 
     def check(self):
         """Call this every few seconds: unplugging a microphone silently ends its stream."""
-        if self._mode not in ("active", "standby") or self._completion or not self._is_stuck():
+        if self._mode not in ("active", "standby", "interrupting") or self._completion or not self._is_stuck():
             return
         self._close_microphone()
-        if self._mode == "standby":
+        if self._mode != "active":
             self._reset()  # while active, keep what was said
         self._open_microphone()  # if that fails, the next check tries again
 
     def quiet_for(self):
         return time.monotonic() - self._last_loud
+
+    @property
+    def is_looking(self):
+        """Words are still being recognised."""
+        return self._pending > 0
+
+    @property
+    def is_finishing(self):
+        return self._completion is not None
 
     def finish(self, completion):
         if self._mode != "active":
@@ -146,6 +162,14 @@ class Listener:
                 self._fresh = self._heard_speech = True
             return
         self._audio.append(block)
+        if self._mode == "interrupting":
+            # Only the last seconds, or its own voice would keep the recogniser busy for ever.
+            surplus = len(self._audio) - int(4 / SECONDS)
+            if surplus > 0:
+                del self._audio[:surplus]
+                self._looked_at -= surplus
+            if self.quiet_for() > 3:
+                return self._reset()
         if is_loud:
             self._last_loud = time.monotonic()
             self._fresh = self._heard_speech = True
@@ -154,7 +178,7 @@ class Listener:
         if self._mode == "standby" and (self.quiet_for() > 1 or len(self._audio) * SECONDS > 30):
             self._closing = True
             self._look(final=True)
-        elif self._fresh and not self._pending and (len(self._audio) - self._looked_at) * SECONDS >= 0.6:
+        elif self._fresh and not self._pending and (len(self._audio) - self._looked_at) * SECONDS >= (0.8 if self._mode == "interrupting" else 0.6):
             self._look()
 
     def _look(self, final=False):
@@ -167,6 +191,17 @@ class Listener:
         self._pending -= 1
         if generation != self._generation:
             return
+        if self._mode == "interrupting":
+            said = self.saying()
+            start = wakeword.interruption(text, said)
+            if start is not None:
+                self._mode, self._talked_over = "active", said
+                self._text = " ".join(text.split()[start:])
+                self.on_interrupt(self._text)
+            return
+        if self._talked_over is not None:  # each look hears its last words again
+            start = wakeword.interruption(text, self._talked_over)
+            text = self._text if start is None else " ".join(text.split()[start:])
         if self._completion:
             if final:
                 self._deliver(text)
@@ -174,7 +209,7 @@ class Listener:
             if wakeword.words(text) != wakeword.words(self._text):
                 self._text = text
                 self.on_text(text)
-        elif self._mode == "standby" and wakeword.is_in(called := wakeword.corrected(text)):
+        elif self._mode == "standby" and ((called := wakeword.corrected(text)) != text or wakeword.is_called(text, final)):
             self._mode, self._text, self._closing = "active", text, False
             self.on_wake(called)
         elif final:

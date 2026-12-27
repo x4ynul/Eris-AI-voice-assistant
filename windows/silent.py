@@ -76,11 +76,14 @@ class Pane(Floating):
         state = self.state
         self.phase.setText(settings.name() if state.phase == "speaking" else status(state))
         self.phase.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {phase_color(state.phase).name()};")
-        self.close_button.change(label="Close" if state.phase == "idle" else "Stop")
-        if state.caption != self.words.toPlainText():
+        self.close_button.change(label="Close" if state.phase == "idle" else "Don't allow" if state.phase == "asking" else "Stop")
+        caption = state.caption
+        if state.is_confirming:
+            caption = caption.rsplit("\n", 1)[0] + "\nKeep holding…"
+        if caption != self.words.toPlainText():
             bar = self.words.verticalScrollBar()
             at = bar.value() if state.caption_id == self._caption_id else 0  # a new answer starts at its beginning
-            self.words.setPlainText(state.caption)
+            self.words.setPlainText(caption)
             bar.setValue(at)
         self._caption_id = state.caption_id
         self.words.setVisible(bool(state.caption))

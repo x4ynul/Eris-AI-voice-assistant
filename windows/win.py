@@ -1,0 +1,183 @@
+"""The few things only Windows itself can do: windows in front, keys, sound and pictures of the screen. Loads on Windows only."""
+import ctypes, ntpath
+from ctypes import POINTER, byref, c_float, c_int, c_uint, c_void_p, wintypes
+
+user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+kernel32, dwmapi, ole32 = ctypes.WinDLL("kernel32"), ctypes.WinDLL("dwmapi"), ctypes.WinDLL("ole32")
+for library, result, names in [(user32, wintypes.HWND, "GetForegroundWindow GetWindow GetTopWindow"), (user32, wintypes.HDC, "GetDC"),
+                               (gdi32, c_void_p, "CreateCompatibleDC CreateCompatibleBitmap SelectObject"), (kernel32, wintypes.HANDLE, "OpenProcess")]:
+    for name in names.split():
+        getattr(library, name).restype = result
+gdi32.BitBlt.argtypes = [c_void_p, c_int, c_int, c_int, c_int, c_void_p, c_int, c_int, wintypes.DWORD]
+gdi32.GetDIBits.argtypes = [c_void_p, c_void_p, c_uint, c_uint, c_void_p, c_void_p, c_uint]
+
+
+# Windows
+
+def front_window():
+    return user32.GetForegroundWindow()
+
+
+def process_of(window):
+    process = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(window), byref(process))
+    return process.value
+
+
+def program_of(window):
+    """Such as "chrome"."""
+    handle = kernel32.OpenProcess(0x1000, False, process_of(window))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    kernel32.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, path, byref(size))
+    kernel32.CloseHandle(wintypes.HANDLE(handle))
+    return ntpath.splitext(ntpath.basename(path.value))[0]
+
+
+def title_of(window):
+    words = ctypes.create_unicode_buffer(300)
+    user32.GetWindowTextW(wintypes.HWND(window), words, 300)
+    return words.value
+
+
+def bounds_of(window):
+    """What is visible of it, in real pixels: left, top, right, bottom."""
+    r = wintypes.RECT()
+    if dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 9, byref(r), ctypes.sizeof(r)):  # DWMWA_EXTENDED_FRAME_BOUNDS
+        user32.GetWindowRect(wintypes.HWND(window), byref(r))
+    left, top = user32.GetSystemMetrics(76), user32.GetSystemMetrics(77)  # of all screens together
+    return (max(r.left, left), max(r.top, top), min(r.right, left + user32.GetSystemMetrics(78)), min(r.bottom, top + user32.GetSystemMetrics(79)))
+
+
+def windows():
+    """Those the user can see, from front to back: (window, process, title, width, height)."""
+    found, seen, window = [], set(), user32.GetTopWindow(None)
+    while window and window not in seen:  # it could go round when windows change places meanwhile
+        seen.add(window)
+        hidden = c_int(0)
+        dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 14, byref(hidden), 4)  # DWMWA_CLOAKED: on another desktop, or asleep
+        is_tool = user32.GetWindowLongW(wintypes.HWND(window), -20) & 0x80  # WS_EX_TOOLWINDOW
+        if user32.IsWindowVisible(wintypes.HWND(window)) and not user32.IsIconic(wintypes.HWND(window)) and not hidden.value and not is_tool:
+            left, top, right, bottom = bounds_of(window)
+            name = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(wintypes.HWND(window), name, 64)
+            if name.value not in ("Progman", "WorkerW", "Shell_TrayWnd"):  # the desktop and the taskbar
+                found.append((window, process_of(window), title_of(window), right - left, bottom - top))
+        window = user32.GetWindow(wintypes.HWND(window), 2)  # GW_HWNDNEXT
+    return found
+
+
+def close(window):
+    """Asks it to close, so it can still ask about unsaved work."""
+    return bool(user32.PostMessageW(wintypes.HWND(window), 0x10, 0, 0))  # WM_CLOSE
+
+
+def hide_from_pictures(window, on):
+    user32.SetWindowDisplayAffinity(wintypes.HWND(window), 0x11 if on else 0)  # WDA_EXCLUDEFROMCAPTURE, since Windows 10 2004
+
+
+def picture(left, top, right, bottom):
+    """The pixels of a part of the screen, four bytes each: (bytes, width, height)."""
+    width, height = right - left, bottom - top
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(c_void_p(screen))
+    bitmap = gdi32.CreateCompatibleBitmap(c_void_p(screen), width, height)
+    before = gdi32.SelectObject(c_void_p(memory), c_void_p(bitmap))
+    done = gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, 0x00CC0020 | 0x40000000)  # SRCCOPY | CAPTUREBLT
+    gdi32.SelectObject(c_void_p(memory), c_void_p(before))
+    head = (wintypes.DWORD * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | 32 << 16)  # BITMAPINFOHEADER, top row first
+    pixels = ctypes.create_string_buffer(width * height * 4)
+    lines = gdi32.GetDIBits(memory, bitmap, 0, height, pixels, head, 0)
+    gdi32.DeleteObject(c_void_p(bitmap))
+    gdi32.DeleteDC(c_void_p(memory))
+    user32.ReleaseDC(None, c_void_p(screen))
+    return (pixels.raw, width, height) if done and lines == height else None
+
+
+# Keys
+
+def press(key, times=1):
+    for _ in range(times):
+        for flags in (1, 3):  # KEYEVENTF_EXTENDEDKEY, then with KEYEVENTF_KEYUP
+            user32.keybd_event(key, 0, flags, 0)
+
+
+# Sound
+
+def _id(text):
+    guid = (ctypes.c_byte * 16)()
+    ole32.CLSIDFromString(ctypes.c_wchar_p(text), byref(guid))
+    return guid
+
+
+def _call(thing, place, *arguments):
+    """A method of a COM object by its place in the table. Raises OSError if it fails."""
+    table = ctypes.cast(thing, POINTER(POINTER(c_void_p)))[0]
+    kinds = [type(a) if isinstance(a, ctypes._SimpleCData) else c_void_p for a in arguments]
+    return ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *kinds)(table[place])(thing, *arguments)
+
+
+class Speakers:
+    """The volume and the sound of the device that plays right now. Raises OSError if there is none."""
+    def __enter__(self):
+        ole32.CoInitializeEx(None, 2)
+        self._things = []
+        maker = self._new()
+        ole32.CoCreateInstance.argtypes = [c_void_p, c_void_p, wintypes.DWORD, c_void_p, c_void_p]
+        ole32.CoCreateInstance.restype = ctypes.HRESULT
+        ole32.CoCreateInstance(byref(_id("{BCDE0395-E52F-467C-8E3D-C4579291692E}")), None, 1, byref(_id("{A95664D2-9614-4F35-A746-DE8DB63617E6}")), byref(maker))
+        self._device = self._new()
+        try:
+            _call(maker, 4, c_uint(0), c_uint(1), byref(self._device))  # GetDefaultAudioEndpoint(eRender, eMultimedia)
+        except OSError:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        for thing in reversed(self._things):
+            if thing:
+                table = ctypes.cast(thing, POINTER(POINTER(c_void_p)))[0]
+                ctypes.WINFUNCTYPE(ctypes.c_ulong, c_void_p)(table[2])(thing)  # Release
+
+    def _new(self):
+        self._things.append(c_void_p())
+        return self._things[-1]
+
+    def _part(self, name):
+        part = self._new()
+        _call(self._device, 3, byref(_id(name)), wintypes.DWORD(1), c_void_p(), byref(part))  # Activate
+        return part
+
+    @property
+    def _volume(self):
+        return self._part("{5CDF2C82-841E-4546-9722-0CF74078229A}")  # IAudioEndpointVolume
+
+    def level(self):
+        value = c_float()
+        _call(self._volume, 9, byref(value))
+        return round(value.value * 100)
+
+    def set_level(self, percent):
+        _call(self._volume, 7, c_float(percent / 100), c_void_p())
+
+    def mute(self, on):
+        _call(self._volume, 14, c_int(on), c_void_p())
+
+    def is_playing(self):
+        value = c_float()
+        _call(self._part("{C02216F6-8C67-4B5B-9D00-D008E73E0064}"), 3, byref(value))  # IAudioMeterInformation
+        return value.value > 0.0001
+
+
+def check():
+    """On a real Windows PC. Changes nothing, and makes no sound."""
+    assert isinstance(program_of(front_window()), str) and isinstance(windows(), list)
+    pixels, width, height = picture(0, 0, 40, 30)
+    assert (len(pixels), width, height) == (4800, 40, 30)
+    try:
+        with Speakers() as speakers:
+            print("volume:", speakers.level(), "playing:", speakers.is_playing())
+    except OSError as problem:
+        print("no speakers here:", problem)

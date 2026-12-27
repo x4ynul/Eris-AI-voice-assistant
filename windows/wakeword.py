@@ -23,11 +23,37 @@ def is_in(text, name=None, learned=None):
     return any(f" {s} " in padded for s in _spellings(name, learned))
 
 
+def is_called(text, is_final, name=None, learned=None):
+    """Whether a sentence calls the assistant. The real name counts anywhere. A word that only sounds like it counts at the start,
+    or at the end once the sentence is over: "I gave it to Iris yesterday" is about someone else."""
+    name = settings.name() if name is None else name
+    learned = settings.heard_as() if learned is None else learned
+    said, own = words(text), [words(name), words(name.replace(".", "")), *map(words, learned)]
+    if any(o and f" {o} " in f" {said} " for o in own):
+        return True
+    if words(name) != "eris":
+        return False
+    heard = words(re.sub(r"['’]s\b", " s", text))  # "Iris's car" is about someone else
+    start = re.sub(r"^((hey|hi|hello|ok|okay|oh|um|so|please|now|alright|right|well|there) )+", "", heard)
+    for alike in SOUNDS_LIKE_ERIS:
+        if start == alike:
+            return True
+        # "What's the time, Iris?" but not "I love Iris".
+        if is_final and heard.endswith(" " + alike) and heard.split()[0] in COMMANDS | QUESTIONS | {"can", "could", "would", "is", "are", "where"}:
+            return True
+        if not start.startswith(alike + " "):
+            continue
+        after = start[len(alike) + 1:].split()
+        if after[0] in ("is", "was", "has", "had", "will", "are", "were", "won", "does", "did"):  # "Iris, is it raining" but not "Iris is coming"
+            return len(after) > 1 and after[1] in ("it", "there", "this", "that", "my", "the", "you", "he", "she", "they", "we", "i", "any", "anyone")
+        return after[0] not in ("s", "and", "or", "of", "to", "from", "with", "said", "says", "told", "called", "went", "came", "wants", "likes",
+                                "loves", "flowers", "would")
+    return False
+
+
 # What recognisers make of "Eris" at the start of a sentence. These are ordinary words, so they only count when a command
 # follows: "where is scroll down" is no normal English, "where is my phone" is.
-OPENS_LIKE_ERIS = {"where is", "here is", "hey siri", "a race", "play race", "paris", "harris", "arist", "eric", "aries", "nearest",
-                   "erase", "eros", "ferris", "terrace"}
-PEOPLE_AND_PLACES = {"eric", "harris", "paris"}  # "Eric, can you pass the salt" is not for the assistant
+OPENS_LIKE_ERIS = {"where is", "here is", "hey siri", "a race", "play race", "arist", "aries", "nearest", "erase", "eros", "ferris", "terrace"}
 COMMANDS = set("""open close scroll play pause stop set go build make create write show tell please find search turn click press type run
     start launch quit switch move delete send read check give remind add put take increase decrease lower raise mute unmute skip hide
     minimise minimize maximise maximize zoom copy paste save undo explain summarise summarize translate look get help cancel
@@ -50,7 +76,7 @@ def corrected(text, name=None, learned=None):
         following = [*plain[length].split(), ""][0]
         is_question = " ".join(plain[length:length + 2]) in ("can you", "could you", "would you", "will you") or (
             following in QUESTIONS and not opening.endswith(" is"))
-        if (following in COMMANDS or is_question and opening not in PEOPLE_AND_PLACES
+        if (following in COMMANDS or is_question
                 or not rest.lower().startswith("the ") and wants_silence(rest, name=name, learned=learned) is not None):
             return f"{name}, {rest}"
     return text
@@ -71,19 +97,60 @@ def is_all(text, name=None, learned=None):
 
 
 # Requests the app answers itself instead of asking the AI.
-QUIET = {"stop", "stop talking", "be quiet", "quiet", "shush", "shut up", "enough", "that enough", "thats enough", "never mind",
-         "nevermind", "forget it", "stop speaking"}
+QUIET = {"stop talking", "be quiet", "quiet", "shush", "shut up", "enough", "that enough", "thats enough", "never mind",
+         "nevermind", "forget it", "stop speaking", "hold on", "wait"}
+EVERYTHING = re.compile(r"((wait|no|can you|could you|i said) )*((stop|abort|halt)( (it|working|right|here|stop|abort))*"
+                        r"|(stop|abort|cancel|end|kill)( doing)? (everything|it all|all)( (of|the|my|it|that|them|this|tasks?|jobs?|work|background"
+                        r"|running|you re doing|you are doing|in|right))*)")
 
 
 def halt(text, name=None, learned=None):
-    """("quiet", "") to stop talking, or ("cancel", words) to give up on a task; the words say which, or are empty for the
-    latest. None for anything else."""
+    """("everything", "") to stop all work, ("quiet", "") to stop talking, or ("cancel", words) to give up on a task; the words
+    say which, or are empty for the latest. None for anything else."""
     said = [w for w in remainder(text, name, learned).split() if w not in ("please", "hey", "ok", "okay", "just", "now")]
+    if EVERYTHING.fullmatch(" ".join(said)):
+        return "everything", ""
     if " ".join(said) in QUIET:
         return "quiet", ""
     if said and said[0] in ("cancel", "stop"):
         fillers = ("the", "my", "that", "this", "it", "task", "job", "request", "background", "working", "on")
         return "cancel", " ".join(w for w in said[1:] if w not in fillers)
+    return None
+
+
+# Talking over the assistant
+
+STOPS = ["stop", "stop it", "stop that", "stop talking", "stop speaking", "be quiet", "quiet", "shush", "shut up", "enough", "that enough",
+         "hold on", "wait", "never mind"]
+FILLERS = set("ok okay no please wait hey oh just now right alright thanks stop can you".split())
+
+
+def interruption(text, saying, is_final=False, name=None, learned=None):
+    """The place of the first word that was meant for the assistant, or None. The microphone still catches its own voice,
+    so a word only counts if the assistant isn't saying it itself."""
+    shown = text.split()
+    heard, own = [words(w) for w in shown], words(saying)
+
+    def opening(end):
+        """Where the user's own words begin: after the last two words in a row that the assistant said."""
+        first = max((i + 1 for i in range(1, end) if f" {heard[i - 1]} {heard[i]} " in f" {own} "), default=0)
+        return end if all(w in own.split() for w in heard[first:end]) else first
+
+    # While it says its name, or a word that sounds like it, the name could be its own.
+    if not is_in(saying, name, learned):
+        spellings = _spellings(name, learned)
+        for i in range(len(heard)):
+            if any(i + n <= len(heard) and " ".join(heard[i:i + n]) in spellings for n in (1, 2, 3)):
+                first = opening(i)
+                if is_called(" ".join(shown[first:]), is_final, name, learned):
+                    return first
+        if corrected(text, name, learned) != text:
+            return 0
+    # "Stop" alone is enough, but "the next bus stop" and "they didn't stop" are not for the assistant.
+    for stop in sorted(STOPS, key=len, reverse=True):
+        end = len(heard) - len(stop.split())
+        if f" {stop} " not in f" {own} " and end >= 0 and " ".join(heard[end:]) == stop and set(heard[opening(end):end]) <= FILLERS:
+            return end
     return None
 
 

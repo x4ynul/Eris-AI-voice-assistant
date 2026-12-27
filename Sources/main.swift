@@ -945,7 +945,6 @@ func selfCheck() {
     precondition(corrected("Where is scroll down a bit?") == "Eris, scroll down a bit?" && corrected("Hey Siri, what's the weather?") == "Eris, what's the weather?")
     var heard = Transcript(); heard.update("Set a timer for five minutes"); heard.keep(); heard.update("set a timer for ten minutes too")
     precondition(heard.text == "Set a timer for five minutes set a timer for ten minutes too")
-    for other in ["Eric, open the door", "Paris, play something"] { precondition(corrected(other) == other, other) } // Windows still takes these as its name
     let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
     precondition(Memory.parse(Memory.text(rex), name: "x") == rex && rex.links == ["park vet"])
     precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))

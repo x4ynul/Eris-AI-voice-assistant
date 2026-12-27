@@ -18,9 +18,10 @@ def is_speakable(text):
 class Speaker:
     def __init__(self, post):
         self._post = post  # runs a function on the main thread
-        self.on_idle = lambda: None
+        self.on_start = self.on_idle = self.on_failure = lambda: None
         self.on_level = lambda level: None
         self.is_speaking = False
+        self.saying = ""  # since it last fell silent
         self._generation = 1
         self._utterances = 0  # still being generated
         self._chunks = deque()  # still being played
@@ -46,8 +47,11 @@ class Speaker:
             self._process.kill()
 
     def say(self, text):
-        self.is_speaking = True
+        was_speaking, self.is_speaking = self.is_speaking, True
+        self.saying += " " + text
         self._utterances += 1
+        if not was_speaking:
+            self.on_start()  # from now on it may hear itself
         if settings.get("silentMode"):
             return self._leave_on_screen(text, 900)
         self.warm()
@@ -73,7 +77,7 @@ class Speaker:
         self._send()
 
     def _end(self):
-        self.is_speaking = False
+        self.is_speaking, self.saying = False, ""
         self._utterances = 0
         self._read_until = 0.0
         if self._stream:
@@ -171,5 +175,6 @@ class Speaker:
         """The captions still show the answer, so carry on without sound; the next reply restarts the voice."""
         if process is self._process and self._utterances and not settings.get("silentMode"):
             self._utterances = 0
+            self.on_failure()
             if not self._stream:
                 self._idle(self._generation)

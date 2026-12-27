@@ -1,11 +1,12 @@
 """The AI behind the assistant. Each one is a command-line agent that brings its own login, tools and safety checks.
 
 To add another: add it to PROVIDERS, say how to run it in arguments(), and turn its output into events in parse().
-Events are tuples: ("session", id), ("delta", a few more words of a reply), ("text", a complete reply), ("tool", what it is doing), ("done", error or None).
+Events are tuples: ("session", id), ("delta", a few more words of a reply), ("text", a complete reply), ("tool", what it is doing), ("done", error or None),
+("ready", None) once it has agreed to ask before every action, ("step", an action it wants to take), ("used", tokens) and ("plan", how much of the plan is used).
 """
-import json, os, re, shutil, subprocess, sys
+import base64, json, os, re, shutil, subprocess, sys
 from pathlib import Path
-import settings
+import guard, settings, usage
 
 PROVIDERS = {
     "claude": ("Claude", "Uses your Claude account through Claude Code"),
@@ -67,6 +68,11 @@ def missing_step(provider):
     return f"& '{exe.replace(chr(39), chr(39) * 2)}' {login.split(' ', 1)[1]}"
 
 
+def version(provider):
+    exe = find("claude" if provider == "claude" else "codex")
+    return exe and (_output([exe, "--version"]) or "").strip()
+
+
 def _output(command):
     """What a command prints, or None if it fails."""
     try:
@@ -81,11 +87,41 @@ def stays_connected(provider):
     return provider == "claude"
 
 
-def message(provider, words):
+def message(provider, words, picture=None):
     """How a request is written to the process."""
     if provider != "claude":
         return words.encode("utf-8")
-    return json.dumps({"type": "user", "message": {"role": "user", "content": words}}).encode() + b"\n"
+    content = words if picture is None else [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(picture).decode()}}, {"type": "text", "text": words}]
+    return _line({"type": "user", "message": {"role": "user", "content": content}})
+
+
+def _line(data):
+    return json.dumps(data).encode() + b"\n"
+
+
+def asks_first(provider):
+    """Whether it lets the app decide about each action before it happens. Codex can't, so it only gets a rule in its instructions."""
+    return provider == "claude"
+
+
+# Asks Claude to check with the app before every action.
+GUARD = _line({"type": "control_request", "request_id": "guard", "request": {
+    "subtype": "initialize", "hooks": {"PreToolUse": [{"matcher": None, "hookCallbackIds": ["guard"], "timeout": 900}]}}})
+TOO_OLD = "Claude Code is too old to ask before it acts. Update it: run claude update in PowerShell."
+
+
+def answer(id, is_allowed, command=None):
+    """is_allowed is None when the app has no objection, which leaves the decision to Claude's own safety check.
+    command runs in place of the one it asked for."""
+    output = None
+    if command is not None:
+        output = {"updatedInput": {"command": command}}
+    elif is_allowed is not None:
+        output = {"permissionDecision": "allow" if is_allowed else "deny", "permissionDecisionReason": "The user allowed this." if is_allowed else
+                  "The user did not allow this. Do not try it another way. Say briefly that you left it."}
+    return _line({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response":
+                  {"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}} if output else {}}})
 
 
 def resuming(provider, session):
@@ -106,15 +142,15 @@ def arguments(provider, persona, deep=False):
             "--model", model, "--effort", effort,
             # Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-            "--tools", "Bash,PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep else ""),  # Task: helpers that work in parallel
+            "--tools", "PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep else ""),  # Task: helpers that work in parallel
             # Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
-            "--permission-mode", "auto", "--permission-prompts", "none",
+            "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", str(guard.REPORTS),
             # Snapshot off, or a new name would be ignored until the next conversation.
             "--system-prompt", persona, "--system-prompt-snapshot", "off",
         ]
     return [
-        "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config",
-        # Sandboxed to the home folder; anything beyond that goes to Codex's automatic reviewer.
+        "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--add-dir", str(guard.REPORTS),
+        # Sandboxed to its own folder; anything beyond that goes to Codex's automatic reviewer.
         "--approve-for-me",
         "-c", f"model_reasoning_effort={effort}", "-c", 'web_search="live"',
         # A JSON string is also a valid TOML string.
@@ -152,6 +188,18 @@ def _sign_in(provider):
 
 def _parse_claude(data, provider):
     kind = data.get("type")
+    if kind == "control_response":
+        response = data.get("response") or {}
+        if response.get("request_id") != "guard":
+            return []
+        return [("ready", None)] if response.get("subtype") == "success" else [("done", TOO_OLD)]
+    if kind == "control_request":
+        # Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
+        request = data.get("request") or {}
+        given = request.get("input") or {}
+        return [("step", guard.Step(data.get("request_id") or "", str(given.get("tool_name") or request.get("subtype") or "something"), given.get("tool_input") or {}, str(given.get("cwd") or "")))]
+    if kind == "rate_limit_event":
+        return [("plan", usage.plan_in(data.get("rate_limit_info") or {}))]
     if kind == "system" and data.get("subtype") == "init":
         return [("session", data["session_id"])] if data.get("session_id") else []
     if kind == "system" and data.get("subtype") == "api_retry":
@@ -173,11 +221,18 @@ def _parse_claude(data, provider):
                 events.append(("tool", str(detail)))
         return events
     if kind == "result":
+        used = _used(data, ("input_tokens", "cache_creation_input_tokens", "output_tokens"))
         if not data.get("is_error"):
-            return [("done", None)]
+            return [*used, ("done", None)]
         reason = data.get("result") or "Something went wrong."
-        return [("done", _sign_in(provider) if "Not logged in" in reason else _plain(reason, provider))]
+        return [*used, ("done", _sign_in(provider) if "Not logged in" in reason else _plain(reason, provider))]
     return []
+
+
+def _used(data, keys, cached=0):
+    """New tokens only: what is read again from the cache hardly counts."""
+    counts = data.get("usage") or {}
+    return [("used", max(0, sum(counts.get(key) or 0 for key in keys) - cached))] if counts else []
 
 
 def _parse_codex(data, provider):
@@ -187,11 +242,14 @@ def _parse_codex(data, provider):
     if kind == "item.completed" and item.get("type") == "agent_message":
         return [("text", item.get("text", ""))]
     if kind == "item.started":
-        doing = {"command_execution": "Running a command", "web_search": "Searching the web",
-                 "file_change": "Editing files"}.get(item.get("type"))
-        return [("tool", doing)] if doing else []
+        paths = ", ".join(str(change.get("path")) for change in item.get("changes") or [])
+        doing = {"command_execution": ("Running a command", "PowerShell", {"command": item.get("command")}),
+                 "web_search": ("Searching the web", "WebSearch", {"query": item.get("query")}),
+                 "file_change": ("Editing files", "Edit", {"file_path": paths})}.get(item.get("type"))
+        return [("step", guard.Step("", *doing[1:])), ("tool", doing[0])] if doing else []
     if kind == "turn.completed":
-        return [("done", None)]
+        cached = (data.get("usage") or {}).get("cached_input_tokens") or 0  # part of the input here
+        return [*_used(data, ("input_tokens", "output_tokens"), cached), ("done", None)]
     if kind in ("error", "turn.failed"):
         reason = (data.get("error") or {}).get("message") or data.get("message") or "Something went wrong."
         if "401" in reason:

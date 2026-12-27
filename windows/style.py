@@ -2,7 +2,7 @@
 import html, math
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextOption
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QSlider, QTextEdit,
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QSlider, QTextEdit,
                                QVBoxLayout, QWidget)
 import settings
 from orb import phase_color, reduce_motion, tint
@@ -98,6 +98,13 @@ def draw_icon(p, name, area, color):
         line((7, 14), (7, 17), (10.5, 14))
         line((6.5, 7.6), (13.5, 7.6))
         line((6.5, 10.4), (11, 10.4))
+    elif name == "clock":
+        p.drawEllipse(QPointF(10, 10), 7, 7)
+        line((10, 5.8), (10, 10), (13, 11.8))
+    elif name == "list":
+        for y in (5, 10, 15):
+            line((3.5, y), (3.6, y))
+            line((7, y), (16.5, y))
     elif name == "sliders":
         for y, x in [(5, 13), (10, 7), (15, 12)]:
             line((3, y), (x - 2, y))
@@ -324,6 +331,7 @@ class Segments(QWidget):
 
 
 class Switch(QAbstractButton):
+    """Turns a setting on and off, or something else if the key is empty."""
     def __init__(self, key, label, then=lambda on: None):
         super().__init__()
         self.setText(label)
@@ -332,10 +340,10 @@ class Switch(QAbstractButton):
         self.setFixedSize(38, 22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setChecked(settings.get(key))
+        self.setChecked(bool(key) and settings.get(key))
         self._place = float(self.isChecked())
         self._motion = animate(self, self._move, 220)
-        self.toggled.connect(lambda on: (glide(self._motion, self._place, float(on)), settings.put(key, on), then(on)))
+        self.toggled.connect(lambda on: (glide(self._motion, self._place, float(on)), key and settings.put(key, on), then(on)))
 
     def _move(self, value):
         self._place = value
@@ -500,6 +508,15 @@ class Words(QTextEdit):
 
     def wheelEvent(self, event):
         super().wheelEvent(event) if self.tallest < 16777215 else event.ignore()
+
+
+def scrolling(widget):
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(widget)
+    area.viewport().setAutoFillBackground(False)
+    return area
 
 
 def heading(words):

@@ -35,7 +35,7 @@ jobs:
       - run: pip install -r windows/requirements.txt
       - run: python windows/eris.py --self-check
       - name: Every part loads
-        run: python -c "import sys; sys.path.insert(0, 'windows'); import audio, listener, memorymap, orb, silent, speaker, window"
+        run: python -c "import sys; sys.path.insert(0, 'windows'); import audio, listener, memorymap, orb, panels, silent, speaker, window"
       - name: The installer has no syntax errors
         shell: powershell
         run: |

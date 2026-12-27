@@ -8,8 +8,8 @@ from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidg
 import settings
 from orbshader import FRAGMENT, VERTEX
 
-LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "idle": "Ready"}
-TINTS = {"thinking": (1, 0.46, 0.10), "speaking": (0.12, 0.70, 1), "listening": (0.05, 0.85, 0.80), "idle": (0.10, 0.50, 0.95)}
+LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
+TINTS = {"thinking": (1, 0.46, 0.10), "speaking": (0.12, 0.70, 1), "listening": (0.05, 0.85, 0.80), "asking": (1, 0.12, 0.16), "idle": (0.10, 0.50, 0.95)}
 
 
 PRESETS = [("Violet", "8A5CFF"), ("Rose", "FF4F8B"), ("Crimson", "FF3040"), ("Emerald", "20E08A"), ("White", "FFFFFF")]
@@ -26,8 +26,8 @@ def tint(hex):
 
 
 def phase_tint(phase):
-    """The user's colour replaces every one except working, which stays amber."""
-    return (phase != "thinking" and tint(settings.get("orbColor"))) or TINTS[phase]
+    """The user's colour replaces every one except working, which stays amber, and asking, which stays red."""
+    return (phase not in ("thinking", "asking") and tint(settings.get("orbColor"))) or TINTS[phase]
 
 
 def phase_color(phase):
@@ -128,6 +128,7 @@ class Orb(QOpenGLWidget):
         self._appear = ease(self._appear, float(shown), 3.2 if shown else 4.5)
         self._speed = ease(self._speed, {"thinking": 2.6, "idle": 0.6}.get(phase, 1.0), 2.5)
         target = (0.42 + 0.14 * math.sin(self._time * 3.1) if phase == "thinking" else
+                  (1 if self.state.is_confirming else 0.3 + 0.1 * math.sin(self._time * 2)) if phase == "asking" else
                   0.18 if phase == "idle" else 0.2 + 0.8 * self.state.level)
         self._energy = ease(self._energy, target, 18 if target > self._energy else 6)  # quick to flare, slow to fade
         self._time += dt * pace * (1 + self._energy * 0.6)
@@ -171,6 +172,7 @@ class Caption(QWidget):
     def __init__(self, state, backed):
         super().__init__()
         self.state, self.backed, self._shown, self._count, self._height = state, backed, None, 0, 0
+        self._size = 15
         self.is_above = False  # keeps the words next to an orb below them
         self.phase, self.text = QLabel(), QLabel()
         for label in (self.phase, self.text):
@@ -202,7 +204,7 @@ class Caption(QWidget):
             self._shown, self._count = self.state.caption_id, 0
             self._fade.stop()
             self._fade.start()
-        if reduce_motion():
+        if reduce_motion() or self.state.phase == "asking":
             self._count = len(self.state.caption)
         # Speech runs at about three words a second; the words keep just ahead of it.
         self._flow.setInterval(int(290 / settings.get("pace")) if self.state.phase == "speaking" else 65)
@@ -212,16 +214,22 @@ class Caption(QWidget):
 
     def _next_word(self):
         caption = self.state.caption
+        is_asking = self.state.phase == "asking"
+        if is_asking and self.state.is_confirming:
+            caption = caption.rsplit("\n", 1)[0] + "\nKeep holding…"
         words = [m.end() for m in re.finditer(r"\S{1,20}", caption)]
         self._count = min(self._count + 1, len(words))
         if self._count == len(words):
             self._flow.stop()
         shown = caption[:words[self._count - 1]] if self._count else ""
         # shortcut: long answers show only their end here; the main window has the full text.
-        if len(shown) > 170:
+        if len(shown) > 170 and not is_asking:
             shown = "…" + shown[-170:].split(" ", 1)[-1]
         shown = re.sub(r"(\S{20})", "\\1\u200b", shown)  # lets a long path break across lines
-        if shown != self.text.text():
+        size = 12 if is_asking else 15  # the whole question has to fit, with the command
+        if shown != self.text.text() or size != self._size:
+            self._size = size
+            self.text.setStyleSheet(f"font-size: {size}px; font-weight: 500; color: white;")
             self.text.setText(shown)
         self.settle()
 

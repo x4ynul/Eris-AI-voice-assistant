@@ -73,6 +73,7 @@ function Install-Eris($Checkout) {
     New-Item -ItemType Directory -Force "$app\windows", "$app\voice" | Out-Null
     Copy-Item "$source\windows\*.py", "$source\windows\eris.ico" "$app\windows" -Force
     Copy-Item "$source\voice\server.py" "$app\voice" -Force
+    Copy-Item "$source\VERSION" $app -Force
     Run $python "$app\windows\eris.py" --self-check
 
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Eris.lnk'))
