@@ -1,9 +1,9 @@
 #!/bin/bash
 # Installs Eris, or updates it:
-#   curl -fsSL https://raw.githubusercontent.com/x4ynul/eris/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash
 set -euo pipefail
 
-repo=x4ynul/eris
+repo=x4ynul/Eris-AI-voice-assistant
 data="$HOME/Library/Application Support/Eris"
 models=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
 

@@ -13,17 +13,17 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 ### Mac
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/x4ynul/eris/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash
 ```
 
 You need a Mac with Apple silicon and macOS 15 or later. The installer downloads about 400 MB for the voice, builds the app, and puts it in `~/Applications`. The voice uses about 1 GB of memory while in use and unloads after ten quiet minutes. Run the same command to update.
 
 ### Windows (experimental)
 
-The Windows version has not been tested on a real PC yet. Please [report](https://github.com/x4ynul/eris/issues) what breaks. In PowerShell:
+The Windows version has not been tested on a real PC yet. Please [report](https://github.com/x4ynul/Eris-AI-voice-assistant/issues) what breaks. In PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/x4ynul/eris/main/windows/install.ps1 | iex
+irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
 ```
 
 You need 64-bit Windows 10 (1809) or later on an Intel or AMD processor. The installer downloads about 1 GB for the voice, speech recognition and Python, and adds Eris to the Start menu. It does not need administrator rights. Run the same command to update. If something goes wrong, attach `%LOCALAPPDATA%\Eris\eris.log` to your report.

@@ -1,12 +1,12 @@
 # Installs Eris for Windows, or updates it:
-#   irm https://raw.githubusercontent.com/x4ynul/eris/main/windows/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
 # Everything goes in %LOCALAPPDATA%\Eris. No administrator rights are needed.
 
 function Install-Eris($Checkout) {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # the progress bar makes downloads many times slower
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $repo = 'x4ynul/eris'
+    $repo = 'x4ynul/Eris-AI-voice-assistant'
     $data = Join-Path $env:LOCALAPPDATA 'Eris'
     $app = Join-Path $data 'app'
     $python = Join-Path $data 'venv\Scripts\python.exe'
