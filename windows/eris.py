@@ -1,20 +1,30 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
-import sys, time
-import settings, wakeword
+import re, sys, tempfile, time
+from pathlib import Path
+import brain as thinking
+import memory, settings, wakeword
 from brain import Brain
 from holdkey import HoldGesture, HoldKey
 
-STOP_WORDS = {"stop", "cancel", "stop that", "cancel that", "never mind", "nevermind"}
+
+def complete_sentences(text):
+    """How many characters at the start of a growing reply are finished sentences."""
+    ends = [m.end() for m in re.finditer(r"[.!?][\"”’)]*\s", text)]
+    return ends[-1] if ends else 0
 
 
 def self_check():
-    from provider import parse
+    from provider import arguments, parse
     assert parse("claude", '{"type":"system","subtype":"init","session_id":"a"}') == [("session", "a")]
     assert parse("claude", '{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},'
                  '{"type":"tool_use","name":"Bash","input":{"description":"Open Edge"}}]}}') == [("text", "Hi"), ("tool", "Open Edge")]
     assert parse("claude", '{"type":"assistant","error":"x","message":{"content":[{"type":"text","text":"Not logged in"}]}}') == []
     assert parse("claude", '{"type":"result","is_error":false,"result":"Hi"}') == [("done", None)]
     assert parse("claude", '{"type":"result","is_error":true,"result":"boom"}') == [("done", "boom")]
+    assert parse("claude", '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}') == [("delta", "Hi")]
+    assert "overloaded" in parse("claude", '{"type":"result","is_error":true,"result":"API Error: 529 {}"}')[0][1]
+    assert "opus" in arguments("claude", "", deep=True)
+    assert complete_sentences("It's 3.5 miles") == 0 and complete_sentences("Hi. How are") == 4 and complete_sentences("Hi.") == 0
     assert parse("claude", "not json") == parse("claude", "[]") == []
     assert parse("chatgpt", '{"type":"thread.started","thread_id":"b"}') == [("session", "b")]
     assert parse("chatgpt", '{"type":"item.completed","item":{"type":"agent_message","text":"Hi"}}') == [("text", "Hi")]
@@ -31,6 +41,33 @@ def self_check():
     assert wakeword.is_in("hey my man do it", "Maimun", ["my man"])
     assert wakeword.is_all("Hey, Eris!", "Eris", []) and not wakeword.is_all("Eris stop", "Eris", [])
     assert wakeword.remainder("Eris, stop that.", "Eris", []) == "stop that"
+    assert wakeword.is_in("Hello Zoe", "Zoë", []) and wakeword.is_in("Jarvis, hi", "J.A.R.V.I.S.", [])
+
+    halt = lambda words: wakeword.halt(words, "Eris", [])
+    assert halt("Eris, please stop") == halt("Never mind.") == halt("That's enough") == ("quiet", "")
+    assert halt("cancel that") == ("cancel", "") and halt("cancel the research task") == ("cancel", "research")
+    assert halt("What's the next stop?") is None and halt("open Notepad") is None
+    for yes in ("Eris, do a deep-dive on batteries", "Deep dive into electric bikes", "Give me a deep dive on that", "compare these, deep dive"):
+        assert thinking.asks_for_deep_dive(yes), yes
+    for no in ("dive deep into the sea", "Don't do a deep dive, just a quick answer", "What is a deep dive?", "Book a deep dive in the Red Sea"):
+        assert not thinking.asks_for_deep_dive(no), no
+    assert thinking.is_only_deep_dive("Eris, do a deep dive.") and not thinking.is_only_deep_dive("deep dive on that")
+
+    rex = memory.Note("Rex", ["my dog"], "Border collie. Vet: [[Park Vet]].")
+    assert memory.parse(memory.as_text(rex).replace("\n", "\r\n"), "x") == rex and rex.links == ["park vet"]
+    assert rex.is_mentioned("How old is my dog?") and not rex.is_mentioned("rexona")
+    assert memory.Note("Tax files").is_mentioned("where's my tax file") and memory.Note("C++").is_mentioned("learn c++")
+    assert memory.Note("東京").is_mentioned("東京の天気") and not memory.Note("A").is_mentioned("what a day")
+    for reply in ('Hi. <remember name="Rex" also="my dog">Collie.</remember>', "Hi. <rem", 'Hi. <remember name="Rex">Bord', 'Hi. <forget name="Rex"/>'):
+        assert memory.visible(reply) == "Hi. ", reply
+    assert memory.visible('Hi.\n<remember name="X">no end\nBye.', is_complete=True) == "Hi.\n\nBye." and memory.visible("2 < 3") == "2 < 3"
+
+    with tempfile.TemporaryDirectory() as folder:  # a rename to one of its other names must keep the note
+        real, memory.folder = memory.folder, lambda: Path(folder)
+        memory.save(memory.Note("Rex", ["Rexy", "my dog"], "Collie."))
+        assert memory.absorb('<remember name="Rexy">Five.</remember><forget name="Rex"/>')
+        assert [(n.name, n.also, n.facts) for n in memory.everything()] == [("Rexy", ["my dog"], "Collie.\nFive.")]
+        memory.folder = real
 
     hold = HoldGesture()
     assert [hold.update(True, False), hold.update(True, False), hold.update(False, False), hold.update(False, False)] == ["arm", None, "release", None]
@@ -68,9 +105,8 @@ def hear(path):
 def main():
     from PySide6.QtCore import QObject, QTimer, Qt, Signal
     from PySide6.QtGui import QIcon
-    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkInformation
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
-    from pathlib import Path
     from listener import Listener
     from orb import PopUp
     from speaker import Speaker
@@ -80,11 +116,13 @@ def main():
         """What the orb and the window show."""
         changed = Signal()
         phase, caption, caption_id, visible, level = "idle", "", 0, False, 0.0  # the orb reads level every frame
+        is_deep = False  # working on a deep dive
 
         def __init__(self):
             super().__init__()
             self.log = []  # (from the user?, text)
             self.tasks = []  # running in the background
+            self.notes = []  # the long-term memory
 
     class Poster(QObject):
         """Runs functions on the main thread, from any thread."""
@@ -106,6 +144,8 @@ def main():
             self.is_listening = self.is_teaching = self.hands_free = self.keep_talking = self.opened_by_charge = False
             self.announcements = []  # answers that arrived while the user was talking or being answered
             self.last_text = 0.0
+            self.deep_next = False  # "deep dive" was said on its own, so the request is still to come
+            self.was_interrupted = False  # the user started talking over an answer
 
             once = lambda action: QTimer(self.state, singleShot=True, timeout=action)
             self.hide_timer, self.close_timer = once(self.hide), once(lambda: self.popup.hide())
@@ -118,12 +158,14 @@ def main():
             self.listener.on_text = self._hearing
             self.listener.on_wake = self._woke
             self.brain.on_background_change = self._tasks_changed
+            self.brain.on_memory_change = self.refresh_notes
 
+            QNetworkInformation.loadDefaultBackend()
             self.popup = PopUp(self.state, self.stop)
             self.window = MainWindow(self)
             self.key = HoldKey(self._armed, self._released)
             self.key_timer = QTimer(self.state, interval=70, timeout=self.key.poll)
-            self.check_timer = QTimer(self.state, interval=3000, timeout=self.listener.check)
+            QTimer(self.state, interval=1000, timeout=self._check).start()
 
             self.tray = QSystemTrayIcon(qt.windowIcon(), self.state)
             self.menu = QMenu()
@@ -140,9 +182,13 @@ def main():
 
         # Starting up
 
+        def _check(self):
+            settings.flush()
+            for part in (self.listener, self.brain, self.speaker):
+                part.check()
+
         def start_listening(self):
             self.key_timer.start()
-            self.check_timer.start()
             self.update_standby()
 
         def begin(self):
@@ -167,6 +213,10 @@ def main():
 
         def _tasks_changed(self):
             self.state.tasks = list(self.brain.background)
+            self.state.changed.emit()
+
+        def refresh_notes(self):
+            self.state.notes = memory.everything()
             self.state.changed.emit()
 
         # Listening
@@ -194,7 +244,10 @@ def main():
         def listen(self, hands_free):
             self.opened_by_charge = False
             self.quiet_timer.stop()
+            self.is_teaching = False
+            self.was_interrupted = self.speaker.is_speaking
             self.speaker.stop()
+            self._warm()
             self.is_listening, self.hands_free = True, hands_free
             self.show("listening", "")
             if problem := self.listener.start():
@@ -214,9 +267,16 @@ def main():
             """The name was heard while standing by. The listener keeps going, so the whole sentence counts."""
             if self.is_listening or self.is_teaching:
                 return
+            self._warm()
+            self.was_interrupted = False
             self.is_listening = self.hands_free = True
             self.show("listening", words)
             self._finish_when_quiet()
+
+        def _warm(self):
+            """Gets the AI and the voice ready while the user is still talking."""
+            self.brain.warm()
+            self.speaker.warm()
 
         def _finish_when_quiet(self):
             """Waits for a pause after speech, or gives up if nothing is said."""
@@ -237,6 +297,7 @@ def main():
 
         def _heard(self, words):
             if not words:
+                self.deep_next = False
                 if not self.announcements and self.brain.foreground:
                     self.show("thinking", self.brain.foreground.prompt)
                 else:
@@ -244,11 +305,45 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif wakeword.remainder(words) in STOP_WORDS and (self.brain.foreground or self.brain.background):
-                self.brain.cancel(self.brain.foreground or self.brain.background[-1])
-                self.report("Okay, I've stopped.")
+            elif self._halt(words):
+                return
+            elif thinking.is_only_deep_dive(words):
+                self.deep_next = True
+                self.report("Deep dive it is. What should I look into?")
+                self.keep_talking = True
             else:
                 self.ask(words)
+
+        def typed(self, words):
+            """Returns False if the request was turned down."""
+            self.was_interrupted = self.speaker.is_speaking
+            if wakeword.halt(words):
+                self.speaker.stop()
+            return self._halt(words) or self.ask(words, typed=True)
+
+        def _halt(self, words):
+            """Handles "stop", "never mind" and "cancel…". Background work only ends if the user clearly means it."""
+            halt = wakeword.halt(words)
+            if not halt:
+                return False
+            job, (kind, which) = self.brain.foreground, halt
+            if kind == "cancel" and which:
+                jobs = [*self.brain.background, *filter(None, [self.brain.foreground])]
+                job = next((j for j in reversed(jobs) if set(which.split()) <= set(wakeword.words(j.prompt).split())), None)
+                if not job:
+                    return False  # "cancel my meeting" is for the AI
+            elif kind == "cancel" and not job and not self.was_interrupted and self.brain.background:
+                job = self.brain.background[-1]
+            self.keep_talking = self.deep_next = False
+            if job:
+                was_in_background = job.is_background
+                self.brain.cancel(job)
+                if was_in_background:
+                    self.report(f"Okay, I've cancelled this one: {job.prompt}")
+                    return True
+            self.announcements.clear()  # "stop" means quiet; they are in the conversation
+            self.settle(0)
+            return True
 
         def update_standby(self):
             """Listens for the name whenever the assistant is not listening or speaking already."""
@@ -278,37 +373,57 @@ def main():
                 self.show("idle", f"I heard “{words}”. Say only my name.")
             else:
                 if not wakeword.is_in(heard):
-                    settings.put("heardAs", [*settings.get("heardAs"), heard])
+                    settings.learn(heard)
                 self.show("idle", f"I heard “{words}”. I'll answer to that.")
             self.settle()
 
         # Answering
 
         def ask(self, words, typed=False):
+            """Returns False if the request was turned down."""
             self.speaker.stop()
-            if self.is_listening:  # typed while the microphone was open
-                self.is_listening = False
+            if self.is_listening or self.is_teaching:  # typed while the microphone was open
+                self.is_listening = self.is_teaching = False
                 self.listener.stop()
             self.keep_talking = False
             if len(self.brain.background) + bool(self.brain.foreground) > 3:
-                return self.report("I've already got four things on the go. Let me finish one first.")
-            recent = "\n".join(f"{'User' if from_user else 'You'}: {said}" for from_user, said in self.state.log[-8:])
+                return self._refuse(words, typed, "I've already got four things on the go. Let me finish one first.")
+            network = QNetworkInformation.instance()
+            if settings.get("provider") != "local" and network and network.reachability() == QNetworkInformation.Reachability.Disconnected:
+                return self._refuse(words, typed, "I can't reach the internet right now.")
+            self.speaker.warm()
+            recent = "\n".join(f"{'User' if from_user else 'You'}: {said[:500]}" for from_user, said in self.state.log[-8:])
             self.state.log.append((True, words))
+            deep = settings.get("deepDive") or self.deep_next or thinking.asks_for_deep_dive(words)
+            self.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
-            job = self.brain.ask(words, recent, lambda *event: self._handle(*event, typed=typed))
+            job = self.brain.ask(words, recent, lambda *event: self._handle(*event, typed=typed), deep)
             self._step_aside(job, 15000)
+            return True
+
+        def _refuse(self, words, typed, reason):
+            if not typed:  # typed words stay in the text box
+                self.state.log += [(True, words), (False, reason)]
+            self.report(reason)
+            return False
 
         def _handle(self, job, kind, value, typed):
-            if kind == "text":
-                if job.is_background:
-                    return  # only its final answer matters
-                self.state.log.append((False, value))
-                if self.is_listening:
-                    self.announcements.append(value)
-                    return self.state.changed.emit()
-                self.keep_talking = not typed and settings.get("keepListening")
-                self.show("speaking", value)
-                self.speaker.say(value)
+            if kind == "delta":
+                job.streamed += value
+                if not (job.is_background or self.is_listening):
+                    self._speak(job, typed)
+            elif kind == "text":
+                job.streamed = job.streamed or value
+                if value and not job.is_background:  # only a background job's final answer matters
+                    self.state.log.append((False, value))
+                    if self.is_listening:
+                        unsaid = memory.visible(job.streamed, is_complete=True)[job.spoken:]
+                        if any(c.isalpha() for c in unsaid):
+                            self.announcements.append(unsaid)
+                        self.state.changed.emit()
+                    else:
+                        self._speak(job, typed, is_complete=True)
+                job.streamed, job.spoken = "", 0
             elif kind == "tool":
                 if not (job.is_background or self.is_listening or self.speaker.is_speaking):
                     self.show("thinking", value)
@@ -319,10 +434,28 @@ def main():
                 self.state.changed.emit()
                 if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
                     self.settle()
+                    self.keep_talking = job.is_resumed and not typed and settings.get("keepListening")  # it may have asked something
             elif value:
+                if said := memory.visible(job.streamed).strip():  # it stopped halfway
+                    self.state.log.append((False, said))
+                self.state.log.append((False, value))
                 self.announcements.append(value) if self.is_listening else self.report(value)
+            elif not job.answer and not self.is_listening:
+                self.state.log.append((False, "Got it."))  # it only saved a note
+                self.report("Got it.")
             elif not (self.is_listening or self.speaker.is_speaking):
                 self.settle()
+
+        def _speak(self, job, typed, is_complete=False):
+            """Says the sentences that have arrived, without waiting for the rest of the reply."""
+            reply = memory.visible(job.streamed, is_complete)
+            end = len(reply) if is_complete else complete_sentences(reply)
+            if end <= job.spoken:
+                return
+            new, is_first, job.spoken = reply[job.spoken:end], not job.spoken, end
+            self.keep_talking = not typed and settings.get("keepListening")
+            self.show("speaking", re.sub(r"[*`]", "", reply[:end]).strip(), replacing=is_first)
+            self.speaker.say(new)
 
         def _step_aside(self, job, delay):
             """Long jobs leave the screen and carry on in the background."""
@@ -378,6 +511,8 @@ def main():
             self.listener.leave_standby() if phase == "speaking" else self.update_standby()
 
         def hide(self):
+            if self.popup.is_dragging:
+                return self.settle(1000)
             self.state.visible, self.state.phase = False, "idle"
             self.state.changed.emit()
             self.hide_timer.stop()
@@ -388,7 +523,8 @@ def main():
             """Stops what is on screen. Background tasks carry on; the main window can cancel those."""
             for timer in (self.charge_timer, self.fire_timer, self.quiet_timer):
                 timer.stop()
-            self.is_listening = self.is_teaching = self.keep_talking = False
+            self.is_listening = self.is_teaching = self.keep_talking = self.deep_next = False
+            self.announcements.clear()
             self.listener.stop()
             if self.brain.foreground:
                 self.brain.cancel(self.brain.foreground)
@@ -401,6 +537,14 @@ def main():
             self.state.log.clear()
             self.state.caption = ""
             self.state.changed.emit()
+
+        def preview_orb(self):
+            """Shows the pop-up for a moment while its size or position is being changed."""
+            if self.state.phase == "idle":
+                self.close_timer.stop()
+                self.popup.present()
+                self.state.visible = True
+                self.settle(2000)
 
         def preview_voice(self):
             if self.brain.foreground or self.is_listening or self.is_teaching:
@@ -432,7 +576,7 @@ def main():
 
     app = App()
     server.newConnection.connect(lambda: (server.nextPendingConnection().close(), app.open_window()))
-    qt.aboutToQuit.connect(app.brain.cancel_all)
+    qt.aboutToQuit.connect(lambda: (app.brain.cancel_all(), settings.flush()))
     if "--ask" in sys.argv[:-1]:
         app.start_listening()
         app.ask(sys.argv[sys.argv.index("--ask") + 1], typed="--typed" in sys.argv)
@@ -451,5 +595,7 @@ if __name__ == "__main__":
     else:
         if sys.stderr is None:  # started from the Start menu, so there is no console to print errors to
             settings.folder.mkdir(parents=True, exist_ok=True)
-            sys.stdout = sys.stderr = open(settings.folder / "eris.log", "w", buffering=1, encoding="utf-8")
+            log = settings.folder / "eris.log"
+            is_long = log.exists() and log.stat().st_size > 1_000_000
+            sys.stdout = sys.stderr = open(log, "w" if is_long else "a", buffering=1, encoding="utf-8")
         main()

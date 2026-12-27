@@ -49,14 +49,15 @@ enum Memory {
     static func all() -> [Note] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         var names = Set<String>()
-        return files.filter { $0.pathExtension == "md" }.sorted { $0.path < $1.path }.compactMap { file in
+        return files.filter { $0.pathExtension == "md" }.sorted { ($0.path.count, $0.path) < ($1.path.count, $1.path) }.compactMap { file in // "Rex.md" before "Rex copy.md"
             guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
             let fileName = file.deletingPathExtension().lastPathComponent
             var note = parse(text, name: fileName)
             note.file = file
-            if !names.insert(note.id).inserted { // two files with the same heading
-                note.name = fileName
-                names.insert(note.id)
+            var copy = 1
+            while !names.insert(note.id).inserted { // two files with the same heading
+                note.name = copy == 1 ? fileName : "\(fileName) \(copy)"
+                copy += 1
             }
             return note
         }.sorted { $0.id < $1.id }
@@ -95,7 +96,7 @@ enum Memory {
         return String(line.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(60))
     }
 
-    static func save(_ new: Note, replacing: Bool) {
+    @discardableResult static func save(_ new: Note, replacing: Bool) -> URL {
         var note = new
         if let old = find(new.name, in: all()) {
             note.name = old.name
@@ -107,8 +108,14 @@ enum Memory {
                 note.facts = isKnown ? old.facts : [old.facts, new.facts].filter { !$0.isEmpty }.joined(separator: "\n")
             }
         }
+        return write(note)
+    }
+
+    private static func write(_ note: Note) -> URL {
+        let file = note.file ?? newFile(for: note)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try? text(note).write(to: note.file ?? newFile(for: note), atomically: true, encoding: .utf8)
+        try? text(note).write(to: file, atomically: true, encoding: .utf8)
+        return file
     }
 
     /// Into the Trash, in case it was a mistake.
@@ -166,15 +173,28 @@ enum Memory {
     /// Carries out the memory tags in a reply, in order: a rename is a new note and then a removal. Returns whether there were any.
     static func absorb(_ reply: String) -> Bool {
         let tags = reply.matches(of: tag)
+        var saved: [URL: String] = [:]
         for tag in tags {
-            if let words = tag.3 { forget(clean(attribute("name", in: words))); continue }
+            if let words = tag.3 {
+                let name = clean(attribute("name", in: words))
+                // The new name may already have been one of its other names: then it is the same note, so keep it.
+                if var note = find(name, in: all()), let file = note.file, let newName = saved[file.standardizedFileURL] {
+                    note.name = newName
+                    let used = [newName.lowercased(), name.lowercased()]
+                    note.also.removeAll { used.contains($0.lowercased()) }
+                    _ = write(note)
+                } else {
+                    forget(name)
+                }
+                continue
+            }
             guard let words = tag.1, let body = tag.2 else { continue }
             let note = Note(name: clean(attribute("name", in: words)),
                             also: attribute("also", in: words).split(separator: ",").map(clean).filter { !$0.isEmpty },
                             facts: String(body.replacing(#/<\/?(remember|forget)\b[^>]*>/#.ignoresCase(), with: "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000)))
             let isReplacing = attribute("replace", in: words).lowercased() == "yes"
             if note.name.isEmpty { continue }
-            if !note.facts.isEmpty { save(note, replacing: isReplacing) } else if isReplacing { forget(note.name) } // nothing left to say about it
+            if !note.facts.isEmpty { saved[save(note, replacing: isReplacing).standardizedFileURL] = note.name } else if isReplacing { forget(note.name) } // nothing left to say about it
         }
         return !tags.isEmpty
     }

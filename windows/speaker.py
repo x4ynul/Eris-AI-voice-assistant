@@ -1,5 +1,5 @@
 """Plays speech from the neural voice in ../voice/server.py, which the Mac app uses too."""
-import json, re, struct, subprocess, sys, threading
+import json, queue, re, struct, subprocess, sys, threading, time
 from collections import deque
 from pathlib import Path
 import numpy as np
@@ -7,6 +7,12 @@ import settings
 from provider import HIDDEN
 
 RATE, BLOCK = 24000, 1200
+
+
+def is_speakable(text):
+    """The voice only knows English; other alphabets would come out as noise."""
+    letters = [c for c in text if c.isalpha()]
+    return sum(ord(c) < 0x250 for c in letters) * 2 >= len(letters)
 
 
 class Speaker:
@@ -19,14 +25,40 @@ class Speaker:
         self._utterances = 0  # still being generated
         self._chunks = deque()  # still being played
         self._stream = self._process = None
+        self._last_used = self._last_sound = time.monotonic()
         self._start_voice()
 
-    def say(self, text):
+    def warm(self):
+        """Gets the voice ready while the user is still talking."""
+        self._last_used = time.monotonic()
         if not self._process or self._process.poll() is not None:
             self._start_voice()
+
+    def check(self):
+        """Call this every few seconds. The voice takes about 1 GB, so let it go when it is not used; and restart a stuck one."""
+        now = time.monotonic()
+        is_unused = not self.is_speaking and now - self._last_used > 600
+        is_stuck = self._utterances and not self._stream and now - max(self._last_sound, self._last_used) > 60
+        if self._process and self._process.poll() is None and (is_unused or is_stuck):
+            self._process.kill()
+
+    def say(self, text):
+        self.warm()
         self.is_speaking = True
         self._utterances += 1
+        if not is_speakable(text):
+            return self._leave_on_screen(text)
         self._send(text=re.sub(r"[*`#]", "", text), voice=settings.get("voice"), pace=settings.get("pace"))
+
+    def _leave_on_screen(self, text):
+        from PySide6.QtCore import QTimer
+        generation = self._generation
+        def read():
+            if generation == self._generation and self.is_speaking:
+                self._utterances = max(0, self._utterances - 1)  # it is 0 already if the voice ended meanwhile
+                if not self._stream:
+                    self._idle(generation)
+        QTimer.singleShot(int(1000 * min(40, max(3, len(text) * 0.15))), read)
 
     def stop(self):
         self._generation += 1
@@ -43,11 +75,7 @@ class Speaker:
         self._chunks.clear()
 
     def _send(self, **message):
-        try:
-            self._process.stdin.write(json.dumps({"gen": self._generation, **message}).encode() + b"\n")
-            self._process.stdin.flush()
-        except (OSError, AttributeError):
-            pass  # _voice_ended carries on without sound
+        self._requests.put(json.dumps({"gen": self._generation, **message}).encode() + b"\n")
 
     def _start_voice(self):
         python = Path(sys.executable)
@@ -59,21 +87,34 @@ class Speaker:
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
         except OSError:
             process = None
-        self._process = process
-        threading.Thread(target=self._read, args=(process,), daemon=True).start()
+        self._process, self._requests = process, queue.Queue()
+        threading.Thread(target=self._write, args=(process, self._requests), daemon=True).start()
+        threading.Thread(target=self._read, args=(process, self._requests), daemon=True).start()
 
-    def _read(self, process):
+    @staticmethod
+    def _write(process, requests):
+        """Has its own thread because a voice that is still starting doesn't read yet."""
+        while process and (line := requests.get()):
+            try:
+                process.stdin.write(line)
+                process.stdin.flush()
+            except OSError:
+                return  # _voice_ended carries on without sound
+
+    def _read(self, process, requests):
         while process and len(header := process.stdout.read(8)) == 8:
             generation, count = struct.unpack("<II", header)
             data = process.stdout.read(count * 4)
             if len(data) < count * 4:
                 break
             self._post(lambda g=generation, d=data: self._receive(g, np.frombuffer(d, "<f4")))
+        requests.put(None)
         self._post(lambda: self._voice_ended(process))
 
     def _receive(self, generation, samples):
         if generation != self._generation or not self.is_speaking:
             return  # stopped since
+        self._last_sound = time.monotonic()
         if len(samples):
             self._chunks.append(samples)
             if not self._stream:

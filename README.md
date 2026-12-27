@@ -5,7 +5,7 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 - **Your AI.** Works with Claude, ChatGPT, or a model running on your own computer.
 - **Your name for it.** It asks what you want to call it the first time it opens.
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
-- **Remembers (Mac).** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map.
+- **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map.
 - **Multitasks.** Long jobs move to the background, and it tells you when they are done.
 
 ## Install
@@ -42,9 +42,9 @@ macOS then asks for two permissions: the microphone and speech recognition. Wind
 | Wake it by keyboard | Hold either Option (⌥) key, or Ctrl on Windows, for two seconds, then talk |
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
 | Interrupt | Click the orb, press Escape in the command centre, or hold the key and say "stop". To end background work, say "cancel that" or "cancel the research". It does not listen for its name while it is talking |
-| Move the orb (Mac) | Drag it. Its size, colour and position are also in the settings |
-| Get its best work (Mac) | Say "deep dive" in the request, or switch **Deep dive** on beside the text box for every request. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
-| Have it remember (Mac) | Just say it: "my dog is called Rex", "the tax files are in Documents". See and delete notes under **Memory** at the top of the command centre |
+| Move the orb | Drag it. Its size, colour and position are also in the settings |
+| Get its best work | Say "deep dive" in the request, or switch **Deep dive** on beside the text box for every request. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
+| Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See and delete notes under **Memory** at the top of the command centre |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
 
 If it does not react to its name, press **Teach…** in the settings, under Listening, and say the name once.

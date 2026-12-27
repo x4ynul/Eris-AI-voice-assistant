@@ -1,18 +1,65 @@
 """The orb, its captions, and the pop-up that floats above other apps."""
-import math, sys
-from PySide6.QtCore import QEasingCurve, QElapsedTimer, QPropertyAnimation, Qt, QTimer
+import math, re, sys
+from PySide6.QtCore import QEasingCurve, QElapsedTimer, QPoint, QPropertyAnimation, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFormat, QVector4D
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
+import settings
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "idle": "Ready"}
 TINTS = {"thinking": (1, 0.46, 0.10), "speaking": (0.12, 0.70, 1), "listening": (0.05, 0.85, 0.80), "idle": (0.10, 0.50, 0.95)}
 
 
+PRESETS = [("Violet", "8A5CFF"), ("Rose", "FF4F8B"), ("Crimson", "FF3040"), ("Emerald", "20E08A"), ("White", "FFFFFF")]
+
+
+def tint(hex):
+    """Light for the shader, or None for the original colours. Only hue and saturation count: a dark choice would make
+    the orb invisible."""
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", hex):
+        return None
+    light = [(int(hex[i:i + 2], 16) / 255) ** 2.2 for i in (0, 2, 4)]
+    top = max(light)
+    return tuple(c / top * 0.95 for c in light) if top > 0.0001 else (0.95, 0.95, 0.95)
+
+
+def phase_tint(phase):
+    """The user's colour replaces every one except working, which stays amber."""
+    return (phase != "thinking" and tint(settings.get("orbColor"))) or TINTS[phase]
+
+
 def phase_color(phase):
-    return QColor.fromRgbF(*(c * 0.7 + 0.3 for c in TINTS[phase]))
+    return QColor.fromRgbF(*(c * 0.7 + 0.3 for c in phase_tint(phase)))
+
+
+def status(state):
+    return "Deep dive" if state.is_deep and state.phase == "thinking" else LABELS[state.phase]
+
+
+class Layout:
+    """Where the pop-up window goes so that its orb lands on the chosen spot, with the words above or below."""
+    WIDTH, CAPTION = 460, 150
+
+    def __init__(self, x, y, orb, area):
+        self.orb = orb  # its diameter
+        cx = area.x() + orb / 2 + x * max(0, area.width() - orb)
+        cy = area.y() + area.height() - orb / 2 - y * max(0, area.height() - orb)
+        left = max(area.x(), min(cx - self.WIDTH / 2, area.x() + area.width() - self.WIDTH))
+        self.shift = round(cx - left - self.WIDTH / 2)  # from the middle of the window, near the sides of the screen
+        self.is_caption_above = area.y() + area.height() - cy - orb / 2 < 120
+        self.top = self.CAPTION if self.is_caption_above else 0  # of the orb, inside the window
+        self.frame = QRect(round(left), round(cy - orb / 2 - self.top), self.WIDTH, orb + self.CAPTION)
+
+    def centre(self, corner):
+        """The orb's centre when the window's corner is there."""
+        return QPoint(corner.x() + self.WIDTH // 2 + self.shift, corner.y() + self.top + self.orb // 2)
+
+    @staticmethod
+    def place(centre, orb, area):
+        fraction = lambda value, length: max(0.0, min(1.0, (value - orb / 2) / (length - orb))) if length > orb else 0.5
+        return fraction(centre.x() - area.x(), area.width()), fraction(area.y() + area.height() - centre.y(), area.height())
 
 
 def surface_format():
@@ -52,7 +99,7 @@ class Orb(QOpenGLWidget):
         self._program = self._vertices = None
         self._time = self._spin = self._energy = self._appear = 0.0
         self._speed = 0.6
-        self._tint = TINTS["idle"]
+        self._tint = phase_tint("idle")
         self._clock = QElapsedTimer()
         self._timer = QTimer(self, timeout=self._tick)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -85,7 +132,7 @@ class Orb(QOpenGLWidget):
         self._energy = ease(self._energy, target, 18 if target > self._energy else 6)  # quick to flare, slow to fade
         self._time += dt * pace * (1 + self._energy * 0.6)
         self._spin += dt * pace * (self._speed + (1 - self._appear) * 5)  # whirls into place as it opens
-        self._tint = tuple(ease(a, b, 4) for a, b in zip(self._tint, TINTS[phase]))
+        self._tint = tuple(ease(a, b, 4) for a, b in zip(self._tint, phase_tint(phase)))
 
     def initializeGL(self):
         self._program = compile_orb()
@@ -120,76 +167,143 @@ class Orb(QOpenGLWidget):
 
 
 class Caption(QWidget):
-    """What is being said, and what the assistant is doing. New words fade in."""
+    """What is being said, and what the assistant is doing. The words flow in one by one."""
     def __init__(self, state, backed):
         super().__init__()
-        self.state, self.backed, self._shown = state, backed, None
+        self.state, self.backed, self._shown, self._count, self._height = state, backed, None, 0, 0
+        self.is_above = False  # keeps the words next to an orb below them
         self.phase, self.text = QLabel(), QLabel()
         for label in (self.phase, self.text):
             label.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.text.setTextFormat(Qt.TextFormat.PlainText)
         self.text.setWordWrap(True)
         self.text.setStyleSheet("font-size: 15px; font-weight: 500; color: white;")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 14, 26, 16)
-        layout.setSpacing(7)
-        layout.addWidget(self.phase)
-        layout.addWidget(self.text)
-        layout.addStretch()
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(26, 14, 26, 14)
+        self._layout.setSpacing(7)
+        self._layout.addWidget(self.phase)
+        self._layout.addWidget(self.text)
+        self._layout.addStretch()
         fade = QGraphicsOpacityEffect(self.text)
         self.text.setGraphicsEffect(fade)
-        self._fade = QPropertyAnimation(fade, b"opacity", self, duration=350, startValue=0.0, endValue=1.0)
+        self._fade = QPropertyAnimation(fade, b"opacity", self, duration=300, startValue=0.0, endValue=1.0)
         self._fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._flow = QTimer(self, timeout=self._next_word)
         state.changed.connect(self._refresh)
         self._refresh()
 
     def _refresh(self):
-        self.phase.setText(LABELS[self.state.phase].upper())
+        self.phase.setText(status(self.state).upper())
         self.phase.setStyleSheet(f"font: 600 10px 'Cascadia Mono', Consolas, monospace; letter-spacing: 4px; "
                                  f"color: {phase_color(self.state.phase).name()};")
-        # shortcut: long answers show only their end here; the main window has the full text.
-        text = self.state.caption if len(self.state.caption) <= 170 else "…" + self.state.caption[-170:].split(" ", 1)[-1]
-        self.text.setText(text)
         if self._shown != self.state.caption_id:
-            self._shown = self.state.caption_id
+            self._shown, self._count = self.state.caption_id, 0
             self._fade.stop()
             self._fade.start()
+        if reduce_motion():
+            self._count = len(self.state.caption)
+        # Speech runs at about three words a second; the words keep just ahead of it.
+        self._flow.setInterval(int(290 / settings.get("pace")) if self.state.phase == "speaking" else 65)
+        if not self._flow.isActive():
+            self._flow.start()
+            self._next_word()
+
+    def _next_word(self):
+        caption = self.state.caption
+        words = [m.end() for m in re.finditer(r"\S{1,20}", caption)]
+        self._count = min(self._count + 1, len(words))
+        if self._count == len(words):
+            self._flow.stop()
+        shown = caption[:words[self._count - 1]] if self._count else ""
+        # shortcut: long answers show only their end here; the main window has the full text.
+        if len(shown) > 170:
+            shown = "…" + shown[-170:].split(" ", 1)[-1]
+        shown = re.sub(r"(\S{20})", "\\1\u200b", shown)  # lets a long path break across lines
+        if shown != self.text.text():
+            self.text.setText(shown)
+        self.settle()
+
+    def settle(self):
+        words = 7 + self.text.heightForWidth(self.width() - 52) if self.text.text() else 0
+        self._height = min(self.height(), 28 + self.phase.sizeHint().height() + words)
+        self._layout.setContentsMargins(26, 14 + (self.height() - self._height if self.is_above else 0), 26, 14)
         self.update()
 
+    def resizeEvent(self, event):
+        self.settle()
+
     def paintEvent(self, event):
-        if self.backed:  # keeps the words readable over any window
+        height = self._height
+        if self.backed:  # a soft shadow keeps the words readable over any window
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(4, 8, 14, 215))
-            height = min(self.height(), self.text.geometry().top() + self.text.heightForWidth(self.text.width()) + 16)
-            painter.drawRoundedRect(0, 0, self.width(), height, 26, 26)
+            top = self.height() - height if self.is_above else 0
+            painter.setBrush(QColor(3, 5, 9, 14))
+            for inset in range(20):
+                painter.drawRoundedRect(inset, top + inset, self.width() - 2 * inset, height - 2 * inset, 30 - inset, 30 - inset)
 
 
 class PopUp(QWidget):
-    """Floats above every app without taking keyboard focus."""
+    """Floats above every app without taking keyboard focus. The orb can be dragged to a new spot."""
     def __init__(self, state, on_stop):
         flags = Qt.WindowType
         super().__init__(None, flags.Tool | flags.FramelessWindowHint | flags.WindowStaysOnTopHint
                          | flags.WindowDoesNotAcceptFocus | flags.NoDropShadowWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setFixedSize(460, 480)
         self.state = state
-        orb = Orb(state, on_stop)
-        orb.setFixedSize(320, 320)
+        self.is_dragging, self._grab, self._layout = False, None, None
+        self.orb = Orb(state, on_stop)
+        self.orb.setParent(self)
+        self.orb.setAccessibleName("Stop")
+        self.orb.installEventFilter(self)
         self.caption = Caption(state, backed=True)
-        self.caption.setFixedWidth(430)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(orb, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(self.caption, 1, Qt.AlignmentFlag.AlignHCenter)
+        self.caption.setParent(self)
+        self.caption.setStyleSheet("font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;")
         state.changed.connect(lambda: self.caption.setVisible(state.visible))  # the orb folds itself away
 
     def present(self):
-        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-        area = screen.availableGeometry()
-        self.move(area.center().x() - self.width() // 2, area.bottom() - self.height() - 12)
+        if not self.is_dragging:
+            screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+            self._arrange(Layout(settings.get("orbX"), settings.get("orbY"), round(320 * settings.get("orbSize")), screen.availableGeometry()))
         self.show()
         self.raise_()
+
+    def _arrange(self, layout):
+        self._layout = layout
+        self.setFixedSize(layout.frame.size())
+        self.move(layout.frame.topLeft())
+        middle = layout.WIDTH // 2 + layout.shift
+        self.orb.setGeometry(middle - layout.orb // 2, layout.top, layout.orb, layout.orb)
+        left = 15 if abs(layout.shift) < 60 else 0 if layout.shift < 0 else 30  # leans towards an orb at the side
+        self.caption.is_above = layout.is_caption_above
+        self.caption.setGeometry(left, 0 if layout.is_caption_above else layout.orb - 12, 430, layout.CAPTION + 12)
+        self.caption.raise_()
+
+    def hideEvent(self, event):
+        self.is_dragging, self._grab = False, None  # no release arrives once it is hidden
+
+    def eventFilter(self, orb, event):
+        kind = event.type()
+        if kind == event.Type.MouseButtonPress:
+            self._grab = event.globalPosition().toPoint(), self.pos()
+        elif kind == event.Type.MouseMove and self._grab:
+            moved = event.globalPosition().toPoint() - self._grab[0]
+            self.is_dragging = self.is_dragging or moved.manhattanLength() > 6
+            if self.is_dragging:
+                self.move(self._grab[1] + moved)
+        elif kind == event.Type.MouseButtonRelease:
+            self._grab = None
+            if self.is_dragging:
+                self.is_dragging = False
+                centre = self._layout.centre(self.pos())
+                area = (QGuiApplication.screenAt(centre) or self.screen()).availableGeometry()
+                x, y = Layout.place(centre, self._layout.orb, area)
+                settings.put("orbX", x)
+                settings.put("orbY", y)
+                self._arrange(Layout(x, y, self._layout.orb, area))
+                return True  # so that a drag doesn't also count as a click
+        return False

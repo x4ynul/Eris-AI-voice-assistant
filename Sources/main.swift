@@ -281,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return true
             }
         }
+        announcements = [] // "stop" means quiet; they are in the conversation
         settle(after: 0)
         return true
     }
@@ -478,6 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         deepNext = false
         isListening = false
         keepTalking = false
+        announcements = []
         listener.stop()
         if let job = brain.foreground { brain.cancel(job) }
         speaker.stop()

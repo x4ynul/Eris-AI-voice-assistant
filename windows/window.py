@@ -1,162 +1,26 @@
-"""The main window: first-launch questions, then conversation, orb and settings side by side."""
-import subprocess, threading
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QProgressBar,
-                               QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
+"""The command centre: the orb, with the conversation and the settings sliding in from the sides."""
+import os, re, subprocess, sys, threading, time
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow,
+                               QScrollArea, QSizePolicy, QWidget)
+import memory, settings, wakeword
 import provider as ai
-import settings
-from orb import Caption, Orb, phase_color
+from memorymap import MemoryView
+from orb import PRESETS, Caption, Orb, phase_color, tint
+from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
+                   painter_for, row, sheet, text, white)
 
-CYAN, MAGENTA = QColor(82, 224, 255), QColor(255, 84, 173)
-STYLE = f"""
-* {{ font-family: 'Segoe UI Variable Text', 'Segoe UI'; font-size: 13px; color: rgba(255,255,255,0.9); }}
-QLabel, QRadioButton, QScrollArea, #clear {{ background: transparent; border: none; }}
-QLineEdit, QComboBox {{ background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; padding: 5px 8px; }}
-QLineEdit:focus, QComboBox:focus {{ border-color: {CYAN.name()}; }}
-QComboBox::drop-down {{ border: none; width: 18px; }}
-QComboBox QAbstractItemView {{ background: #0b1420; border: 1px solid #23465a; selection-background-color: #17485c; }}
-QPushButton {{ background: rgba(255,255,255,0.09); border: 1px solid transparent; border-radius: 6px; padding: 5px 12px; }}
-QPushButton:hover {{ background: rgba(255,255,255,0.16); }}
-QPushButton:focus {{ border-color: {CYAN.name()}; }}
-QPushButton:disabled {{ color: rgba(255,255,255,0.35); }}
-QPushButton#main {{ background: {CYAN.name()}; color: black; font-weight: 600; padding: 10px; border-radius: 10px; }}
-QPushButton#main:hover {{ background: #8cebff; }}
-QPushButton#setup {{ color: {MAGENTA.name()}; }}
-QLineEdit#ask {{ border-radius: 21px; padding: 0 18px; min-height: 40px; font-size: 14px; border-color: rgba(82,224,255,0.25); }}
-QLineEdit#ask:focus {{ border-color: rgba(82,224,255,0.75); }}
-QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: rgba(255,255,255,0.13); }}
-QSlider::sub-page:horizontal {{ background: rgba(82,224,255,0.55); border-radius: 2px; }}
-QSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; background: #e4e9ee; }}
-QSlider::handle:horizontal:focus {{ background: {CYAN.name()}; }}
-QProgressBar {{ background: rgba(255,255,255,0.1); border: none; border-radius: 1px; max-height: 3px; }}
-QProgressBar::chunk {{ background: {CYAN.name()}; }}
-QScrollBar:vertical {{ width: 6px; background: transparent; }}
-QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.18); border-radius: 3px; min-height: 30px; }}
-QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
-"""
+SMALL = "font-size: 11px; color: rgba(255,255,255,0.6);"
 
 
-def text(words, style="", wrap=False):
-    label = QLabel(words)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setStyleSheet(style)
-    label.setWordWrap(wrap)
-    return label
-
-
-def heading(words):
-    return text(words.upper(), f"font: 700 11px 'Cascadia Mono', Consolas, monospace; letter-spacing: 3px; color: {CYAN.name()};")
-
-
-def button(words, action, name="", label=""):
-    b = QPushButton(words, clicked=lambda: action())
-    b.setObjectName(name)
-    b.setAccessibleName(label or words)
-    b.setToolTip(label)
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    return b
-
-
-def empty(layout):
-    while item := layout.takeAt(0):
-        if item.widget():
-            item.widget().deleteLater()
-
-
-class Panel(QFrame):
-    """A dark plate with two cut corners and a neon edge."""
-    def __init__(self, width):
-        super().__init__()
-        self.setFixedWidth(width)
-        self.column = QVBoxLayout(self)
-        self.column.setContentsMargins(16, 20, 16, 18)
-        self.column.setSpacing(11)
-
-    def paintEvent(self, event):
-        w, h, cut = self.width() - 1, self.height() - 1, 16
-        shape = QPolygonF([QPointF(*p) for p in [(cut, 0), (w, 0), (w, h - cut), (w - cut, h), (0, h), (0, cut)]])
-        edge = QLinearGradient(0, 0, w, h)
-        for stop, color, alpha in [(0, CYAN, 0.6), (0.5, CYAN, 0.15), (1, MAGENTA, 0.45)]:
-            color = QColor(color)
-            color.setAlphaF(alpha)
-            edge.setColorAt(stop, color)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(QColor(5, 10, 18, 215))
-        painter.setPen(QPen(edge, 1))
-        painter.drawPolygon(shape)
-
-
-class Backdrop(QWidget):
-    def __init__(self, state):
-        super().__init__()
-        self.state = state
-        state.changed.connect(self.update)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(2, 4, 8))
-        glow = QRadialGradient(QPointF(self.rect().center()), max(self.width(), self.height()) * 0.55)
-        color = phase_color(self.state.phase)
-        color.setAlphaF(0.13)
-        glow.setColorAt(0, color)
-        glow.setColorAt(1, QColor(0, 0, 0, 0))
-        painter.fillRect(self.rect(), glow)
-        painter.setPen(QColor(82, 224, 255, 12))
-        for x in range(0, self.width(), 32):
-            painter.drawLine(x, 0, x, self.height())
-        for y in range(0, self.height(), 32):
-            painter.drawLine(0, y, self.width(), y)
-
-
-class Switch(QCheckBox):
-    def __init__(self, key, label):
-        super().__init__()
-        self.setAccessibleName(label)
-        self.setFixedSize(38, 22)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setChecked(settings.get(key))
-        self.toggled.connect(lambda on: settings.put(key, on))
-
-    def hitButton(self, point):
-        return self.rect().contains(point)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(CYAN) if self.hasFocus() else Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(46, 160, 190) if self.isChecked() else QColor(255, 255, 255, 40))
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(235, 240, 245))
-        painter.drawEllipse(QRectF(19 if self.isChecked() else 3, 3, 16, 16))
-
-
-class Choice(QComboBox):
-    def __init__(self, key, options, label, then=lambda: None):
-        super().__init__()
-        self.setAccessibleName(label)
-        for value, words in options:
-            self.addItem(words, value)
-        self.setCurrentIndex(max(0, self.findData(settings.get(key))))
-        self.currentIndexChanged.connect(lambda: (settings.put(key, self.currentData()), then()))
-
-    def wheelEvent(self, event):
-        event.ignore()  # scrolling the panel must not change settings
-
-
-class Slider(QSlider):
-    def wheelEvent(self, event):
-        event.ignore()
-
-
-def field(key, placeholder, label, then=lambda: None):
-    line = QLineEdit(settings.get(key))
-    line.setPlaceholderText(placeholder)
-    line.setAccessibleName(label)
-    line.textChanged.connect(lambda words: (settings.put(key, words), then()))
-    return line
+def scrolling(widget):
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    area.setWidget(widget)
+    area.viewport().setAutoFillBackground(False)
+    return area
 
 
 class Status(QWidget):
@@ -187,10 +51,12 @@ class Status(QWidget):
             if asked != self._asked:
                 return
             if step:
-                self._show(button("Set up…", lambda: self._run(step), "setup", step))
+                self._show(Button("Set up", lambda: self._run(step), "Set up…", color=lambda: WARNING, hint=step))
                 self._timer.start()
             else:
-                self._show(text("✓ Ready", f"color: {CYAN.name()};"))
+                ready = text("✓ Ready")
+                ready.setObjectName("ready")
+                self._show(ready)
         except RuntimeError:
             pass  # the window changed meanwhile
 
@@ -203,258 +69,531 @@ class Status(QWidget):
                          creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
-def row(words, control):
-    line = QHBoxLayout()
-    label = words if isinstance(words, QLabel) else text(words)
-    line.addWidget(label)
-    line.addStretch()
-    line.addWidget(control)
-    return line
+# Settings
 
+class Card(QFrame):
+    """A group of related settings."""
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("card")
+        self.setStyleSheet("#card { background: rgba(255,255,255,0.04); border-radius: 16px; }")
+        self.column = column(self, 12, (13, 13, 13, 13))
 
-class SettingsPanel(Panel):
-    def __init__(self, app):
-        super().__init__(284)
-        inside = QWidget()
-        inside.setObjectName("clear")
-        self.rows = QVBoxLayout(inside)
-        self.rows.setContentsMargins(0, 0, 8, 0)
-        self.rows.setSpacing(11)
-        area = QScrollArea()
-        area.setWidgetResizable(True)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        area.setWidget(inside)
-        area.viewport().setAutoFillBackground(False)
-        self.column.addWidget(area)
-        add = self.rows.addLayout
+    def row(self, words, *controls):
+        self.column.addLayout(row(words, *controls))
 
-        self.rows.addWidget(heading("Assistant"))
-        wake_label = text("")
-        def renamed():
-            wake_label.setText(f"Wake on “{settings.name()}”")
-            app.window.rename()
-        name, user = field("assistantName", "Eris", "Name", renamed), field("userName", "Nothing", "Calls you")
-        for line in (name, user):
-            line.setFixedWidth(120)
-        add(row("Name", name))
-        add(row("Calls you", user))
-        add(row("Voice", Choice("voice", [(v, v.capitalize()) for v in ("lily", "emma", "alice", "isabella")], "Voice", app.preview_voice)))
-        self._slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×", app.preview_voice)
+    def stack(self, words, control):
+        self.column.addWidget(text(words))
+        self.column.addWidget(control)
 
-        self.rows.addSpacing(10)
-        self.rows.addWidget(heading("Intelligence"))
-        status = Status(app.post)
-        models = {
-            "claude": Choice("claudeModel", [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")], "Model"),
-            "chatgpt": field("chatgptModel", "Automatic", "Model"),
-            "local": field("localModel", "gpt-oss:20b", "Model"),
-        }
-        def show_model():
-            for provider, control in models.items():
-                control.setVisible(provider == settings.get("provider"))
-        add(row("AI", Choice("provider", [(p, ai.title(p)) for p in ai.PROVIDERS], "AI", lambda: (show_model(), status.check()))))
-        add(row("Status", status))
-        line = QHBoxLayout()
-        line.addWidget(text("Model"))
-        line.addStretch()
-        for control in models.values():
-            control.setFixedWidth(120)
-            line.addWidget(control)
-        add(line)
-        show_model()
-        add(row("Thinking", Choice("effort", [("low", "Quick"), ("medium", "Medium"), ("high", "Deep")], "Thinking")))
-        self.rows.addWidget(text("Bigger models and deeper thinking are slower and use more of your plan.",
-                                 "font-size: 11px; color: rgba(255,255,255,0.6);", wrap=True))
+    def note(self, words):
+        label = text(words, SMALL, wrap=True)
+        self.column.addWidget(label)
+        return label
 
-        self.rows.addSpacing(10)
-        self.rows.addWidget(heading("Listening"))
-        teach = button("Teach…", app.teach_name, label="Learn how my name sounds")
-        wake = Switch("wakeWord", "Wake word")
-        wake.toggled.connect(lambda on: (teach.setEnabled(on), app.update_standby()))
-        teach.setEnabled(settings.get("wakeWord"))
-        add(row(wake_label, wake))
-        add(row("Not hearing it?", teach))
-        add(row("Keep the conversation going", Switch("keepListening", "Keep the conversation going")))
-        self._slider("End after silence", "endSilence", 3, 15, 1, "{:.0f} s")
-        self._slider("Answer after a pause of", "pause", 0.8, 3, 0.1, "{:.1f} s")
-        self._slider("Hold Ctrl for", "hold", 0.6, 3, 0.2, "{:.1f} s")
-        self.rows.addStretch()
-        wake_label.setText(f"Wake on “{settings.name()}”")
-
-    def _slider(self, words, key, low, high, step, form, then=lambda: None):
-        value = text(form.format(settings.get(key)), f"color: {CYAN.name()};")
-        slider = Slider(Qt.Orientation.Horizontal)
-        slider.setAccessibleName(words)
+    def slider(self, words, key, low, high, step, form, then=lambda: None, moving=lambda: None):
+        value = text(form(settings.get(key)))
+        value.setObjectName("value")
+        slider = Slider(words)
         slider.setRange(0, round((high - low) / step))
         slider.setValue(round((settings.get(key) - low) / step))
         def moved(position):
             number = round(low + position * step, 2)
-            value.setText(form.format(number))
+            value.setText(form(number))
             settings.put(key, float(number))
+            moving()
         slider.valueChanged.connect(moved)
         slider.sliderReleased.connect(then)
-        self.rows.addLayout(row(words, value))
-        self.rows.addWidget(slider)
+        self.row(words, value)
+        self.column.addWidget(slider)
+        return slider
 
 
-class ConversationPanel(Panel):
+class Swatch(QAbstractButton):
+    def __init__(self, name, value, color):
+        super().__init__()
+        self.value, self.color = value, color
+        self.setCheckable(True)
+        self.setText(f"{name} orb colour")
+        self.setAccessibleName(f"{name} orb colour")
+        self.setToolTip(name)
+        self.setFixedSize(24, 24)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def paintEvent(self, event):
+        p = painter_for(self)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self.color)
+        p.drawEllipse(QPointF(12, 12), 7.5, 7.5)
+        if self.isChecked() or self.hasFocus():
+            p.setPen(QPen(white(1 if self.isChecked() else 0.5), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QPointF(12, 12), 10.2, 10.2)
+
+
+class PositionPad(QWidget):
+    """A small screen with a dot for the orb."""
+    DOT = 20
+
+    def __init__(self, preview):
+        super().__init__()
+        self.preview = preview
+        self.setFixedHeight(146)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Orb position. Use the arrow keys.")
+
+    def place(self, x, y):
+        settings.put("orbX", max(0.0, min(1.0, x)))
+        settings.put("orbY", max(0.0, min(1.0, y)))
+        self.update()
+        self.preview()
+
+    def _to(self, point):
+        self.place((point.x() - self.DOT / 2) / (self.width() - self.DOT), 1 - (point.y() - self.DOT / 2) / (self.height() - self.DOT))
+
+    def mousePressEvent(self, event):
+        self._to(event.position())
+
+    def mouseMoveEvent(self, event):
+        self._to(event.position())
+
+    def keyPressEvent(self, event):
+        step = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, 1), Qt.Key.Key_Down: (0, -1)}.get(event.key())
+        if not step:
+            return super().keyPressEvent(event)
+        self.place(settings.get("orbX") + step[0] * 0.02, settings.get("orbY") + step[1] * 0.02)
+
+    def paintEvent(self, event):
+        p, color = painter_for(self), phase_color("idle")
+        p.setPen(QPen(white(0.45 if self.hasFocus() else 0.1), 1))
+        p.setBrush(QColor(0, 0, 0, 77))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+        centre = QPointF(10 + settings.get("orbX") * (self.width() - 20), 10 + (1 - settings.get("orbY")) * (self.height() - 20))
+        p.setPen(Qt.PenStyle.NoPen)
+        for size, alpha in [(17, 0.12), (13.5, 0.22), (10, 1)]:
+            p.setBrush(faded(color, alpha))
+            p.drawEllipse(centre, size, size)
+
+
+class SettingsPanel(Glass):
+    PAGES = ["Voice", "Orb", "AI", "Listening"]
+
+    def __init__(self, app, centre):
+        super().__init__()
+        self.app = app
+        outer = column(self, 14, (16, 16, 16, 12))
+        outer.addWidget(heading("Settings"))
+        pages = [self._voice(), self._orb(), self._ai(), self._listening()]
+        def show(index):
+            centre.page = index
+            for i, area in enumerate(pages):
+                area.setVisible(i == index)
+        outer.addWidget(Segments("Settings page", list(enumerate(self.PAGES)), centre.page, show))
+        for area in pages:
+            outer.addWidget(area, 1)
+        show(centre.page)
+
+    def _page(self, *cards):
+        inside = QWidget()
+        inside.setObjectName("clear")
+        lines = column(inside, 12)
+        for card in cards:
+            lines.addWidget(card)
+        lines.addStretch()
+        return scrolling(inside)
+
+    def _choice(self, label, key, options, then=lambda: None):
+        return Segments(label, options, settings.get(key), lambda value: (settings.put(key, value), then()))
+
+    def _voice(self):
+        names, voice, app = Card(), Card(), self.app
+        names.row("Name", field("assistantName", "Eris", "Name", self._renamed, 140))
+        names.row("Calls you", field("userName", "Nothing", "Calls you", width=140))
+        voice.stack("Voice", self._choice("Voice", "voice", [(v, v.capitalize()) for v in ("lily", "emma", "alice", "isabella")], app.preview_voice))
+        voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
+        return self._page(names, voice)
+
+    def _orb(self):
+        card, app = Card(), self.app
+        card.slider("Size", "orbSize", 0.4, 1.25, 0.05, lambda v: f"{round(v * 100)}%", moving=app.preview_orb)
+        swatches = [Swatch("Original", "", QColor(26, 128, 242)), *(Swatch(name, value, QColor(f"#{value}")) for name, value in PRESETS)]
+        custom = Button("Custom orb colour", lambda: choose_custom(), "Custom…")
+        group = QButtonGroup(card)
+        def choose(value):
+            settings.put("orbColor", value)
+            app.window.restyle()
+        for swatch in swatches:
+            group.addButton(swatch)
+            swatch.setChecked(swatch.value == settings.get("orbColor"))
+            swatch.clicked.connect(lambda on=False, v=swatch.value: choose(v))
+        def choose_custom():
+            now = settings.get("orbColor")
+            color = QColorDialog.getColor(QColor(f"#{now}") if tint(now) else accent(), self.window(), "Orb colour")
+            if color.isValid():
+                group.setExclusive(False)
+                for swatch in swatches:
+                    swatch.setChecked(False)
+                group.setExclusive(True)
+                choose(color.name()[1:].upper())
+        card.row("Colour", custom)
+        line = QHBoxLayout()
+        for swatch in swatches:
+            line.addWidget(swatch)
+        line.addStretch()
+        card.column.addLayout(line)
+        pad = PositionPad(app.preview_orb)
+        card.row("Position", Button("Reset position", lambda: pad.place(settings.DEFAULTS["orbX"], settings.DEFAULTS["orbY"]), "Reset"))
+        card.column.addWidget(pad)
+        card.note("Drag the dot or use the arrow keys. You can also drag the orb itself when it pops up.")
+        return self._page(card)
+
+    def _ai(self):
+        brain, deep, notes, app = Card(), Card(), Card(), self.app
+        status = Status(app.post)
+        models = {
+            "claude": self._choice("Model", "claudeModel", [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")]),
+            "chatgpt": field("chatgptModel", "Automatic", "Model"),
+            "local": field("localModel", "gpt-oss:20b", "Model", lambda: recheck.start()),
+        }
+        recheck = QTimer(self, singleShot=True, interval=800, timeout=status.check)  # once the user has finished typing
+        def show():
+            for provider, control in models.items():
+                control.setVisible(provider == settings.get("provider"))
+            detail.setText(("The strongest model, more thinking and helpers working side by side. Slow, and uses much more of your plan."
+                            if settings.get("provider") == "claude" else
+                            "The most thinking this model can do. The strongest model and helpers need Claude.")
+                           + " When this is off, say “deep dive” in a request to get it once.")
+        brain.column.addWidget(self._choice("AI", "provider", [(p, ai.title(p)) for p in ai.PROVIDERS], lambda: (show(), status.check())))
+        brain.row("Status", status)
+        brain.column.addWidget(text("Model"))
+        for control in models.values():
+            brain.column.addWidget(control)
+        brain.stack("Thinking", self._choice("Thinking", "effort", [("low", "Quick"), ("medium", "Medium"), ("high", "Deep")]))
+        brain.note("Bigger models and deeper thinking are slower and use more of your plan.")
+        self.deep = Switch("deepDive", "Deep dive every time", lambda on: app.window.deep_changed())
+        deep.row("Deep dive every time", self.deep)
+        detail = deep.note("")
+        notes.row("Remember things", Switch("remember", "Remember things"))
+        notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
+        notes.row("Notes", Button("Show the note files", self._show_files, "Show files"))
+        show()
+        return self._page(brain, deep, notes)
+
+    def _show_files(self):
+        memory.folder().mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(memory.folder())
+
+    def _listening(self):
+        wake, talk, app = Card(), Card(), self.app
+        self.wake_label = text("")
+        teach = Button("Learn how my name sounds", app.teach_name, "Teach…")
+        forget = Button("Forget the spellings it was taught", lambda: (settings.put("heardAs", []), forget.hide()), "Forget")
+        forget.setVisible(bool(settings.heard_as()))
+        extra = QWidget()
+        lines = column(extra)
+        self.short = text("This name is too short to listen for. Pick one with at least three letters.", f"font-size: 11px; color: {WARNING.name()};", wrap=True)
+        lines.addWidget(self.short)
+        lines.addLayout(row("Not hearing it?", forget, teach))
+        extra.setVisible(settings.get("wakeWord"))
+        wake.row(self.wake_label, Switch("wakeWord", "Wake word", lambda on: (extra.setVisible(on), app.update_standby())))
+        wake.column.addWidget(extra)
+        silence = []
+        talk.row("Keep talking", Switch("keepListening", "Keep the conversation going", lambda on: silence[0].setEnabled(on)))
+        silence.append(talk.slider("End after silence", "endSilence", 3, 15, 1, "{:.0f} s".format))
+        silence[0].setEnabled(settings.get("keepListening"))
+        talk.slider("Answer after a pause of", "pause", 0.8, 3, 0.1, "{:.1f} s".format)
+        talk.slider("Hold Ctrl for", "hold", 0.6, 3, 0.2, "{:.1f} s".format)
+        self._name_wake()
+        return self._page(wake, talk)
+
+    def _name_wake(self):
+        self.wake_label.setText(f"Wake on “{settings.name()[:18]}”")
+        self.short.setVisible(len(wakeword.words(settings.name())) < 3)
+
+    def _renamed(self):
+        self._name_wake()
+        self.app.window.rename()
+        self.app.tray.setToolTip(settings.name())
+
+
+# Conversation
+
+class ConversationPanel(Glass):
     def __init__(self, app):
-        super().__init__(264)
-        self.app, self._logged = app, -1
-        self.new = button("New", app.new_conversation, label="Start a new conversation")
-        self.column.addLayout(row(heading("Conversation"), self.new))
-        self.tasks = QVBoxLayout()
-        self.column.addLayout(self.tasks)
-        self.log = text("", "font-size: 13px;", wrap=True)
-        self.log.setTextFormat(Qt.TextFormat.RichText)
-        self.log.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.log.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.area = QScrollArea()
-        self.area.setWidgetResizable(True)
-        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.area.setWidget(self.log)
-        self.area.viewport().setAutoFillBackground(False)
+        super().__init__()
+        self.app, self._said = app, []
+        outer = column(self, 12, (16, 14, 12, 12))
+        self.new = Button("Start a new conversation", app.new_conversation, icon="pencil", look="plain", size=(28, 26))
+        outer.addLayout(row(heading("Conversation"), self.new))
+        inside = QWidget()
+        inside.setObjectName("clear")
+        self.lines = column(inside, 14, (0, 4, 6, 8))
+        self.lines.addStretch()
+        self.hint = text("What we talk about shows up here.", "font-size: 12px; color: rgba(255,255,255,0.55);")
+        outer.addWidget(self.hint)
+        self.area = scrolling(inside)
         bar = self.area.verticalScrollBar()
         bar.rangeChanged.connect(lambda low, high: bar.setValue(high))  # stay with the newest message
-        self.column.addWidget(self.area, 1)
-        self._shown_tasks = None
+        outer.addWidget(self.area, 1)
         app.state.changed.connect(self._refresh)
         self._refresh()
 
     def _refresh(self):
-        from html import escape
-        state = self.app.state
-        if self._shown_tasks != state.tasks:
-            self._shown_tasks = list(state.tasks)
-            empty(self.tasks)
-            for job in state.tasks:
-                self.tasks.addWidget(self._task(job))
-        if self._logged == len(state.log):
+        log = self.app.state.log
+        if self._said == log and log:
             return
-        self._logged = len(state.log)
-        self.new.setEnabled(bool(state.log))
-        said = "".join(
-            f"<p style='margin: 0 0 14px 0'><span style='font-size: 11px; font-weight: 600; "
-            f"color: {(MAGENTA if from_user else CYAN).name()}'>{'You' if from_user else escape(settings.name())}</span><br>"
-            f"{escape(words).replace(chr(10), '<br>')}</p>" for from_user, words in state.log)
-        self.log.setText(said or "<span style='color: #99a0a8'>Hold the Ctrl key, click the orb, or type below.</span>")
+        if self._said != log[:len(self._said)] or not log:  # a new conversation
+            empty(self.lines)
+            self.lines.addStretch()
+            self._said = []
+        for entry in log[len(self._said):]:
+            self.lines.addWidget(self._message(*entry))
+        self._said = list(log)
+        self.new.setEnabled(bool(log))
+        self.hint.setVisible(not log)
 
-    def _task(self, job):
-        box = QFrame()
-        box.setStyleSheet("QFrame { background: rgba(82,224,255,0.09); border-radius: 7px; }")
-        column = QVBoxLayout(box)
-        column.setContentsMargins(9, 7, 7, 8)
-        short = job.prompt if len(job.prompt) < 70 else job.prompt[:67] + "…"
-        words = text(short, "font-size: 12px; background: transparent;", wrap=True)
-        words.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        line = QHBoxLayout()
-        line.addWidget(words, 1)
-        line.addWidget(button("✕", lambda: self.app.brain.cancel(job), label="Cancel this task"))
-        busy = QProgressBar()
-        busy.setRange(0, 0)
-        busy.setTextVisible(False)
-        column.addLayout(line)
-        column.addWidget(busy)
-        return box
+    def _message(self, from_user, words):
+        bubble = Words(words if from_user else re.sub(r"\*\*|`", "", words))
+        bubble.setAccessibleName(f"{'You' if from_user else settings.name()}: {words}")
+        if not from_user:
+            return bubble
+        # As wide as its words, up to the width of the panel.
+        bubble.setStyleSheet("font-size: 13px;")
+        bubble.ensurePolished()
+        widest = max(bubble.fontMetrics().horizontalAdvance(line) for line in words.split("\n")) + 4
+        bubble.setFixedWidth(min(176, widest))
+        said, holder = QFrame(), QWidget()
+        said.setObjectName("said")
+        holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        inside, line = QHBoxLayout(said), QHBoxLayout(holder)
+        inside.setContentsMargins(12, 8, 12, 8)
+        inside.addWidget(bubble)
+        line.setContentsMargins(30, 0, 0, 0)
+        line.addStretch()
+        line.addWidget(said)
+        return holder
 
 
-class Stage(QWidget):
-    def __init__(self, app):
+# The middle
+
+class OrbArea(QWidget):
+    """The orb as large as fits, with the words under it."""
+    def __init__(self, app, press):
         super().__init__()
         self.app = app
-        orb = Orb(app.state, self._press, always_shown=True)
-        orb.setFixedSize(400, 400)
-        caption = Caption(app.state, backed=False)
-        caption.setFixedSize(430, 130)
+        self.orb = Orb(app.state, press, always_shown=True)
+        self.caption = Caption(app.state, backed=False)
+        self.welcome = text("", "font-size: 25px; font-weight: 300;")
+        self.hint = text("", "font-size: 12.5px; color: rgba(255,255,255,0.6);")
+        for part in (self.orb, self.caption, self.welcome, self.hint):
+            part.setParent(self)
+        for part in (self.welcome, self.hint):
+            part.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        QTimer(self, interval=30000, timeout=self.greet).start()
+        app.state.changed.connect(self.greet)
+        self.greet()
+
+    def greet(self):
+        hour, user, state = time.localtime().tm_hour, settings.get("userName"), self.app.state
+        part = "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 18 else "Good evening"
+        words = f"{part}, {user}" if user else part
+        self.welcome.setText(self.welcome.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, self.width() - 20))
+        self.hint.setText(f"Say “{settings.name()}”, hold Ctrl, or type below" if settings.get("wakeWord") else "Hold Ctrl, click the orb, or type below")
+        is_busy = state.phase != "idle" or bool(state.caption)
+        self.caption.setVisible(is_busy)
+        self.welcome.setVisible(not is_busy)
+        self.hint.setVisible(not is_busy)
+
+    def resizeEvent(self, event):
+        w, h = self.width(), self.height()
+        side = max(120, min(w, h - 120, 460))
+        top = (h - side - 120) // 2
+        self.orb.setGeometry((w - side) // 2, top, side, side)
+        under = top + side - 14
+        self.caption.setGeometry(max(0, (w - 460) // 2), under, min(w, 460), 134)
+        self.welcome.setGeometry(0, under + 8, w, 36)
+        self.hint.setGeometry(0, under + 46, w, 20)
+        self.greet()
+
+
+class InputBar(Glass):
+    def __init__(self, app, press):
+        super().__init__(23, 1.1)
+        self.app, self._press = app, press
+        self.setFixedHeight(46)
+        self.setMaximumWidth(540)
+        self.deep = Button("Deep dive", None, "Deep dive", "sparkle", size=(102, 30), checkable=True,
+                           hint="Every request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
+        self.deep.setChecked(settings.get("deepDive"))
+        self.deep.toggled.connect(lambda on: (settings.put("deepDive", on), app.window.deep_changed()))
         self.ask = QLineEdit()
         self.ask.setObjectName("ask")
         self.ask.setPlaceholderText("Ask me anything")
         self.ask.setAccessibleName("Ask me anything")
         self.ask.returnPressed.connect(self._send)
-        self.ask.textChanged.connect(self._refresh)
-        self.act = button("", self._act)
-        self.act.setFixedSize(76, 42)
-        line = QHBoxLayout()
+        self.ask.textChanged.connect(self.refresh)
+        self.ask.installEventFilter(self)
+        self.act = Button("Talk", self._act, icon="mic", look="solid", size=(32, 32))
+        line = QHBoxLayout(self)
+        line.setContentsMargins(7, 7, 7, 7)
         line.setSpacing(8)
-        line.addWidget(self.ask)
-        line.addWidget(self.act)
-        column = QVBoxLayout(self)
-        column.setContentsMargins(24, 0, 24, 0)
-        column.addStretch()
-        column.addWidget(orb, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addWidget(caption, 0, Qt.AlignmentFlag.AlignHCenter)
-        column.addStretch()
-        column.addLayout(line)
-        app.state.changed.connect(self._refresh)
-        self._refresh()
+        for part in (self.deep, self.ask, self.act):
+            line.addWidget(part)
+        app.state.changed.connect(self.refresh)
+        self.refresh()
 
-    def _refresh(self):
-        active = self.app.state.phase != "idle"
-        words = "Send" if self.ask.text().strip() else "Stop" if active else "Talk"
-        if self.act.text() != words:
-            self.act.setText(words)
-            self.act.setAccessibleName(words)
-            color = MAGENTA if words == "Stop" else CYAN
-            self.act.setStyleSheet(f"background: {color.name()}; color: black; font-weight: 600; border-radius: 21px;")
+    def eventFilter(self, box, event):
+        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            self.strength = 1.7 if event.type() == QEvent.Type.FocusIn else 1.1
+            self.update()
+        return False
 
-    def _press(self):
-        self.app.stop() if self.app.state.phase != "idle" else self.app.listen(hands_free=True)
+    def refresh(self):
+        kind = "Send" if self.ask.text().strip() else "Stop" if self.app.state.phase != "idle" else "Talk"
+        if self.act.accessibleName() != kind:
+            self.act.change(icon={"Send": "up", "Stop": "stop", "Talk": "mic"}[kind], label=kind,
+                            color=(lambda: QColor(255, 255, 255)) if kind == "Stop" else accent)
 
     def _act(self):
         self._send() if self.ask.text().strip() else self._press()
 
     def _send(self):
-        if words := self.ask.text().strip():
+        words = self.ask.text().strip()
+        if words and self.app.typed(words):
             self.ask.clear()
-            self.app.ask(words, typed=True)
+
+
+class Stage(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app, self._shown_tasks = app, None
+        press = lambda: app.stop() if app.state.phase != "idle" else app.listen(hands_free=True)
+        self.orb, self.memory, self.bar = OrbArea(app, press), MemoryView(app), InputBar(app, press)
+        self.memory.hide()
+        self.tasks = column(spacing=6)
+        lines = column(self, 0, (22, 0, 22, 0))
+        lines.addWidget(self.orb, 1)
+        lines.addWidget(self.memory, 1)
+        lines.addLayout(self._centred(self.tasks))
+        middle = QHBoxLayout()
+        middle.addWidget(self.bar)
+        lines.addLayout(middle)
+        app.state.changed.connect(self._refresh)
+        self._refresh()
+
+    def _centred(self, layout):
+        line = QHBoxLayout()
+        line.addStretch(1)
+        line.addLayout(layout, 6)
+        line.addStretch(1)
+        return line
+
+    def show_memory(self, on):
+        self.orb.setVisible(not on)
+        self.memory.setVisible(on)
+
+    def _refresh(self):
+        """Background work stays in view whichever panels are open."""
+        if self._shown_tasks == self.app.state.tasks:
+            return
+        self._shown_tasks = list(self.app.state.tasks)
+        empty(self.tasks)
+        for job in self._shown_tasks:
+            self.tasks.addWidget(self._task(job))
+        self.tasks.setContentsMargins(0, 0, 0, 10 if self._shown_tasks else 0)
+
+    def _task(self, job):
+        pill = Glass(17)
+        pill.setFixedHeight(34)
+        line = QHBoxLayout(pill)
+        line.setContentsMargins(13, 0, 7, 0)
+        line.setSpacing(9)
+        line.addWidget(Spinner())
+        words = Elided(("Deep dive: " if job.is_deep else "") + job.prompt.replace("\n", " "), "font-size: 12px;")
+        words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        line.addWidget(words, 1)
+        line.addWidget(Button("Cancel this task", lambda: self.app.brain.cancel(job), icon="cross", look="plain", size=(22, 22), color=lambda: white(0.8)))
+        return pill
 
 
 class Onboarding(QWidget):
     """The first launch: a name, an AI, and whether to listen for the name."""
+    class Choice(QAbstractButton):
+        def __init__(self, title, detail):
+            super().__init__()
+            self.setCheckable(True)
+            self.setAutoExclusive(True)
+            self.setText(title)
+            self.setAccessibleName(title)
+            self.setAccessibleDescription(detail)
+            self.setFixedHeight(50)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self.detail = detail
+
+        def paintEvent(self, event):
+            p, on = painter_for(self), self.isChecked()
+            p.setPen(QPen(white(0.6), 1) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.setBrush(white(0.09 if on else 0.05 if self.underMouse() else 0.03))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(accent(), 1.4))
+            p.drawEllipse(QPointF(20, 25), 6.5, 6.5)
+            if on:
+                p.setBrush(accent())
+                p.drawEllipse(QPointF(20, 25), 3, 3)
+            font = self.font()
+            font.setWeight(font.Weight.DemiBold)
+            p.setFont(font)
+            p.setPen(white(0.92))
+            p.drawText(QRectF(38, 7, self.width() - 44, 18), Qt.AlignmentFlag.AlignVCenter, self.text())
+            font.setWeight(font.Weight.Normal)
+            font.setPixelSize(11)
+            p.setFont(font)
+            p.setPen(white(0.65))
+            p.drawText(QRectF(38, 25, self.width() - 44, 16), Qt.AlignmentFlag.AlignVCenter, self.detail)
+
     def __init__(self, app):
         super().__init__()
         orb = Orb(app.state, lambda: None, always_shown=True)
         orb.setFixedSize(380, 380)
         big = text(settings.name(), "font-size: 34px; font-weight: 600;")
-        left = QVBoxLayout()
+        left = column(spacing=0)
         left.addStretch()
         left.addWidget(orb, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addWidget(big, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addStretch()
 
-        panel = Panel(420)
-        panel.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
-        add = panel.column.addWidget
-        question = lambda words: add(text(words, "font-size: 15px; font-weight: 600; padding-top: 8px;"))
+        panel = Glass()
+        panel.setFixedWidth(420)
+        lines = column(panel, 8, (22, 18, 22, 22))
+        question = lambda words: lines.addWidget(text(words, "font-size: 15px; font-weight: 600; padding-top: 8px;"))
         wake_label = text("", "font-weight: 600;")
         def renamed():
-            big.setText(settings.name())
-            wake_label.setText(f"Wake up when I say “{settings.name()}”")
+            big.setText(settings.name()[:16])
+            wake_label.setText(f"Wake up when I say “{settings.name()[:16]}”")
         renamed()
         question("What should I be called?")
         name = field("assistantName", "Eris", "What should I be called?", renamed)
-        add(name)
+        lines.addWidget(name)
         question("What should I call you?")
-        add(field("userName", "Optional", "What should I call you?"))
+        lines.addWidget(field("userName", "Optional", "What should I call you?"))
         question("Which AI should I use?")
         status = Status(app.post)
         for provider, (title, detail) in ai.PROVIDERS.items():
-            choice = QRadioButton(title)
-            choice.setStyleSheet("font-weight: 600;")
-            choice.setAccessibleDescription(detail)
+            choice = self.Choice(title, detail)
             choice.setChecked(settings.get("provider") == provider)
             choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check()))
-            add(choice)
-            add(text(detail, "font-size: 11px; color: rgba(255,255,255,0.65); padding-left: 22px;"))
-        panel.column.addLayout(row("Status", status))
-        panel.column.addSpacing(8)
-        panel.column.addLayout(row(wake_label, Switch("wakeWord", "Wake word")))
-        add(text("Keeps the microphone on. Listening for the name happens only on this PC.",
-                 "font-size: 11px; color: rgba(255,255,255,0.65);", wrap=True))
-        panel.column.addSpacing(8)
-        begin = button("Wake up", app.begin, "main")
-        begin.setDefault(True)
-        add(begin)
+            lines.addWidget(choice)
+        lines.addLayout(row("Status", status))
+        lines.addSpacing(8)
+        lines.addLayout(row(wake_label, Switch("wakeWord", "Wake word")))
+        lines.addWidget(text("Keeps the microphone on. Listening for the name happens only on this PC.", SMALL, wrap=True))
+        lines.addSpacing(8)
+        begin = Button("Wake up", app.begin, "Wake up", look="solid", size=(376, 42))
+        lines.addWidget(begin)
         name.returnPressed.connect(app.begin)
 
         line = QHBoxLayout(self)
@@ -465,27 +604,79 @@ class Onboarding(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self, app):
         super().__init__()
-        self.app = app
-        self.setStyleSheet(STYLE)
-        self.setMinimumSize(1000, 680)
+        self.app, self.page, self.stage, self.title = app, 0, None, None
+        self.setMinimumSize(960, 660)
         self.resize(1120, 740)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, lambda: app.state.phase != "idle" and app.stop())
+        app.state.changed.connect(self._back_to_orb)
+        self.setStyleSheet(sheet())
         self.rebuild()
 
+    def restyle(self):
+        """The interface follows the orb's colour."""
+        self.setStyleSheet(sheet())
+        self.app.state.changed.emit()
+        for part in self.findChildren(QWidget):
+            part.update()
+
     def rebuild(self):
-        page = Backdrop(self.app.state)
-        line = QHBoxLayout(page)
-        line.setContentsMargins(18, 18, 18, 18)
+        page, app = Backdrop(self.app.state), self.app
+        lines = column(page, 10, (14, 10, 14, 14))
+        self.stage = self.title = None
         if settings.get("onboarded"):
-            line.addWidget(ConversationPanel(self.app))
-            line.addWidget(Stage(self.app), 1)
-            line.addWidget(SettingsPanel(self.app))
+            self.title = text("", "font-weight: 500; color: rgba(255,255,255,0.8);")
+            self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            chat, setup = settings.get("showChat"), settings.get("showSettings")
+            self.stage = Stage(app)
+            self.stage.setMinimumWidth(340)
+            self.settings_panel = SettingsPanel(app, self)
+            left, right = Drawer(ConversationPanel(app), 272, True, chat), Drawer(self.settings_panel, 316, False, setup)
+            toggle = lambda name, icon, on: Button(name, None, icon=icon, look="glass", size=(36, 30), checkable=True)
+            self.memory_button = toggle("Memory", "graph", False)
+            self.memory_button.toggled.connect(self.stage.show_memory)
+            header = QHBoxLayout()
+            header.setSpacing(8)
+            header.addSpacing(3 * 36 + 2 * 8)  # as wide as the buttons, so that the name sits in the middle
+            header.addWidget(self.title, 1)
+            header.addWidget(self.memory_button)
+            for name, icon, drawer, key in [("Conversation", "chat", left, "showChat"), ("Settings", "sliders", right, "showSettings")]:
+                button = toggle(name, icon, settings.get(key))
+                button.setChecked(settings.get(key))
+                button.toggled.connect(lambda on, d=drawer, k=key: (settings.put(k, on), d.slide(on)))
+                header.addWidget(button)
+            lines.addLayout(header)
+            body = QHBoxLayout()
+            body.setSpacing(0)
+            body.addWidget(left)
+            body.addWidget(self.stage, 1)
+            body.addWidget(right)
+            lines.addLayout(body, 1)
         else:
-            line.addWidget(Onboarding(self.app))
+            lines.addWidget(Onboarding(app))
         self.setCentralWidget(page)
         self.rename()
 
+    def deep_changed(self):
+        """The switch in the settings and the button by the text box are the same setting."""
+        for control in (self.stage.bar.deep, self.settings_panel.deep):
+            control.setChecked(settings.get("deepDive"))
+
+    def _back_to_orb(self):
+        if self.stage and self.app.state.phase != "idle" and self.memory_button.isChecked():
+            self.memory_button.setChecked(False)
+
     def rename(self):
         self.setWindowTitle(settings.name())
+        if self.title:
+            self.title.setText(settings.name()[:40])
+            self.stage.orb.greet()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == "win32":  # Windows 11: the title bar takes the window's colour. Older versions ignore this.
+            import ctypes
+            color = ctypes.c_int(0x070504)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(int(self.winId())), 35, ctypes.byref(color), 4)  # DWMWA_CAPTION_COLOR
 
     def closeEvent(self, event):
         event.ignore()  # she stays in the notification area
