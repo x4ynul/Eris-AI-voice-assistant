@@ -1,7 +1,8 @@
 """The saved conversations: one small file each, only on this PC."""
 import json, time, uuid
 from dataclasses import asdict, dataclass, field
-import files, privacy, settings
+import files, privacy, recall, settings
+import provider as ai
 
 LIMIT, BREAK = 200, 2 * 60 * 60
 
@@ -12,7 +13,47 @@ class Entry:
     text: str
     is_private: bool = False  # it holds something from the calendar or email
     is_secret: bool = field(default=False, kw_only=True)  # it may hold something from a private note that never left this PC
+    ai: str | None = field(default=None, kw_only=True)  # the AI that was asked, or answered
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+
+def handover(log, provider):
+    """The conversation so far, for an AI that has no memory of it: another one, or the same one in a new connection.
+    log is without the new request. What is private goes only to the company that knows it already, or to an AI on this PC.
+    So does everything after it, because a follow-up can repeat it in words that no list knows."""
+    is_local, shown, was_hidden = ai.stays_here(provider), [], False
+    for entry in log:
+        is_known = is_local or entry.ai == ai.company(provider)  # without one, nobody knows it
+        is_hidden = not is_local and entry.is_secret or not is_known and (
+            entry.is_private or recall.wants_private(entry.text) or recall.is_sensitive(entry.text) or was_hidden)
+        was_hidden = was_hidden or is_hidden
+        shown.append((entry.from_user, None if is_hidden else entry.text))
+    lines, room = [], 6000  # characters; about 1500 tokens, once
+    shown = [one for i, one in enumerate(shown) if one[1] is not None or i + 1 == len(shown) or shown[i + 1][1] is not None]  # said once is enough
+    for from_user, said in reversed(shown[-40:]):
+        limit = 1500 if len(lines) < 4 else 300  # what was said last matters most
+        text = "(something private, left out)" if said is None else said[:limit] + "…" if len(said) > limit else said
+        if len(text) > room:
+            break
+        room -= len(text)
+        lines.append(text if said is None else f"{'User' if from_user else 'You'}: {text}")
+    return "\n".join(reversed(lines))
+
+
+def _check_handover():
+    def say(text, from_user=True, **more):
+        return Entry(from_user, text, more.pop("is_private", False), ai="claude", **more)
+    log = [say("How tall is Big Ben?"), say("96 metres.", False), say("What's on today?"), say("Dentist at nine.", False, is_private=True),
+           say("Keep this between us: the party is for Zoe"), say("Zoe's party, noted.", False), say("Thanks"), say("Any time.", False), say("From a note.", False, is_secret=True)]
+    same, other = handover(log, "claude"), handover(log, "chatgpt")
+    assert "Dentist" in same and "Zoe" in same and "From a note" not in same
+    assert not any(word in other for word in ("Dentist", "Zoe", "From a note")) and "Big Ben" in other and other.endswith("User: What's on today?\n(something private, left out)"), other
+    far = [say("Keep this between us: I am leaving Anna"), *(say(f"You are leaving Anna, {i}", False) for i in range(41))]
+    assert "Anna" not in handover(far, "chatgpt") and "Anna" in handover(far, "claude")
+    assert "Zoe" not in handover([Entry(True, "Keep this between us: Zoe")], "claude")  # it was sent to nobody
+    assert "From a note" in handover(log, "local")
+    long = handover([say(f"{i} " + "x" * 2000) for i in range(60)], "claude")
+    assert len(long) < 6500 and "User: 59 " in long and handover([], "claude") == ""
 
 
 @dataclass
@@ -162,6 +203,7 @@ def delete(gone, is_all=False):
 
 
 def check():
+    _check_handover()
     import tempfile
     from pathlib import Path
     from unittest import mock

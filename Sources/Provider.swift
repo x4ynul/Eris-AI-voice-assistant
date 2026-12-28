@@ -8,21 +8,24 @@ enum BrainEvent: Equatable {
     case ready // it has agreed to ask before every action
     case step(Step)
     case ask(UUID) // an action is waiting for the user
-    case used(tokens: Int)
+    case used(tokens: Int, cost: Double? = nil) // in dollars; Claude counts it up over the whole connection
+    case size(new: Int, all: Int, id: String) // tokens of one answer of the AI, and everything it had to read for it. Some answers come in parts with the same id
     case plan([PlanUse])
+    case trouble(Trouble) // why the end that follows is a failure
     case done(error: String?)
 }
 
 /// The AI behind the assistant. Each one is a command-line agent that brings its own login, tools and safety checks.
 /// To add another: add a case, say how to run it, and turn its output into `BrainEvent`s.
 enum Provider: String, CaseIterable {
-    case claude, chatgpt, local
+    case claude, chatgpt, local, custom
 
     var title: String {
         switch self {
         case .claude: "Claude"
         case .chatgpt: "ChatGPT"
         case .local: "Local"
+        case .custom: Service.title
         }
     }
     var detail: String {
@@ -30,9 +33,36 @@ enum Provider: String, CaseIterable {
         case .claude: "Uses your Claude account through Claude Code"
         case .chatgpt: "Uses your ChatGPT account through Codex"
         case .local: "Runs a model on this Mac with Ollama and Codex"
+        case .custom: "Uses a service of your own through Codex, such as LM Studio"
+        }
+    }
+    /// In a row of buttons.
+    var label: String { self == .custom ? "Other" : title }
+    /// Only the last one needs more than its program.
+    var isSetUp: Bool { self != .custom || Service.url != nil }
+    /// Who gets to read what it is told. Kept with what was said, so that a new address isn't taken for the old one.
+    var company: String {
+        switch self {
+        case .claude, .chatgpt: rawValue
+        case .local: staysHere ? rawValue : "Ollama cloud"
+        case .custom: "custom \(Service.url?.host ?? "")" + (Service.isHere && !staysHere ? " cloud" : "")
         }
     }
     var modelKey: String { rawValue + "Model" }
+
+    // What it can do. The rest of the app asks this, not which AI it is.
+    /// Brings its own tools, which ask first. For the others the app acts; see `Codex`.
+    var actsItself: Bool { self == .claude }
+    /// Can go on with a conversation from an earlier connection. The others get it as text.
+    var resumes: Bool { self == .claude }
+    var seesPictures: Bool { self == .claude || self == .chatgpt }
+    var readsDiary: Bool { self == .claude } // the calendar and email
+    var hasHelpers: Bool { self == .claude } // that work side by side in a deep dive
+    var reportsPlan: Bool { self == .claude }
+    var needsInternet: Bool { !(self == .custom ? Service.isNear : staysHere) }
+    /// Whether it runs on this Mac. Ollama also offers models that don't, and says so in their names.
+    var staysHere: Bool { (self == .local || self == .custom && Service.isHere) && !Settings.model(for: self).lowercased().contains("cloud") }
+
     var executable: String { self == .claude ? "claude" : "codex" }
 
     static let searchPath: String = {
@@ -48,20 +78,21 @@ enum Provider: String, CaseIterable {
     }
 
     /// What the user still has to run in Terminal, or nil when ready. Slow: call it off the main thread.
-    func missingStep() -> String? {
+    func missing() -> Missing? {
         if !Self.isInstalled(executable) {
-            return self == .claude ? "curl -fsSL https://claude.ai/install.sh | bash" : "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+            return Missing(trouble: .missing, command: actsItself ? "curl -fsSL https://claude.ai/install.sh | bash" : "curl -fsSL https://chatgpt.com/codex/install.sh | sh")
         }
         if self == .local {
-            guard Self.isInstalled("ollama") else { return "open https://ollama.com/download" }
-            guard let models = Self.run(["ollama", "list"]) else { return "open -a Ollama" }
+            guard Self.isInstalled("ollama") else { return Missing(trouble: .missing, command: "open https://ollama.com/download") }
+            guard let models = Self.run(["ollama", "list"]) else { return Missing(trouble: .unreachable, command: "open -a Ollama") }
             let model = Settings.model(for: self)
             let isPlain = !model.isEmpty && model.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "._:/-".contains($0)) } // it goes into a shell command
             let hasModel = models.split(separator: "\n").contains { $0.hasPrefix(model + " ") || $0.hasPrefix(model + ":latest ") }
-            return hasModel || !isPlain ? nil : "ollama pull \(model)"
+            return hasModel || !isPlain ? nil : Missing(trouble: .noModel, command: "ollama pull \(model)")
         }
-        return Self.run(self == .claude ? ["claude", "auth", "status"] : ["codex", "login", "status"]) == nil
-            ? (self == .claude ? "claude auth login" : "codex login") : nil
+        if self == .custom { return Service.missing() }
+        return Self.run(actsItself ? ["claude", "auth", "status"] : ["codex", "login", "status"]) == nil
+            ? Missing(trouble: .signedOut, command: actsItself ? "claude auth login" : "codex login") : nil
     }
 
     /// What a command prints, or nil if it fails.
@@ -76,6 +107,7 @@ enum Provider: String, CaseIterable {
         p.standardOutput = output
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { if p.isRunning { p.terminate() } } // a request may be waiting for this
         let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
         return p.terminationStatus == 0 ? text : nil
@@ -92,6 +124,9 @@ enum Provider: String, CaseIterable {
     /// Asks Claude to check with the app before every action.
     static let guardRequest = line(["type": "control_request", "request_id": "guard", "request": [
         "subtype": "initialize", "hooks": ["PreToolUse": [["matcher": NSNull(), "hookCallbackIds": ["guard"], "timeout": 900] as [String: Any]]]]])
+
+    /// Another model for what follows, without a new connection.
+    static func use(_ model: String) -> Data { line(["type": "control_request", "request_id": "model", "request": ["subtype": "set_model", "model": model]]) }
 
     /// `isAllowed` is nil when the app has no objection, which leaves the decision to Claude's own safety check.
     /// `command` runs in place of the one it asked for.
@@ -114,11 +149,11 @@ enum Provider: String, CaseIterable {
     /// Claude Code then keeps no copy of the conversation, and can't resume it either.
     static let unsaved = "--no-session-persistence"
     /// Goes after `arguments`. Codex always starts fresh; see `Codex`.
-    func resuming(_ session: String?) -> [String] { self == .claude ? session.map { ["--resume", $0] } ?? [] : [] }
+    func resuming(_ session: String?) -> [String] { resumes ? session.map { ["--resume", $0] } ?? [] : [] }
 
     /// A deep dive uses the strongest model and the most thinking, whatever the settings say.
-    func arguments(persona: String, deep: Bool) -> [String] {
-        let model = self == .claude && deep ? "opus" : Settings.model(for: self)
+    func arguments(persona: String, deep: Bool, model given: String? = nil) -> [String] {
+        let chosen = given ?? Settings.model(for: self), model = self == .claude && deep ? "opus" : self == .claude && chosen == "auto" ? Effort.normal.claude : chosen
         let effort = !deep ? Settings.effort : self == .claude ? "xhigh" : "high"
         switch self {
         case .claude:
@@ -133,17 +168,26 @@ enum Provider: String, CaseIterable {
                 // Snapshot off, or a new name would be ignored until the next conversation.
                 "--system-prompt", persona, "--system-prompt-snapshot", "off",
             ] + (Settings.keepsTalks ? [] : [Self.unsaved])
-        case .chatgpt, .local:
+        case .chatgpt, .local, .custom:
             // Its own tools, and what the user added to Codex, are off: they would act without the app, and add tokens.
-            let off = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "goals", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "image_generation", "tool_suggest", "skill_search"]
+            let off = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "goals", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "image_generation", "tool_suggest", "skill_search", "multi_agent", "view_image"]
                 .flatMap { ["-c", "features.\($0)=false"] }
-            return ["codex", "app-server"] + off + [
+            var service = [String]()
+            if self == .custom { // without an address nothing may go anywhere else
+                let place = Self.quoted(Service.url?.absoluteString ?? "http://127.0.0.1:1/v1"), key = Service.key == nil ? "" : ", env_key=\"\(Self.keyName)\""
+                service = ["-c", "model_providers.eris={name=\"Eris\", base_url=\(place)\(key), wire_api=\"responses\", request_max_retries=1, stream_max_retries=2}"]
+            }
+            let from = switch self { case .local: "ollama"; case .custom: "eris"; default: "openai" }
+            return ["codex", "app-server"] + off + service + [
                 "-c", "notify=[]", "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false", "-c", "include_permissions_instructions=false", "-c", "include_apps_instructions=false",
-                "-c", "model_provider=\"\(self == .local ? "ollama" : "openai")\"", "-c", "web_search=\"live\"",
+                "-c", "model_provider=\"\(from)\"", "-c", "web_search=\"\(self == .custom ? "disabled" : "live")\"", // few other services know that tool
                 "-c", "model_reasoning_effort=\"\(effort)\"", "-c", "developer_instructions=\(Self.quoted(persona))",
             ] + (model.isEmpty ? [] : ["-c", "model=\(Self.quoted(model))"])
         }
     }
+
+    /// Codex gets the key by this name, and nothing else does. It changes with the key, which makes a new connection.
+    static var keyName: String { "ERIS_AI_KEY_\(Service.changes)" }
 
     /// A JSON string is also a valid TOML string, as long as slashes are left alone.
     static func quoted(_ text: String) -> String {
@@ -157,14 +201,14 @@ enum Provider: String, CaseIterable {
         (try? JSONSerialization.jsonObject(with: line) as? [String: Any]).map(parseClaude) ?? []
     }
 
-    func explain(_ reason: String) -> String { reason.contains("401") ? signInMessage : plain(reason) }
-
-    /// Errors are read aloud, so no codes or JSON.
-    private func plain(_ reason: String) -> String {
-        if reason.contains("529") || reason.lowercased().contains("overloaded") { return "\(title) is overloaded right now. Try again in a minute." }
-        if ["Connection", "ENOTFOUND", "ECONNREFUSED", "timed out"].contains(where: reason.contains) { return "I couldn't reach \(title). Check the internet connection." }
-        if reason.contains("{") || reason.contains("API Error") || reason.count > 200 { return "\(title) had a problem and couldn't answer. Try again in a moment." }
-        return reason
+    /// The end of a request that failed, with the cause if it is a known one. Errors are read aloud, so no codes or JSON.
+    func failure(_ reason: String, code: String? = nil) -> [BrainEvent] {
+        if let trouble = Trouble.sort(reason, code: code) { return failure(trouble) }
+        let isUnclear = reason.contains("{") || reason.contains("API Error") || reason.count > 200
+        return [.done(error: isUnclear ? "\(title) had a problem and couldn't answer. Try again in a moment." : reason)]
+    }
+    func failure(_ trouble: Trouble) -> [BrainEvent] {
+        [.trouble(trouble), .done(error: trouble.words(for: self, until: trouble == .limit ? Health.limitEnds(self) : nil))]
     }
 
     /// Also when it doesn't agree to ask for another reason: then nothing runs.
@@ -172,14 +216,13 @@ enum Provider: String, CaseIterable {
         self == .claude ? "Claude Code is too old to ask before it acts. Update it: run claude update in Terminal."
             : "Codex didn't agree to ask me before it acts, so I stopped. Update it: run codex update in Terminal."
     }
-    private var signInMessage: String { "I need you to sign in to \(title) first. Open my settings and choose Set up." }
 
     private func parseClaude(_ json: [String: Any]) -> [BrainEvent] {
         switch json["type"] as? String {
         case "control_response":
             let response = json["response"] as? [String: Any]
             guard response?["request_id"] as? String == "guard" else { return [] }
-            return response?["subtype"] as? String == "success" ? [.ready] : [.done(error: tooOld)]
+            return response?["subtype"] as? String == "success" ? [.ready] : failure(.outdated)
         case "control_request":
             let request = json["request"] as? [String: Any], input = request?["input"] as? [String: Any]
             // Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
@@ -195,9 +238,15 @@ enum Provider: String, CaseIterable {
             return (delta?["text"] as? String).map { [.delta($0)] } ?? []
         case "assistant":
             // API errors also arrive as assistant text; the result line reports them. Skip subagents too.
-            if json["error"] is String || json["parent_tool_use_id"] is String { return [] }
-            let message = json["message"] as? [String: Any]
-            return (message?["content"] as? [[String: Any]] ?? []).compactMap { block in
+            let message = json["message"] as? [String: Any], isHelper = json["parent_tool_use_id"] is String
+            var size: [BrainEvent] = []
+            if let usage = message?["usage"] as? [String: Any] {
+                func count(_ key: String) -> Int { usage[key] as? Int ?? 0 }
+                let new = count("input_tokens") + count("cache_creation_input_tokens")
+                size = [.size(new: new + count("output_tokens"), all: isHelper ? 0 : new + count("cache_read_input_tokens"), id: message?["id"] as? String ?? "")]
+            }
+            if json["error"] is String || isHelper { return size }
+            return size + (message?["content"] as? [[String: Any]] ?? []).compactMap { block in
                 switch block["type"] as? String {
                 case "text": return (block["text"] as? String).map { .text($0) }
                 case "tool_use":
@@ -209,17 +258,17 @@ enum Provider: String, CaseIterable {
             }
         case "rate_limit_event": return [.plan(PlanUse.all(in: json["rate_limit_info"] as? [String: Any] ?? [:]))]
         case "result":
-            let used = Self.used(json, ["input_tokens", "cache_creation_input_tokens", "output_tokens"])
+            let used = Self.used(json, ["input_tokens", "cache_creation_input_tokens", "output_tokens"], cost: json["total_cost_usd"] as? Double)
             guard json["is_error"] as? Bool == true else { return used + [.done(error: nil)] }
             let reason = json["result"] as? String ?? "Something went wrong."
-            return used + [.done(error: reason.contains("Not logged in") ? signInMessage : plain(reason))]
+            return used + failure(reason)
         default: return []
         }
     }
 
     /// New tokens only: what is read again from the cache hardly counts.
-    private static func used(_ json: [String: Any], _ keys: [String]) -> [BrainEvent] {
+    private static func used(_ json: [String: Any], _ keys: [String], cost: Double? = nil) -> [BrainEvent] {
         guard let usage = json["usage"] as? [String: Any] else { return [] }
-        return [.used(tokens: keys.compactMap { usage[$0] as? Int }.reduce(0, +))]
+        return [.used(tokens: keys.compactMap { usage[$0] as? Int }.reduce(0, +), cost: cost)]
     }
 }

@@ -259,8 +259,8 @@ enum Lookup: Equatable {
     // MARK: For the AI
 
     /// Part of its instructions. Only for Claude: the app can't stop the others from opening a web address, which could carry away what they read.
-    static var instructions: String {
-        guard Settings.provider == .claude else { return "" }
+    static func instructions(for provider: Provider) -> String {
+        guard provider.readsDiary else { return "" }
         let calendar = Settings.readsCalendar, mail = Settings.readsMail
         let off = [calendar ? nil : "calendar", mail ? nil : "email"].compactMap { $0 }.joined(separator: " and ")
         return (calendar ? """

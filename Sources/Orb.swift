@@ -38,6 +38,7 @@ final class OrbState: ObservableObject {
     @Published var grants: [Grant] = [] // allowed for longer than once
     @Published var isConfirming = false // the key is being held to allow something
     @Published var update: String? // a newer version
+    @Published var problem: (title: String, command: String?)? // with the AI in use
     @Published var notes: [Note] = [] // the long-term memory
     @Published var tasks: [Job] = [] // running in the background
     var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode
@@ -50,6 +51,7 @@ struct Entry: Identifiable, Codable {
     let text: String
     var isPrivate: Bool? // it may hold something from the calendar or email
     var isSecret: Bool? // it may hold something from a private note that never left this Mac
+    var ai: String? // the AI that was asked, or answered
 }
 
 /// Draws the orb. Everything eases towards its target, so state changes flow into each other.

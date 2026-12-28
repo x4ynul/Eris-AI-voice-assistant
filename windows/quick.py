@@ -317,6 +317,8 @@ STARTS = wakeword.COMMANDS | wakeword.QUESTIONS | set("can could would will is a
 def ending(text, name=None, learned=None, apps=None):
     """Whether a sentence sounds finished, to answer sooner without cutting anyone off."""
     said = wakeword.remainder(text, name, learned).split()
+    if wakeword.is_all(text, name, learned):
+        return "name"
     if commands_in(text, name, learned, apps):
         return "command"
     if said and said[-1] in MORE:
@@ -328,7 +330,7 @@ def ending(text, name=None, learned=None, apps=None):
 
 def wait(ending, usual):
     """How long to wait after the last word. The setting is the usual wait."""
-    return {"command": min(usual, max(0.7, usual * 0.5)), "sentence": min(usual, max(1.1, usual * 0.75)), "open": max(usual + 0.7, 1.6)}.get(ending, usual)
+    return {"name": min(usual, 1.1), "command": min(usual, max(0.7, usual * 0.5)), "sentence": min(usual, max(1.1, usual * 0.75)), "open": max(usual + 0.7, 1.6)}.get(ending, usual)
 
 
 def check():
@@ -349,6 +351,7 @@ def check():
                  "Open Notes and scroll down", "Continue", "Open YouTube", ""]:
         assert known(text) is None, text
     sounds = lambda text: ending(text, "Eris", [], apps)
+    assert sounds("Eris") == sounds("Hey, Eris?") == sounds("Iris, Iris. Eris!") == "name" and sounds("Eris, what") == "unclear"
     assert (sounds("Eris, open Notes"), sounds("Open Notes and"), sounds("What's the weather like in London"), sounds("What is the weather in")) == ("command", "open", "sentence", "unclear")
     assert wait("command", 0.3) == 0.3 and wait("sentence", 3) == 2.25 and wait("open", 0.8) == 1.6 and spoken(5400) == "1 hour and 30 minutes"
     rung = []

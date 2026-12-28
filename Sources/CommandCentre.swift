@@ -72,6 +72,10 @@ struct CommandCentre: View {
     private var header: some View {
         HStack(spacing: 8) {
             Spacer()
+            if let problem = state.problem {
+                Chip(title: problem.title, color: warning, symbol: "exclamationmark.triangle.fill") { if let command = problem.command, !command.isEmpty { runInTerminal(command) } else { showSettings = true } }
+                    .help(problem.command.map { "Opens Terminal and runs: \($0)" } ?? "Open the settings")
+            }
             if let update = state.update { Chip(title: "Update to \(update)…", symbol: "arrow.down.circle", action: Updates.install).help("Opens Terminal and installs it. Eris restarts.") }
             toggle("Private session", state.isPrivate ? "eye.slash.fill" : "eye.slash", Binding { state.isPrivate } set: { actions.setPrivate($0) },
                    help: state.isPrivate ? "End the private session" : "Private session: a new conversation that leaves nothing on this Mac")

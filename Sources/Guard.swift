@@ -35,8 +35,9 @@ final class Approval: Identifiable {
         self.answer = answer
     }
     func reply(_ isAllowed: Bool, for span: Span? = nil) {
-        answer?(isAllowed, span)
+        let once = answer
         answer = nil
+        once?(isAllowed, span)
     }
 }
 

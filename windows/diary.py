@@ -220,9 +220,9 @@ def mail_list(messages, words, count):
 
 # For the AI
 
-def instructions():
+def instructions(can_read=True):
     """Part of its instructions. Only Claude lets the app answer for a command."""
-    if settings.get("provider") != "claude":
+    if not can_read:
         return ""
     calendar, mail = settings.get("readCalendar"), settings.get("readMail")
     lines = []

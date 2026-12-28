@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.2.4 and the unreleased phase 2. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.2.4 and the unreleased phases 2 and 3. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -19,7 +19,7 @@ As of 28 December 2026, 1.2.4 and the unreleased phase 2. From reading the code;
 | 9 | Until 1.2.1, the Mac's rules could be got round: a file named like a harmless command, links, short paths, moving files into Eris's own folder, and reading keys, browser data or the whole home folder | `Guard` | Fixed in 1.2.2 |
 | 10 | Mac, 1.1.0 to 1.2.2: an `osascript` command over several lines could carry any shell command past the approval and the box | `Guard.hereScript` | Fixed in 1.2.3 |
 | 11 | Windows, up to 1.2.2: text right after a closing quote, `-Name:value` with `Remove-Item` and a redirection at the start of a line could hide what a command really does | `guard.py` | Fixed in 1.2.3 |
-| 12 | On the Mac, ChatGPT and local models may take two steps at once, so one could change what the other was judged by. Windows takes them one at a time | `Link` in `Brain.swift` | Do the same on the Mac |
+| 12 | On the Mac, ChatGPT and local models may take two steps at once, so one could change what the other was judged by. Windows takes them one at a time | `Link` in `Brain.swift` | Fixed in phase 3, not released yet |
 | 13 | Mac, up to 1.2.2: a command in the box could still press keys and buttons in other apps, because it has Eris's Accessibility permission. It could also hold ⌥, or press “Allow”, and so answer Eris's own question | `Guard.box`, `HoldKey`, `CommandCentre` | Fixed in 1.2.3 |
 | 14 | Mac, up to 1.2.2: an AppleScript with two spaces, with a quote inside a comment or a name, or in a JavaScript file could run any shell command past the approval and the box. So could a shell command with an accent on a quote or a line end of Windows. Other apps could also open or write files for a script | `Guard.hidesSigns`, `Guard.script` | Fixed in 1.2.3 |
 | 15 | Mac, up to 1.2.2: with a letter that the disk takes for another ("ſ" for "s"), places with passwords and keys could be read without asking | `Guard.isSecret` | Fixed in 1.2.3 |
@@ -72,7 +72,7 @@ As of 28 December 2026, 1.2.4 and the unreleased phase 2. From reading the code;
 | 12 | Kill switch | Implemented; verify on a Windows PC | `StopKey`, `stopEverything`, `Hands.endStrays`, `codex.end` | On Windows, a command that outlives the program that started it goes on. A job object would end it, but also apps the user has open | High | | S | | | Everything ends in a second |
 | 13 | Cancelling | Implemented | `Halt`, `Brain.cancel` | | | | | | | |
 | 14 | Timeouts | Implemented | `Brain`: 15 min without a sign; questions 10 min | | | | | | | |
-| 15 | Credentials | Implemented | None are kept; agents sign in themselves | OS storage once Eris needs a key | | | | Nothing to steal | | |
+| 15 | Credentials | Implemented | Agents sign in themselves. The key of the user's own service is in the keychain, or sealed by Windows (`Service`, `service.py`) | | | | | Little to steal | | |
 | 16 | Redaction | Implemented | `Redact`, `privacy.hide`, in Activity and diagnostics | Goes by looks: a password alone in a sentence stays. Saved conversations are not redacted | Medium | | S | | | Test finds no key |
 | 17 | Audit log | Implemented | `Activity` | | | | | 300 actions, can be cleared | | |
 | 18 | Previews | Implemented | The question shows the command | Changes to files, line by line | Low | | M | | | |
@@ -99,10 +99,11 @@ Each gets a full table when it begins. Until then: what is already there.
 - Known limits: contradictions are noticed only within one note and for common sentences such as "lives in". The lists of words are English. Text in Japanese or Chinese is found by names only. Old note files and saved conversations are not encrypted. Another program under the same account can ask for the key.
 - With 1000 notes, choosing what to send takes about 40 ms (Windows code, measured on a Mac); with 2000 notes, 180 ms on the Mac.
 
-**3 Nexus.** Priority high, size L.
-- Implemented: adapters for Claude, Codex and Ollama (3 to 5), identity that does not depend on the model (8), streaming (16), sign-in help (18), usage (19).
-- Partial: one interface (1), fixed list of abilities (2), conversation carried over by its last eight messages (7), local first through instant commands (12), token budget (13), selective memory (15), one helper role in deep dives (23).
-- Missing: other endpoints (6, 21), routing, fallback and privacy (9 to 11), compression (14), availability (17), cost (20), benchmarks (22), several models together (24), choice by resources (25).
+**3 Nexus.** Built, not released yet. Checked with stand-ins for the AIs and for the service; Claude and ChatGPT were also tried for real in parts.
+- Implemented: one interface and what each AI can do (1, 2), adapters for Claude, Codex and Ollama (3 to 5), a service of the user's own (6, 21), conversations that move between AIs (7), identity (8), choice of model (9, 25), backup (10), private things stay here (11, 12), token limits and summaries (13 to 15), streaming (16), problems noticed early with the way out (17, 18), usage, cost and comparison (19, 20, 22), specialists (23).
+- Decided against for now: several AIs on one question (24). See decision 21 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Known limits: the choice of model and specialists goes by English words. Services with only "Chat Completions" don't work. Costs are estimates from the prices the user enters. Answers by Apple's model need macOS 26 and Apple Intelligence; there is nothing like it on Windows.
+- Not tried yet: a real LM Studio, OpenRouter or Ollama with this version, reading text in a window on a real Windows PC, all of it on a personal Windows PC.
 
 **4 Forge.** Priority high, size L.
 - Partial: background tasks (20), several at once (21), reports (28), limits (29), consent (30).
@@ -113,7 +114,7 @@ Each gets a full table when it begins. Until then: what is already there.
 - Missing: 1 to 8, 10 to 14, 17, 20.
 
 **6 Vision.** Priority medium, size L.
-- Implemented: pictures on request, Claude only (1), active window and app (2, 3), context that expires with the conversation (22).
+- Implemented: pictures on request, for a local model the text in them (1), active window and app (2, 3), context that expires with the conversation (22).
 - Partial: moving through apps with AppleScript or PowerShell (6, 7), PDFs and documents through the agent (14, 16), exclusions for password managers (19).
 - Missing: accessibility tree and elements (4, 5), text recognition (8), 9 to 13, 15, 17, 18, 20, 21.
 

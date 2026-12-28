@@ -92,8 +92,8 @@ def remainder(text, name=None, learned=None):
 
 def is_all(text, name=None, learned=None):
     """True for just "Eris" or "hey Eris", with nothing asked yet."""
-    return is_in(text, name, learned) and set(remainder(text, name, learned).split()) <= {
-        "hey", "hi", "hello", "ok", "okay", "oh", "um"}
+    return is_in(text, name, learned) and all(word in {"hey", "hi", "hello", "ok", "okay", "oh", "um"} or is_in(word, name, learned)
+                                              for word in remainder(text, name, learned).split())
 
 
 # Requests the app answers itself instead of asking the AI.

@@ -275,14 +275,15 @@ extension String {
 
 /// Whether a sentence sounds finished, to answer sooner without cutting anyone off.
 enum Ending {
-    case command, sentence, unclear, open // open: it stops on a word like "and", so more must follow
+    case name, command, sentence, unclear, open // open: it stops on a word like "and", so more must follow
 
     init(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs, apps: [String: URL] = Quick.installed()) {
         let said = WakeWord.remainder(of: text, name: name, learned: learned).split(separator: " ").map(String.init)
         let more: Set<String> = ["and", "or", "but", "so", "because", "then", "the", "a", "an", "to", "for", "of", "with", "at", "from", "about", "into", "like", "my", "your", "our", "his",
                                  "their", "if", "when", "which", "um", "uh", "called", "named", "saying", "says", "also", "plus", "between", "than", "as"]
         let maybe: Set<String> = ["in", "on", "by", "that", "this", "is", "are", "was", "whether", "who", "me", "all", "some", "not", "it", "where", "how"] // more may follow
-        if Quick.all(in: text, name: name, learned: learned, apps: apps) != nil { self = .command }
+        if WakeWord.isAll(of: text, name: name, learned: learned) { self = .name }
+        else if Quick.all(in: text, name: name, learned: learned, apps: apps) != nil { self = .command }
         else if said.last.map(more.contains) ?? false { self = .open }
         else if said.last.map(maybe.contains) ?? false { self = .unclear }
         else if said.count > 2, let first = said.first, WakeWord.isCommon(first) || ["can", "could", "would", "will", "is", "are", "do", "does", "did", "where", "which"].contains(first) { self = .sentence }
@@ -292,6 +293,7 @@ enum Ending {
     /// How long to wait after the last word. The setting is the usual wait.
     func wait(_ usual: Double) -> Double {
         switch self {
+        case .name: min(usual, 1.1) // then she answers. Whoever goes on after it rarely takes longer
         case .command: min(usual, max(0.7, usual * 0.5)) // someone who chose a long wait still gets more time
         case .sentence: min(usual, max(1.1, usual * 0.75))
         case .unclear: usual

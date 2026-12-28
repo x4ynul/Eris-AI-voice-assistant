@@ -16,6 +16,10 @@ enum Mode: String, CaseIterable {
     /// Seconds without use until the voice and the connected AI are closed.
     var voiceRest: Double { switch self { case .eco: 60; case .balanced: 600; case .performance: .infinity } }
     var aiRest: Double { self == .eco ? 120 : 15 * 60 }
+    /// Tokens a conversation may hold. Then it goes on in a new one, which starts with the last things said: every request carries all of it.
+    var longest: Int { switch self { case .eco: 40_000; case .balanced: 90_000; case .performance: 200_000 } }
+    /// New tokens a request may use before the user is asked whether to go on. A deep dive may use four times as many.
+    var budget: Int? { switch self { case .eco: 80_000; case .balanced: 300_000; case .performance: nil } }
     var note: String {
         switch self {
         case .eco: "Saves battery and memory. One request at a time, no helpers in deep dives, a calmer orb, and the voice leaves after a quiet minute."
@@ -27,10 +31,13 @@ enum Mode: String, CaseIterable {
 
 /// Everything the user can change. Read when needed, so changes apply to the next request.
 enum Settings {
+    /// The best one that fits into this Mac's memory next to everything else.
+    static let localModel = ProcessInfo.processInfo.physicalMemory >= 16 << 30 ? "gpt-oss:20b" : "qwen3:4b"
     static let defaults: [String: Any] = [
         "onboarded": false, "assistantName": "Eris", "userName": "",
         "voice": "lily", "voiceName": "", "pace": 1.05,
-        "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
+        "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": localModel, "backup": "", "keepPrivate": true,
+        "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
@@ -58,9 +65,20 @@ enum Settings {
     static var pace: Double { store.double(forKey: "pace") }
     static var mode: Mode { Mode(rawValue: string("mode")) ?? .balanced }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
+    /// Who may answer when that one can't, the best first.
+    static var backups: [Provider] {
+        let chosen = string("backup")
+        return Provider.allCases.filter { $0 != provider && $0.isSetUp && (chosen.isEmpty || chosen == $0.rawValue) }
+    }
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
-    /// Whether the AI runs on this Mac. Ollama also offers models that don't, and says so in their names.
-    static var staysHere: Bool { provider == .local && !model(for: .local).lowercased().contains("cloud") }
+    static var serviceAddress: String { string("serviceAddress") }
+    /// In dollars per million tokens, read and written.
+    static var servicePrices: (Double?, Double?) {
+        func price(_ key: String) -> Double? { Double(string(key).replacing(",", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: " $€£"))).flatMap { $0 >= 0 && $0 < 100_000 ? $0 : nil } }
+        return (price("servicePriceIn"), price("servicePriceOut"))
+    }
+    /// Whether private things are answered on this Mac where that is possible.
+    static var keepsPrivate: Bool { store.bool(forKey: "keepPrivate") }
     static var remembers: Bool { store.bool(forKey: "remember") }
     static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
     /// Whether what is said now may be saved.

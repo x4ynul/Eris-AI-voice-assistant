@@ -2,12 +2,11 @@
 
 Codex starts without a place to work, so its own tools for commands and files fail. It gets the three in TOOLS instead, and
 those are carried out by the app, after guard has decided. So there is no way around the app, only through it."""
-import json, os, subprocess, sys, tempfile, threading
+import base64, json, os, subprocess, sys, tempfile, threading
 from pathlib import Path
-import guard, log
+import guard, health, log, service, settings
 import provider as ai
 
-NEEDS_UPDATE = "Codex didn't agree to ask me before it acts, so I stopped. Update it: run codex update in PowerShell."
 NOT_ALLOWED = "The user did not allow this. Do not try it another way. Say briefly that you left it."
 
 
@@ -47,14 +46,21 @@ def _dict(value):
     return value if isinstance(value, dict) else {}
 
 
+def _code(error):
+    """Some kinds come with details, as the only key of an object."""
+    info = _dict(error).get("codexErrorInfo")
+    return next(iter(info), None) if isinstance(info, dict) else info
+
+
 class Codex:
     def __init__(self, provider, model):
-        self._provider, self._thread, self._servers = provider, None, []
-        self._model = model or ("gpt-oss:20b" if provider == "local" else "")
+        self._provider, self._thread, self._servers, self._retries = provider, None, [], 0
+        self._model = model or (settings.LOCAL_MODEL if provider == "local" else "")
 
-    def request(self, message):
+    def request(self, message, picture=None):
+        image = [{"type": "image", "url": "data:image/jpeg;base64," + base64.b64encode(picture).decode()}] if picture else []
         # An empty list of places here too, or this turn could get one back.
-        return _line({"id": "turn", "method": "turn/start", "params": {"threadId": self._thread or "", "environments": [], "input": [{"type": "text", "text": message}]}})
+        return _line({"id": "turn", "method": "turn/start", "params": {"threadId": self._thread or "", "environments": [], "input": [*image, {"type": "text", "text": message}]}})
 
     def receive(self, line):
         """What a line means, as events, and what to write back, if anything."""
@@ -83,17 +89,19 @@ class Codex:
 
     def _prepare(self, data):
         """Reads which of the user's own tools Codex would load and which model is the usual one, then starts a conversation without those tools."""
-        id, answer, refused = data.get("id"), data.get("result"), ([("done", NEEDS_UPDATE)], None)
+        id, answer, refused = data.get("id"), data.get("result"), (health.failure(self._provider, trouble="outdated"), None)
         if not isinstance(answer, dict):
             reason = str(_dict(data.get("error")).get("message") or "")
             log.add("Codex refused")
-            return ([("done", ai.explain(reason, self._provider))], None) if id == "turn" else refused
+            return (health.failure(self._provider, reason), None) if id == "turn" else refused
         if id == "hello":
             return [], _line({"method": "initialized"}) + _line({"id": "config", "method": "config/read", "params": {"includeLayers": False, "cwd": str(place())}})
         if id == "config":
             if not isinstance(answer.get("config"), dict):
                 return refused
             self._servers = list(_dict(answer["config"].get("mcp_servers")))
+            if not self._model and self._provider == "custom":
+                return health.failure(self._provider, trouble="no_model"), None
             return [], self._start(self._model) if self._model else _line({"id": "models", "method": "model/list", "params": {}})
         if id == "models":
             usual = next((m.get("model") for m in answer.get("data") or [] if _dict(m).get("isDefault") is True), None)
@@ -110,13 +118,16 @@ class Codex:
     def _start(self, model):
         # Not saved and never resumed: a resumed conversation gets a place to work back.
         return _line({"id": "thread", "method": "thread/start", "params": {
-            "model": model, "cwd": str(place()), "ephemeral": True, "environments": [], "dynamicTools": TOOLS, "approvalPolicy": "untrusted",
+            "model": model, "cwd": str(place()), "ephemeral": True, "environments": [], "dynamicTools": TOOLS,
+            # In place of four pages about being a coding agent, sent with every request.
+            "baseInstructions": "You are a voice assistant. Follow the developer's instructions.", "approvalPolicy": "untrusted",
             "sandbox": "read-only", "config": {"mcp_servers": {name: {"enabled": False} for name in self._servers}}}})
 
     def _events(self, method, details):
         item, is_own = _dict(details.get("item")), details.get("threadId") == self._thread  # and not of a helper
         kind = item.get("type")
         if method == "turn/started" and is_own:
+            self._retries = 0
             return [("session", self._thread)]
         if method == "item/agentMessage/delta" and is_own:
             return [("delta", details["delta"])] if details.get("delta") else []
@@ -127,24 +138,30 @@ class Codex:
                 return [("step", guard.Step("", "WebSearch", {"query": item.get("query") or ""})), ("tool", "Searching the web")]
             # It should have no way to do these. If it does, the lock has failed.
             if kind in ("commandExecution", "fileChange") or kind == "mcpToolCall" and item.get("server") != "codex":
-                return [("done", f"{ai.title(self._provider)} tried to act without asking me, so I stopped it.")]
+                return health.failure(self._provider, trouble="unsafe")
         if method == "thread/tokenUsage/updated":
             # New tokens only: what is read again from the cache hardly counts.
             last = _dict(_dict(details.get("tokenUsage")).get("last"))
             count = lambda key: last.get(key) or 0
-            return [("used", max(0, count("inputTokens") - count("cachedInputTokens") + count("outputTokens")))]
+            new = max(0, count("inputTokens") - count("cachedInputTokens") + count("outputTokens"))
+            cost = service.cost(count("inputTokens"), count("outputTokens")) if self._provider == "custom" else None
+            return [("used", new), ("size", (new, count("inputTokens") if is_own else 0, "")), *([] if cost is None else [("cost", cost)])]
         if method == "error" and is_own:
             reason = str(_dict(details.get("error")).get("message") or "")
-            if "401" in reason:
-                return [("done", ai.explain(reason, self._provider))]  # it would retry for 20 seconds
+            trouble = health.sort(reason, _code(details.get("error")))
+            if trouble in ("signed_out", "limit", "no_model"):
+                return health.failure(self._provider, trouble=trouble)  # it would retry for 20 seconds
+            if trouble == "unreachable":  # it would wait for the network for ever
+                self._retries += 1
+                if self._retries > (2 if ai.needs_internet(self._provider) else 0):
+                    return health.failure(self._provider, trouble=trouble)
             return [("tool", "Trouble connecting. Trying again…")] if details.get("willRetry") is True else []
         if method == "turn/completed" and is_own:
             turn = _dict(details.get("turn"))
             if turn.get("status") == "completed":
                 return [("done", None)]
             error = _dict(turn.get("error"))
-            reason = "401" if error.get("codexErrorInfo") == "unauthorized" else str(error.get("message") or "Something went wrong.")
-            return [("done", ai.explain(reason, self._provider))]
+            return health.failure(self._provider, str(error.get("message") or "Something went wrong."), _code(error))
         return []
 
 
@@ -271,11 +288,12 @@ def check():
     assert {key: start.get(key) for key in wanted} == wanted
     # Without proof that it has no hands, nothing starts.
     for thread in ({"id": "t"}, {"id": "t", "environments": None}, {"id": "t", "environments": [{"environmentId": "local"}]}):
-        assert hear({"id": "thread", "result": {"thread": thread}})[0] == [("done", NEEDS_UPDATE)]
+        assert hear({"id": "thread", "result": {"thread": thread}})[0] == health.failure("chatgpt", trouble="outdated")
     with mock.patch.object(log, "add"):
-        assert hear({"id": "thread", "error": {"message": "x"}})[0] == [("done", NEEDS_UPDATE)]
+        assert hear({"id": "thread", "error": {"message": "x"}})[0] == health.failure("chatgpt", trouble="outdated")
     assert hear({"id": "thread", "result": {"thread": {"id": "t", "environments": []}}})[0] == [("ready", None)]
     assert sent(codex.request("hi"))[0]["params"]["environments"] == []
+    assert [part["type"] for part in sent(codex.request("hi", b"x"))[0]["params"]["input"]] == ["image", "text"]
 
     call = lambda id, tool, **given: hear({"method": "item/tool/call", "id": id, "params": {"threadId": "t", "tool": tool, "arguments": given}})
     assert call(0, "PowerShell", command="dir", timeout=5)[0] == [("tool", "Running a command"), ("step", guard.Step("0", "PowerShell", {"command": "dir"}, timeout=5))]
@@ -286,15 +304,15 @@ def check():
     assert not events and "error" in sent(reply)[0]
     note = lambda method, **details: hear({"method": method, "params": {"threadId": "t", **details}})[0]
     for kind in ("commandExecution", "fileChange", "mcpToolCall"):
-        [(event, problem)] = note("item/started", threadId="helper", item={"type": kind, "server": "x"})
+        _, (event, problem) = note("item/started", threadId="helper", item={"type": kind, "server": "x"})
         assert event == "done" and "without asking" in problem, kind
     assert note("item/started", item={"type": "webSearch", "query": "q"})[0] == ("step", guard.Step("", "WebSearch", {"query": "q"}))
     message = {"type": "agentMessage", "text": "Hi"}
     assert note("item/completed", item=message) == [("text", "Hi")] and not note("item/completed", threadId="helper", item=message)
-    assert note("thread/tokenUsage/updated", tokenUsage={"last": {"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 5}}) == [("used", 45)]
+    assert note("thread/tokenUsage/updated", tokenUsage={"last": {"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 5}}) == [("used", 45), ("size", (45, 100, ""))]
     assert note("turn/completed", turn={"status": "completed"}) == [("done", None)] and not note("turn/completed", threadId="helper", turn={"status": "completed"})
     assert note("turn/completed", turn={"status": "failed", "error": {"message": "boom"}}) == [("done", "boom")]
-    assert "sign in to ChatGPT" in note("error", willRetry=True, error={"message": "unexpected status 401 Unauthorized"})[0][1]
+    assert "sign in to ChatGPT" in note("error", willRetry=True, error={"message": "unexpected status 401 Unauthorized"})[-1][1]
     assert codex.receive("not json") == codex.receive("[]") == ([], None)
 
     def run(code, timeout=0, stop_after=None):

@@ -209,9 +209,9 @@ class UsageMeter(QWidget):
         self.refresh()
 
     def refresh(self):
-        is_claude, now = settings.get("provider") == "claude", time.time()
+        is_claude, now = settings.get("provider") in ai.REPORTS_PLAN, time.time()
         plan = usage.now.recent_plan() if is_claude else []
-        seen = (is_claude, [(use.name, use.share, use.resets < now) for use in plan], usage.now.total(1), usage.now.total(7), accent().name())
+        seen = (is_claude, [(use.name, use.share, use.resets < now) for use in plan], usage.now.total(1), usage.now.total(7), usage.now.by_ai(), accent().name())
         if not self.isVisible() or seen == self._seen:
             return
         self._seen = seen
@@ -235,7 +235,14 @@ class UsageMeter(QWidget):
                                       "With a Claude plan, its limits show up here after the next answer.", self.SMALL, wrap=True))
         for title, days in [("Asked today", 1), ("Last 7 days", 7)]:
             requests, tokens = usage.now.total(days)
-            self._line(text(title), text(f"{requests} request{'' if requests == 1 else 's'} · {usage.short(tokens)} tokens", "color: rgba(255,255,255,0.7);"))
+            self._line(text(title), text(f"{requests} request{'' if requests == 1 else 's'} · {usage.short(tokens)} tokens{usage.dollars(usage.now.cost(days))}", "color: rgba(255,255,255,0.7);"))
+        if len(ais := usage.now.by_ai()) > 1:
+            for name, (requests, tokens, cost) in ais:
+                name = ai.title(name) if name in ai.PROVIDERS else name.removeprefix("custom ")[:20]
+                self._line(text("   " + name, "color: rgba(255,255,255,0.75);"),
+                           text(f"{requests} · {usage.short(tokens)} tokens{usage.dollars(cost)}", "color: rgba(255,255,255,0.7);"))
+        if usage.now.cost(7) is not None:
+            self.lines.addWidget(text("Costs are estimates, for AIs that charge by use. Your bill counts.", self.SMALL, wrap=True))
 
     def _line(self, *parts):
         holder = QWidget()  # a layout alone would stay behind when the lines are drawn again

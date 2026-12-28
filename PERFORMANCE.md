@@ -31,6 +31,8 @@ The processor does more than the average when there is something to do: about 1.
 
 Eris used to load the voice whenever it opened, also at login, and drop it ten minutes later. It now waits until someone talks. That leaves about 500 MB free at every start.
 
+A new conversation with ChatGPT sends 7,237 tokens for "hello". It was 10,873 before Codex's own four pages about being a coding agent and unused tools were left out (28 December 2026).
+
 ## Modes
 
 | | Eco | Balanced | Performance |
@@ -39,6 +41,8 @@ Eris used to load the voice whenever it opened, also at login, and drop it ten m
 | Voice leaves after | 1 minute | 10 minutes | Never |
 | Speech recognition on Windows leaves after | 1 minute | 10 minutes | Never |
 | Connected AI leaves after | 2 minutes | 15 minutes | 15 minutes |
+| A conversation continues with a summary after | 40,000 tokens | 90,000 | 200,000 |
+| Asks before one request uses more than (deep dive: four times) | 80,000 tokens | 300,000 | No limit |
 | Orb, frames a second: resting, busy | 15, 30 | 30, 60 | 30, 60 |
 | Helpers in a deep dive (Claude) | No | Yes | Yes |
 

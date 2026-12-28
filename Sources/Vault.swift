@@ -34,7 +34,7 @@ enum Vault {
         return digits.count % 2 == 0 && bytes.count * 2 == digits.count ? Data(bytes) : nil
     }
 
-    private static func run(_ arguments: [String], input: String = "") throws -> (Int32, String) {
+    static func run(_ arguments: [String], input: String = "") throws -> (Int32, String) {
         let process = Process(), out = Pipe(), into = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
         process.arguments = arguments

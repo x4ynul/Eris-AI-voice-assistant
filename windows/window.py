@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, memory, permissions, privacy, settings, updates, voices, wakeword
+import activity, compare, health, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -35,7 +35,7 @@ class Status(QWidget):
         self._asked += 1
         asked, provider = self._asked, settings.get("provider")
         def work():
-            step = ai.missing_step(provider)
+            step = ai.missing(provider)
             self._post(lambda: self._answer(asked, step))
         threading.Thread(target=work, daemon=True).start()
 
@@ -43,9 +43,12 @@ class Status(QWidget):
         try:
             if asked != self._asked:
                 return
-            if step:
-                self._show(Button("Set up", lambda: self._run(step), "Set up…", color=lambda: WARNING, hint=step))
-                self._timer.start()
+            if step and not step[1]:  # the settings are the place for it
+                self._show(text(health.title(step[0], settings.get("provider")), f"font-size: 11px; color: {WARNING.name()};"))
+                self._timer.start(15000)
+            elif step:
+                self._show(Button("Set up", lambda: run_in_powershell(step[1]), health.FIXES[step[0]], color=lambda: WARNING, hint=step[1]))
+                self._timer.start(4000)
             else:
                 ready = text("✓ Ready")
                 ready.setObjectName("ready")
@@ -57,10 +60,11 @@ class Status(QWidget):
         empty(self._row)
         self._row.addWidget(widget)
 
-    def _run(self, step):
-        subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", step],
-                         cwd=Path.home(),  # a window that stays open in the app's folder would block an update
-                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+
+def run_in_powershell(step):
+    subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", step],
+                     cwd=Path.home(),  # a window that stays open in the app's folder would block an update
+                     creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
 # Settings
@@ -101,6 +105,123 @@ class Card(QFrame):
         self.row(words, value)
         self.column.addWidget(slider)
         return slider
+
+
+MENU = ("QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; } QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: #232c3a; }")
+
+
+def choose(button, options, then):
+    """A menu under a button. options: [(value, words)]"""
+    menu = QMenu(button)
+    menu.setStyleSheet(MENU)
+    for value, words in options:
+        menu.addAction(words.replace("&", "&&"), lambda value=value: then(value))
+    menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+
+class RolePicker(Button):
+    """Who does one kind of work."""
+    def __init__(self, role, title):
+        super().__init__(f"Who does {title.lower()}", self._open, "Usual AI ▾")
+        self._role = role
+        self._pick(settings.get(role))
+
+    def _pick(self, provider):
+        if provider != settings.get(self._role):
+            settings.put(self._role, provider)
+        self.change(words=f"{ai.title(provider) if ai.is_set_up(provider) else 'Usual AI'} ▾")
+
+    def _open(self):
+        choose(self, [("", "Usual AI"), *((p, ai.title(p)) for p in ai.PROVIDERS if ai.is_set_up(p))], self._pick)
+
+
+class ServiceFields(QWidget):
+    """The address, model and key of the user's own AI service."""
+    def __init__(self, changed):
+        super().__init__()
+        lines = column(self, 9)
+        warn = f"font-size: 11px; color: {WARNING.name()};"
+        lines.addWidget(field("serviceAddress", "localhost:1234", "Address", lambda: self._show()))
+        self._wrong = text("This address won't do. On the internet it has to start with https://, and it can't hold a password or a question mark.", warn, wrap=True)
+        lines.addWidget(self._wrong)
+        self._model = field("customModel", "Name of the model", "Model", changed)
+        across = QHBoxLayout()
+        across.addWidget(self._model, 1)
+        across.addWidget(Button("Choose a model", self._choose, "Choose ▾"))
+        lines.addLayout(across)
+        self._key = QLineEdit()
+        self._key.setEchoMode(QLineEdit.EchoMode.Password)
+        self._key.setAccessibleName("Key")
+        self._key.returnPressed.connect(self._save)
+        self._remove = Button("Remove the key", lambda: self._set(None), "Remove")
+        across = QHBoxLayout()
+        across.addWidget(self._key, 1)
+        across.addWidget(Button("Save the key", self._save, "Save"))
+        across.addWidget(self._remove)
+        lines.addLayout(across)
+        self._problem = text("", warn, wrap=True)
+        lines.addWidget(self._problem)
+        lines.addLayout(row("Price per million tokens, $", field("servicePriceIn", "read", "Price in dollars for reading", width=52), field("servicePriceOut", "written", "Price in dollars for writing", width=52)))
+        self._hint = text("", SMALL, wrap=True)
+        lines.addWidget(self._hint)
+        self._changed = lambda: None  # not while it is being made
+        self._show()
+        self._changed = changed
+
+    def _show(self, problem=""):
+        self._wrong.setVisible(bool(settings.get("serviceAddress")) and not service.url())
+        self._key.setPlaceholderText("A key is saved" if service.key() else "Key, if it needs one")
+        self._remove.setVisible(bool(service.key()))
+        self._problem.setText(problem)
+        self._problem.setVisible(bool(problem))
+        self._hint.setText("Works with services that offer OpenAI's “Responses”, such as LM Studio and OpenRouter. Windows seals the key, and it only goes to this address. "
+                           + ("This one runs on this PC, so nothing leaves it unless you set it up that way." if service.is_here() else "What you say goes to whoever runs it."))
+        self._changed()
+
+    def _choose(self):
+        choose(self._model, [(name, name) for name in service.models[:60]] or [("", "None found yet")], lambda name: name and self._model.setText(name))
+
+    def _save(self):
+        self._set(self._key.text().strip())
+
+    def _set(self, key):
+        worked = service.set_key(key) if key is None or key else True
+        if worked:
+            self._key.clear()
+        self._show("" if worked else "Enter the address first." if not service.url() else "That doesn't look like a key." if not service.is_key(key or "") else "Windows couldn't seal the key.")
+
+
+class CompareCard(Card):
+    def __init__(self, post):
+        super().__init__()
+        self._compare = compare.Compare(post, self._show)
+        self._button = Button("Compare your AIs", self._press, "Start")
+        self.row("Compare your AIs", self._button)
+        holder = QWidget()
+        self._lines = column(holder, 6)
+        self.column.addWidget(holder)
+        self.note("Asks every AI that is ready the same six short questions, one after the other. That uses a little of each plan. Of what I know about you, only the name I call you is sent, and nothing is done on this PC. "
+                  "The time is for a whole answer.")
+
+    def _press(self):
+        self._compare.stop() if self._compare.is_running else self._compare.start()
+        self._show()
+
+    def hideEvent(self, event):
+        self._compare.stop()
+
+    def _show(self):
+        try:
+            self._button.change(words="Stop" if self._compare.is_running else "Again" if self._compare.scores else "Start")
+            empty(self._lines)
+            for score in self._compare.scores:
+                holder = QWidget()  # a layout alone would stay behind when the lines are drawn again
+                holder.setLayout(row(score.title[:24], text(score.line(), "color: rgba(255,255,255,0.7);")))
+                self._lines.addWidget(holder)
+                if score.problem:
+                    self._lines.addWidget(text(score.problem, f"font-size: 11px; color: {WARNING.name()};", wrap=True))
+        except RuntimeError:
+            self._compare.stop()  # the window changed meanwhile
 
 
 class GrantList(Card):
@@ -422,45 +543,68 @@ class SettingsPanel(Glass):
         return self._page(card)
 
     def _ai(self):
-        brain, used, diary, notes, app = Card(), Card(), Card(), Card(), self.app
+        brain, special, used, diary, notes, app = Card(), Card(), Card(), Card(), Card(), self.app
         status = Status(app.post)
         models = {
-            "claude": self._choice("Model", "claudeModel", [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")]),
+            "claude": self._choice("Model", "claudeModel", [("auto", "Auto"), ("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")]),
             "chatgpt": field("chatgptModel", "Automatic", "Model"),
-            "local": field("localModel", "gpt-oss:20b", "Model", lambda: recheck.start()),
+            "local": field("localModel", settings.LOCAL_MODEL, "Model", lambda: recheck.start()),
+            "custom": ServiceFields(lambda: recheck.start()),
         }
         recheck = QTimer(self, singleShot=True, interval=800, timeout=status.check)  # once the user has finished typing
         def show():
             for provider, control in models.items():
                 control.setVisible(provider == settings.get("provider"))
-            is_claude = settings.get("provider") == "claude"
+            model_label.setVisible(settings.get("provider") != "custom")
+            can_read = settings.get("provider") in ai.READS_DIARY
+            routes.setVisible(settings.get("provider") == "claude")
             deep.setText("Bigger models and deeper thinking are slower and use more of your plan. For one big job, say “deep dive” in the request: "
-                         + ("it gets the strongest model and helpers working side by side." if is_claude else "it gets the most thinking this model can do."))
+                         + ("it gets the strongest model and helpers working side by side." if settings.get("provider") in ai.HAS_HELPERS else "it gets the most thinking this model can do."))
             reading.setText(f"{settings.name()} looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later "
                             "actions in that conversation need your OK more often. It needs the classic Outlook app, with your accounts in it: the new Outlook "
-                            "doesn't let other programs look in." if is_claude else "This only works with Claude.")
-            reading.setStyleSheet(SMALL if is_claude else f"font-size: 11px; color: {WARNING.name()};")
+                            "doesn't let other programs look in." if can_read else "This only works with Claude.")
+            reading.setStyleSheet(SMALL if can_read else f"font-size: 11px; color: {WARNING.name()};")
             meter.refresh()
-        brain.column.addWidget(self._choice("AI", "provider", [(p, ai.title(p)) for p in ai.PROVIDERS], lambda: (show(), status.check())))
+            chosen = settings.get("provider")
+            if settings.get("backup") == chosen:
+                settings.put("backup", "")
+            empty(others)
+            others.addWidget(self._choice("If it can't answer", "backup", [("", "Any other"), ("none", "None"), *((p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS if p != chosen and ai.is_set_up(p))]))
+        brain.column.addWidget(self._choice("AI", "provider", [(p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS], lambda: (show(), status.check())))
         brain.row("Status", status)
-        brain.column.addWidget(text("Model"))
+        model_label = text("Model")
+        brain.column.addWidget(model_label)
         for control in models.values():
             brain.column.addWidget(control)
+        routes = brain.note("Auto takes Haiku for simple commands and questions, Sonnet for most things, and Opus for big ones such as building or research. In a conversation it only "
+                            "ever moves up. Opus uses much more of your plan.")
         brain.stack("Thinking", self._choice("Thinking", "effort", [("low", "Quick"), ("medium", "Medium"), ("high", "Deep")]))
         deep = brain.note("")
+        brain.column.addWidget(text("If it can't answer"))
+        holder = QWidget()
+        others = column(holder, 0)
+        brain.column.addWidget(holder)
+        brain.note(f"Another AI may stand in, for example when your plan is used up. {settings.name()} asks you first, once in a conversation, because your words then go to "
+                   "another company. A model on this PC needs no OK. Private things never go along.")
         meter = UsageMeter()
         used.column.addWidget(meter)
+        for role, title in routing.ROLES.items():
+            special.row(title, RolePicker(role, title))
+        special.note("Give a kind of work to the AI that does it best. It stays for that conversation and hears what was said, but nothing private. Or say “ask ChatGPT what it thinks” at any time.")
+        rivals = CompareCard(app.post)
         diary.row("Read my calendar", Switch("readCalendar", "Read my calendar"))
         diary.row("Read my email", Switch("readMail", "Read my email"))
         reading = diary.note("")
         notes.row("Remember things", Switch("remember", "Remember things"))
         notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
+        notes.row("Keep private things here", Switch("keepPrivate", "Keep private things here"))
+        notes.note(f"With Ollama and a model on this PC, private things are answered here. Without them, {settings.name()} asks before a private note is sent.")
         if memory.folder().is_dir():
             notes.row("Old note files", Button("Show the old note files", self._show_files, "Show"))
             notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "
                        "and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
         show()
-        return self._page(brain, used, diary, notes)
+        return self._page(brain, special, used, rivals, diary, notes)
 
     def show_private(self):
         """It can also be switched by voice and from the menu."""
@@ -890,6 +1034,8 @@ class Onboarding(QWidget):
         question("Which AI should I use?")
         status = Status(app.post)
         for provider, (title, detail) in ai.PROVIDERS.items():
+            if provider == "custom":
+                continue  # it needs an address, which has its place in the settings
             choice = self.Choice(title, detail)
             choice.setChecked(settings.get("provider") == provider)
             choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check()))
@@ -950,11 +1096,13 @@ class MainWindow(QMainWindow):
             for button, other in [(self.activity_button, self.memory_button), (self.memory_button, self.activity_button)]:
                 button.toggled.connect(lambda on, other=other: (on and other.setChecked(False), show()))
             self.update_button = Button("Update Eris", self._update, "Update…", hint="Opens PowerShell and installs it. Eris restarts.")
+            self.problem_button = Button("Problem with the AI", self._solve, "Problem…", color=lambda: WARNING)
             header = QHBoxLayout()
             header.setSpacing(8)
             left_side = QWidget()
             left_side.setFixedWidth(6 * 36 + 5 * 8)  # as wide as the buttons, so that the name sits in the middle
             QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
+            left_side.layout().addWidget(self.problem_button, 0, Qt.AlignmentFlag.AlignLeft)
             left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
             header.addWidget(left_side)
             header.addWidget(self.title, 1)
@@ -965,6 +1113,7 @@ class MainWindow(QMainWindow):
             for name, icon, drawer, key in [("Conversation", "chat", left, "showChat"), ("Settings", "sliders", right, "showSettings")]:
                 button = toggle(name, icon)
                 button.setChecked(settings.get(key))
+                self.settings_button = button  # the last one
                 button.toggled.connect(lambda on, d=drawer, k=key: (settings.put(k, on), d.slide(on)))
                 header.addWidget(button)
             lines.addLayout(header)
@@ -986,6 +1135,13 @@ class MainWindow(QMainWindow):
         if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends, and timers are lost.", "Update"):
             updates.install()
 
+    def _solve(self):
+        problem = self.app.state.problem
+        if problem and problem[1]:
+            run_in_powershell(problem[1])
+        elif problem:
+            self.settings_button.setChecked(True)
+
     def silent_changed(self):
         if self.stage:
             for control in (self.silent_button, self.settings_panel.silent):
@@ -1000,8 +1156,12 @@ class MainWindow(QMainWindow):
     def _back_to_orb(self):
         if not self.stage:
             return
-        version = self.app.state.update
-        self.update_button.setVisible(bool(version))
+        version, problem = self.app.state.update, self.app.state.problem
+        self.problem_button.setVisible(bool(problem))
+        if problem and self.problem_button.words != problem[0]:
+            self.problem_button.change(words=problem[0])
+            self.problem_button.setToolTip(f"Opens PowerShell and runs: {problem[1]}" if problem[1] else "Open the settings")
+        self.update_button.setVisible(bool(version) and not problem)  # there is room for one
         if version and self.update_button.words != f"Update to {version}…":
             self.update_button.change(words=f"Update to {version}…")
         if self.app.state.phase != "idle":

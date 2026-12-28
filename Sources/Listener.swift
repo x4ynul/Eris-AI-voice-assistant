@@ -144,7 +144,7 @@ enum WakeWord {
     /// True for just "Eris" or "hey Eris", with nothing asked yet.
     static func isAll(of text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> Bool {
         isIn(text, name: name, learned: learned) && remainder(of: text, name: name, learned: learned).split(separator: " ")
-            .allSatisfy { ["hey", "hi", "hello", "ok", "okay", "oh", "um"].contains($0) }
+            .allSatisfy { ["hey", "hi", "hello", "ok", "okay", "oh", "um"].contains($0) || isName(String($0), name: name, learned: learned) }
     }
 }
 

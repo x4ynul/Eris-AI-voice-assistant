@@ -49,6 +49,7 @@ class Approval:
         self.is_long = is_about_note and sum(2 if ord(c) > 0x2FF else 1 for c in detail) > 150
         self.was_announced = False
         self.asked_at = time.monotonic()
+        self.patience = 600  # seconds
         self.shown_at = None  # on screen, so that holding the key can mean it
 
     def reply(self, is_allowed, span=None):

@@ -10,7 +10,7 @@ final class Codex {
 
     init(_ provider: Provider, model: String) {
         self.provider = provider
-        self.model = model.isEmpty && provider == .local ? "gpt-oss:20b" : model
+        self.model = model.isEmpty && provider == .local ? Settings.localModel : model
     }
 
     /// Codex reads settings from the folder it starts in, and those can start programs. So not the workspace, where the AI may write.
@@ -29,9 +29,10 @@ final class Codex {
          "inputSchema": ["type": "object", "properties": inputs.mapValues { ["type": $0] }, "required": needs] as [String: Any]]
     }
 
-    func request(_ message: String) -> Data {
+    func request(_ message: String, picture: Data? = nil) -> Data {
+        let image = picture.map { [["type": "image", "url": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? []
         // An empty list of places here too, or this turn could get one back.
-        Self.line(["id": "turn", "method": "turn/start", "params": ["threadId": thread ?? "", "environments": [Any](), "input": [["type": "text", "text": message]]] as [String: Any]])
+        return Self.line(["id": "turn", "method": "turn/start", "params": ["threadId": thread ?? "", "environments": [Any](), "input": image + [["type": "text", "text": message]]] as [String: Any]])
     }
 
     static func result(of id: String, _ text: String, worked: Bool) -> Data {
@@ -63,62 +64,78 @@ final class Codex {
         guard let result = json["result"] as? [String: Any] else {
             let reason = (json["error"] as? [String: Any])?["message"] as? String ?? ""
             Diagnostics.add("Codex refused", "Codex: \(reason)")
-            return ([.done(error: id == "turn" ? provider.explain(reason) : provider.tooOld)], nil)
+            return (id == "turn" ? provider.failure(reason) : provider.failure(.outdated), nil)
         }
         switch id {
         case "hello": return ([], Self.line(["method": "initialized"]) + Self.line(["id": "config", "method": "config/read", "params": ["includeLayers": false, "cwd": Self.place.path] as [String: Any]]))
         case "config":
-            guard let config = result["config"] as? [String: Any] else { return ([.done(error: provider.tooOld)], nil) }
+            guard let config = result["config"] as? [String: Any] else { return (provider.failure(.outdated), nil) }
             servers = Array((config["mcp_servers"] as? [String: Any] ?? [:]).keys)
+            if model.isEmpty, provider == .custom { return (provider.failure(.noModel), nil) }
             return ([], model.isEmpty ? Self.line(["id": "models", "method": "model/list", "params": [String: Any]()]) : start(model))
         case "models":
             let usual = (result["data"] as? [[String: Any]])?.first { $0["isDefault"] as? Bool == true }?["model"] as? String
-            return usual.map { ([], start($0)) } ?? ([.done(error: provider.tooOld)], nil)
+            return usual.map { ([], start($0)) } ?? (provider.failure(.outdated), nil)
         case "thread":
             // Only an answer that names no place to work proves that Codex has no hands of its own.
-            guard let started = result["thread"] as? [String: Any], let id = started["id"] as? String, (started["environments"] as? [Any])?.isEmpty == true else { return ([.done(error: provider.tooOld)], nil) }
+            guard let started = result["thread"] as? [String: Any], let id = started["id"] as? String, (started["environments"] as? [Any])?.isEmpty == true else { return (provider.failure(.outdated), nil) }
             thread = id
             return ([.ready], nil)
         default: return ([], nil)
         }
     }
+    /// Some kinds come with details, as the only key of an object.
+    private static func code(_ error: Any?) -> String? {
+        let info = (error as? [String: Any])?["codexErrorInfo"]
+        return info as? String ?? (info as? [String: Any])?.keys.first
+    }
     private var servers: [String] = []
+    private var retries = 0
 
     private func start(_ model: String) -> Data {
         let off = Dictionary(uniqueKeysWithValues: servers.map { ($0, ["enabled": false]) })
         // Not saved and never resumed: a resumed conversation gets a place to work back.
         return Self.line(["id": "thread", "method": "thread/start", "params": [
             "model": model, "cwd": Self.place.path, "ephemeral": true, "environments": [Any](), "dynamicTools": Self.tools,
+            // In place of four pages about being a coding agent, sent with every request.
+            "baseInstructions": "You are a voice assistant. Follow the developer's instructions.",
             "approvalPolicy": "untrusted", "sandbox": "read-only", "config": ["mcp_servers": off]] as [String: Any]])
     }
 
     private func events(_ method: String, _ details: [String: Any]) -> [BrainEvent] {
         let item = details["item"] as? [String: Any], isOwn = details["threadId"] as? String == thread // and not of a helper
         switch method {
-        case "turn/started": return isOwn ? thread.map { [.session($0)] } ?? [] : []
+        case "turn/started":
+            retries = 0
+            return isOwn ? thread.map { [.session($0)] } ?? [] : []
         case "item/agentMessage/delta": return isOwn ? (details["delta"] as? String).map { [.delta($0)] } ?? [] : []
         case "item/completed" where item?["type"] as? String == "agentMessage": return isOwn ? (item?["text"] as? String).map { [.text($0)] } ?? [] : []
         case "item/started":
             switch item?["type"] as? String {
             case "webSearch": return [.step(Step(id: "", tool: "WebSearch", input: ["query": item?["query"] as? String ?? ""])), .tool("Searching the web")]
             // It should have no way to do these. If it does, the lock has failed.
-            case "commandExecution", "fileChange": return [.done(error: "\(provider.title) tried to act without asking me, so I stopped it.")]
-            case "mcpToolCall" where item?["server"] as? String != "codex": return [.done(error: "\(provider.title) tried to act without asking me, so I stopped it.")]
+            case "commandExecution", "fileChange": return provider.failure(.unsafe)
+            case "mcpToolCall" where item?["server"] as? String != "codex": return provider.failure(.unsafe)
             default: return []
             }
         case "thread/tokenUsage/updated":
             // New tokens only: what is read again from the cache hardly counts.
             let last = (details["tokenUsage"] as? [String: Any])?["last"] as? [String: Any]
             func count(_ key: String) -> Int { last?[key] as? Int ?? 0 }
-            return [.used(tokens: max(0, count("inputTokens") - count("cachedInputTokens") + count("outputTokens")))]
+            let new = max(0, count("inputTokens") - count("cachedInputTokens") + count("outputTokens"))
+            return [.used(tokens: new, cost: provider == .custom ? Service.cost(read: count("inputTokens"), written: count("outputTokens")) : nil), .size(new: new, all: isOwn ? count("inputTokens") : 0, id: "")]
         case "error" where isOwn:
             let reason = (details["error"] as? [String: Any])?["message"] as? String ?? ""
-            if reason.contains("401") { return [.done(error: provider.explain(reason))] } // it would retry for 20 seconds
+            if let trouble = Trouble.sort(reason, code: Self.code(details["error"])), [.signedOut, .limit, .noModel].contains(trouble) { return provider.failure(trouble) } // it would retry for 20 seconds
+            if Trouble.sort(reason, code: Self.code(details["error"])) == .unreachable { // it would wait for the network for ever
+                retries += 1
+                if retries > (provider.needsInternet ? 2 : 0) { return provider.failure(.unreachable) }
+            }
             return details["willRetry"] as? Bool == true ? [.tool("Trouble connecting. Trying again…")] : []
         case "turn/completed" where isOwn:
             let turn = details["turn"] as? [String: Any], error = turn?["error"] as? [String: Any]
             if turn?["status"] as? String == "completed" { return [.done(error: nil)] }
-            return [.done(error: provider.explain(error?["codexErrorInfo"] as? String == "unauthorized" ? "401" : error?["message"] as? String ?? "Something went wrong."))]
+            return provider.failure(error?["message"] as? String ?? "Something went wrong.", code: Self.code(error))
         default: return []
         }
     }

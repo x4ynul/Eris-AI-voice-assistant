@@ -194,7 +194,7 @@ def check():
             forget(["../C--a-b", "", None])
             files.finish()
             with mock.patch.object(brain, "Link", lambda provider, arguments, session, post: SimpleNamespace(session=session)):
-                assert eris._connect(False).session is None  # what was deleted is not resumed
+                assert eris._connect(False, "claude").session is None  # what was deleted is not resumed
             left = lambda: sorted(file.name for file in place.rglob("*") if file.is_file())
             assert left() == [f"{other}.jsonl"], left()
             talks.add_session(other, talk)  # it began after the conversation was deleted

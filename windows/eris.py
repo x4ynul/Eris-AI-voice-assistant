@@ -1,12 +1,13 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
-import re, sys, tempfile, threading, time
+import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, codex, diary, files, guard, holdkey, log, look, memory, permissions, portable, privacy, quick, settings, talks, updates, usage, voices, wakeword
+import activity, box, brainview, codex, compare, diary, files, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, talks, updates, usage, voices, wakeword
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
+import provider as ai
 
 
 def complete_sentences(text):
@@ -57,7 +58,7 @@ def self_check():
     assert parse('{"type":"result","is_error":false,"result":"Hi"}') == [("done", None)]
     assert parse('{"type":"result","is_error":true,"result":"boom"}') == [("done", "boom")]
     assert parse('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}') == [("delta", "Hi")]
-    assert "overloaded" in parse('{"type":"result","is_error":true,"result":"API Error: 529 {}"}')[0][1]
+    assert "overloaded" in parse('{"type":"result","is_error":true,"result":"API Error: 529 {}"}')[-1][1]
     assert "opus" in arguments("claude", "", deep=True)
     theirs = arguments("chatgpt", 'Say "hi"\\')
     assert theirs[:2] == ["codex", "app-server"] and "features.shell_tool=false" in theirs and r'developer_instructions="Say \"hi\"\\"' in theirs
@@ -68,6 +69,8 @@ def self_check():
     assert parse("not json") == parse("[]") == []
     assert parse('{"type":"result","is_error":false,"usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13}}'
                  ) == [("used", 37), ("done", None)]
+    assert parse('{"type":"assistant","message":{"id":"m","usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13},"content":[]}}'
+                 ) == [("size", (37, 3158, "m"))]
     assert parse('{"type":"control_response","response":{"subtype":"success","request_id":"guard"}}') == [("ready", None)]
     assert parse('{"type":"control_request","request_id":"7","request":{"subtype":"hook_callback","input":{"tool_name":"PowerShell","tool_input":{"command":"dir"}}}}'
                  ) == [("step", guard.Step("7", "PowerShell", {"command": "dir"}))]
@@ -116,8 +119,13 @@ def self_check():
         assert [(n.name, n.also, n.facts) for n in memory.everything()] == [("Rexy", ["my dog"], "Collie.\nFive.")]
         memory.close()
         memory.folder, settings.folder = real
+    health.check_words()
+    routing.check()
+    service.check()
+    compare.check()
     memory.check()
     portable.check()
+    brainview.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
         assert memory.visible(reply, is_complete=True) == "", reply
@@ -175,6 +183,11 @@ def hear(path):
             pass
 
 
+def answers(user):
+    """What she says when she hears only her name."""
+    return [f"Yes, {user}?", f"I'm here, {user}.", f"At your service, {user}."] if user else ["Yes?", "I'm here.", "I'm listening."]
+
+
 def main():
     from PySide6.QtCore import QObject, QTimer, Qt, Signal
     from PySide6.QtGui import QIcon
@@ -195,6 +208,7 @@ def main():
         deep_next = False  # the next request is one: "deep dive" was said on its own, or its button pressed
         is_confirming = False  # the key is being held to allow something
         update = None  # a newer version
+        problem = None  # with the AI in use: what to show, and the command that solves it if there is one
 
         def __init__(self):
             super().__init__()
@@ -202,6 +216,10 @@ def main():
             self.tasks = []  # running in the background
             self.notes = []  # the long-term memory
             self.acts, self.talks = activity.acts, talks.everything
+
+    def is_offline():
+        network = QNetworkInformation.instance()
+        return bool(network) and network.reachability() == QNetworkInformation.Reachability.Disconnected
 
     class Poster(QObject):
         """Runs functions on the main thread, from any thread."""
@@ -222,6 +240,7 @@ def main():
             self.brain, self.listener, self.speaker = Brain(self.post), Listener(self.post), Speaker(self.post)
             self.timers = quick.Timers(self._ring)
             self.is_listening = self.is_teaching = self.hands_free = self.keep_talking = self.opened_by_charge = False
+            self.last_answer = ""
             self.announcements = []  # answers that arrived while the user was talking or being answered
             self.rings = []  # timers that went off; unlike other news, "stop" doesn't drop them
             self.asked = None  # the approval on screen
@@ -252,6 +271,9 @@ def main():
             self.brain.on_background_change = self._tasks_changed
             self.brain.on_memory_change = self.refresh_notes
             self.brain.on_approvals_change = self._approvals_changed
+            self._checked_ai, self._checked_at = None, 0.0
+            self.brain.is_offline = is_offline
+            health.on_change = self._show_health
             activity.on_change = lambda: self._set("acts", activity.acts)
             activity.on_take_back = self.refresh_notes
             activity.tidy()
@@ -303,6 +325,27 @@ def main():
             settings.flush()
             for part in (self.listener, self.brain, self.speaker, self.timers):
                 part.check()
+            self._check_ai()
+
+        def _check_ai(self):
+            """Finds out whether the AI can answer before the user needs it."""
+            provider = settings.get("provider")
+            if provider not in ai.PROVIDERS or not settings.get("onboarded"):
+                return
+            now = provider, settings.get(provider + "Model"), provider == "custom" and (settings.get("serviceAddress"), service.changes)
+            is_waiting = any(known.command is not None for known in health.problems.values()) and self.window.isVisible()  # the user may be solving it in PowerShell
+            if now != self._checked_ai or is_waiting and time.monotonic() - self._checked_at > (30 if health.problem("custom") else 8):
+                self._checked_ai, self._checked_at = now, time.monotonic()
+                health.check(provider, self.post)
+                if provider != "local" and ai.find("ollama"):
+                    health.check("local", self.post)  # for what is private
+                if provider != "custom" and service.is_here():
+                    health.check("custom", self.post)
+            self._show_health()
+
+        def _show_health(self):
+            if (notice := health.notice(settings.get("provider")) if settings.get("provider") in ai.PROVIDERS else None) != self.state.problem:
+                self._set("problem", notice)
 
         def look_for_updates(self):
             updates.look(self.post, lambda version: self._set("update", version))
@@ -657,7 +700,9 @@ def main():
             if self.was_called:
                 words = wakeword.corrected(words)
             activity.reached("transcript")
-            if not words:
+            if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.approvals and not self.is_silent:
+                self._answer_call()
+            elif not words:
                 self.state.deep_next = False
                 if self.brain.approvals:
                     self.settle()
@@ -673,6 +718,8 @@ def main():
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
                 self.settle(0)  # "Stop it, Tom" silences it, but was meant for someone else
+            elif self.was_called and not wakeword.is_in(words) and len(wakeword.words(words).split()) <= 2 and not self.brain.approvals and not self.is_silent:
+                self._answer_call()  # it woke her, so it was the name, only spelled differently in the end
             elif self._look(words):
                 return
             elif thinking.is_only_deep_dive(words):
@@ -681,6 +728,13 @@ def main():
                 self.keep_talking = not self.is_silent
             else:
                 self.ask(words)
+
+        def _answer_call(self):
+            """Only the name was said, so she says that she is there, and then waits for the request."""
+            self.last_answer = random.choice([one for one in answers(settings.get("userName").strip()) if one != self.last_answer])
+            self.show("speaking", self.last_answer)
+            self.keep_talking = True
+            self.speaker.say(self.last_answer, is_kept=True)
 
         def typed(self, words):
             """Returns False if the request was turned down."""
@@ -736,8 +790,6 @@ def main():
                 return False
             self._fall_silent()
             wanted = self.looking
-            if settings.get("provider") != "claude":
-                return self._refuse_to_look(words, "I can only look at windows when I'm using Claude.")
             self.show("thinking", words, replacing=typed)
 
             def taken(picture, app):
@@ -746,7 +798,13 @@ def main():
                 if picture is None:
                     return self._refuse_to_look(words, app)
                 activity.add(words, "Looked at a window", app)
-                self.ask(words, typed, (picture, app))
+                if self.brain.provider_for(words) in ai.SEES_PICTURES and health.ready <= ai.SEES_PICTURES:
+                    return self.ask(words, typed, (picture, app, None))
+
+                def read():
+                    text = look.text(picture)
+                    self.post(lambda: self.looking == wanted and self.ask(words, typed, (picture, app, text)))
+                threading.Thread(target=read, daemon=True).start()
             try:
                 look.take([int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()], taken)
             except OSError as problem:
@@ -862,20 +920,19 @@ def main():
             running = [job for job in (self.brain.foreground, *self.brain.background) if job and not job.is_cut]  # one that was talked over is over
             if len(running) >= settings.mode()["requests"]:
                 return self._refuse(words, typed, settings.mode()["refusal"])
-            network = QNetworkInformation.instance()
-            if settings.get("provider") != "local" and network and network.reachability() == QNetworkInformation.Reachability.Disconnected:
+            if ai.needs_internet(self.brain.provider_for(words)) and is_offline() and not self.brain.can_stay_here():
                 return self._refuse(words, typed, "I can't reach the internet right now.")
             if not self.is_silent:
                 self.speaker.warm()
             if talks.is_old() and not (self.brain.foreground or self.brain.background or self.brain.approvals):
                 self._clear_log()  # the old conversation stays in the list
-            recent = "\n".join(f"{'User' if entry.from_user else 'You'}: {entry.text[:500]}" for entry in self.state.log[-8:] if not entry.is_secret or settings.stays_here())
+            log = list(self.state.log)
             is_private = any(entry.is_private for entry in self.state.log)
-            self._add(Entry(True, words))
+            self._add(Entry(True, words, ai=ai.company(self.brain.provider_for(words))))
             deep = self.state.deep_next or thinking.asks_for_deep_dive(words)
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
-            job = self.brain.ask(words, recent, lambda *event: self._handle(*event, typed=typed), deep, is_private, picture)
+            job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
             self._step_aside(job, 15000)
             return True
@@ -893,7 +950,7 @@ def main():
 
         def _note(self, words, job):
             """Adds an answer. Another conversation may be on screen by the time it arrives."""
-            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret)
+            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, ai=job.link.company)
             if job.screen == talks.screen or job.talk == talks.current:
                 if job.talk != talks.current:
                     talks.leave_out(entry)  # its question was deleted, or never saved
@@ -927,6 +984,8 @@ def main():
                 # Only long work shows its steps.
                 if not (job.is_background or self.is_listening or self.speaker.is_speaking or self.brain.approvals) and time.monotonic() - job.started > 8:
                     self.show("thinking", value)
+            elif kind == "trouble":
+                pass
             elif kind == "ask":
                 if self.state.phase != "asking" and (job is self.brain.foreground or self.state.phase == "idle"):
                     self.ask_for_consent()
@@ -993,6 +1052,9 @@ def main():
         def _spoken(self):
             if self.state.phase == "asking" or self.ask_for_consent():
                 self.update_standby()
+            elif self.speaker.is_answering:
+                self.keep_talking = False
+                self.listen(hands_free=True)
             elif self.brain.foreground:
                 self._set("phase", "thinking")
                 self.update_standby()

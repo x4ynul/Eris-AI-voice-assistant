@@ -65,11 +65,11 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 
 | To | Do this |
 |---|---|
-| Wake it by name | Switch on **Wake on "Eris"** at first launch or in the settings, then say any sentence with its name in it: "What's the weather like, Eris?" |
+| Wake it by name | Switch on **Wake on "Eris"** at first launch or in the settings, then say any sentence with its name in it: "What's the weather like, Eris?" Or say only the name: it answers, and then you ask |
 | Wake it by keyboard | Hold either Option (⌥) key, or Ctrl on Windows, for two seconds, then talk |
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
 | Interrupt | Press ⌃⌘⎋ (Ctrl+Alt+Esc on Windows) anywhere to stop everything. Or click the orb, press Escape in the command centre, or hold the key and say "be quiet". "Stop" ends everything, including background work. To end one task, say "cancel the research". With the wake word on, you can also talk over it (on Windows, switch on **Talk over it** first): say its name and your request, or just "stop". While it speaks, "stop" only ends the talking, and "stop everything" ends background work too. Other people who say "stop" or a name like Iris can interrupt it as well |
-| Show it something (Claude) | "Look at this", "what's on my screen?", "explain this error". It gets one picture of the window in front. After that, more actions in the same conversation need your OK |
+| Show it something (every AI) | "Look at this", "what's on my screen?", "explain this error". Claude and ChatGPT get one picture of the window in front; a local model gets the text in it. After that, more actions in the same conversation need your OK |
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
 | Get its best work | Say "deep dive" in the request, or press **Deep dive** beside the text box before you ask. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
@@ -97,8 +97,19 @@ If it does not react to its name, press **Teach…** in the settings, under List
 | Claude | [Claude Code](https://code.claude.com) | Your Claude account |
 | ChatGPT | [Codex](https://github.com/openai/codex) | Your ChatGPT account |
 | Local | [Ollama](https://ollama.com) through Codex | Nobody, but it needs a capable computer |
+| Other | A service of your own through Codex: any address that speaks OpenAI's "Responses", such as LM Studio on your computer or OpenRouter | Whoever runs it |
 
-Each one is a separate command-line agent with its own login. Eris never sees your password or API key.
+Claude and ChatGPT are command-line agents with their own login, so Eris never sees those passwords. For **Other** you enter the address, the model and, if it needs one, a key in the settings under **AI**. The key is kept in your Mac's keychain, or sealed by Windows, and goes only to that address. Without encryption (`http://`), only addresses on your computer or home network are accepted.
+
+You can change the AI in the middle of a conversation: Eris passes on what was said, up to the first private thing. Under **AI** you can also set:
+
+- **Auto**, for Claude: a small model for easy questions, the usual one for most, the largest for hard ones. It answers faster and uses less of your plan.
+- **If it can't answer**: another AI can stand in, for example when your plan is used up. Eris asks first, because your words then go to another company. A model on your own computer needs no OK.
+- **Coding, Research, Writing**: give each kind of work to the AI that does it best. Or say "ask ChatGPT what it thinks" at any time.
+- **Keep private things here**: if a model on your computer is ready, it answers what is private. On a Mac with macOS 26 and Apple Intelligence, Apple's own model answers simple questions about your private notes.
+- **Compare your AIs**: the same six short questions to each, with the result, the time and the tokens. The usage per AI is shown there too, with an estimated cost for those that charge by use.
+
+A long conversation goes on in a fresh connection with a short summary, which saves tokens. In Eco and Balanced mode, Eris asks before one request uses very many.
 
 ## Safety and privacy
 
@@ -135,7 +146,7 @@ ChatGPT and local models run without tools of their own. They can only ask the a
 - With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. This works only with Claude. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web.
 - What it remembers is stored in a database on your computer, `memory.db` in `~/Library/Application Support/Eris` or `%LOCALAPPDATA%\Eris`. Private notes in it are encrypted. The key is in your Mac's keychain; on Windows, Windows keeps it for your account. Other programs that run under your account could still ask for it. The other notes are not encrypted. Up to version 1.2.4, notes were text files in `~/Eris/memory`. They are copied into the database at the first start and stay as they are, so a note that you make Eris forget is still in its old file until you delete that. Your AI needs your OK to read those files. Every note shows where it came from and how sure Eris is. Once your AI has read a page, a file, a message or a window in a conversation, notes in that conversation wait for your OK, unless they only repeat what you said yourself. Notes that fit a request, and a list of up to 60 note names, are sent to your AI. A private note is different: an AI on the internet hears only that there is one, not its name or what it says, and needs your OK each time to read it. A model that runs on your own computer may read it without asking. This protects the note, not the conversation: what you tell an AI on the internet has reached it already, and saved conversations are not encrypted. The file that **Export…** makes is not encrypted either, so private notes are only in it if you choose that. Import only files that you trust. Turn this off with **Remember things** in the settings.
 - With the wake word on, the microphone stays on. Listening for the name happens only on your computer.
-- When you ask it to look at something, one picture of the front window goes to Claude. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. On a Mac, macOS asks for Screen Recording permission the first time.
+- When you ask it to look at something, one picture of the front window goes to the AI you use, Claude or ChatGPT. A local model gets only the text in it, which your computer reads itself, so nothing leaves it. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. An AI service of your own also gets only the text; it goes to wherever that service runs. On a Mac, macOS asks for Screen Recording permission the first time.
 - What you ask is sent to the AI you chose, which may keep a record. Claude Code also saves conversations on your computer.
 - Eris checks only whether the talk key is held on its own. It never records what you type. See [HoldKey.swift](Sources/HoldKey.swift) and [holdkey.py](windows/holdkey.py).
 - The installers check each download against a checksum: the app against the one GitHub recorded when it was uploaded, and the voice and every Python package against those in this repository. That stops damaged or swapped files, but not someone who has taken over this GitHub account. Only signed releases would, and those need a paid certificate.

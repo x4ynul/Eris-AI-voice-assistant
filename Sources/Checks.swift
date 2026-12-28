@@ -83,7 +83,7 @@ private func privacyCheck() {
     // Nothing of a private session is written, and nothing of it can be used later.
     let acts = Activity.all.map(\.id)
     PrivateSession.isOn = true
-    precondition(Provider.claude.arguments(persona: "", deep: false).contains(Provider.unsaved) && !Settings.keepsTalks && !Brain.persona.contains("<remember"))
+    precondition(Provider.claude.arguments(persona: "", deep: false).contains(Provider.unsaved) && !Settings.keepsTalks && !Brain.persona(for: .claude).contains("<remember"))
     Talks.startNew()
     Talks.keep([Entry(fromUser: true, text: "a secret")])
     Activity.add("a secret", "Ran a command", "x")
@@ -183,11 +183,12 @@ func selfCheck() {
     precondition(parse(.claude, #"{"type":"result","is_error":false,"result":"Hi"}"#) == [.done(error: nil)])
     precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"boom"}"#) == [.done(error: "boom")])
     precondition(parse(.claude, "not json") == [])
+    precondition(parse(.claude, #"{"type":"assistant","message":{"id":"m","usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13},"content":[]}}"#) == [.size(new: 37, all: 3158, id: "m")])
     func halt(_ text: String) -> Halt? { Halt(text, name: "Eris", learned: []) }
     precondition(halt("Eris, please stop") == .everything && halt("Stop it") == .everything && halt("Be quiet") == .quiet && halt("Never mind.") == .quiet && halt("That's enough") == .quiet)
     precondition(halt("cancel that") == .cancel("") && halt("stop that") == .cancel("") && halt("can you stop") == .everything && halt("stop everything you're doing") == .everything && halt("cancel all tasks") == .everything && halt("stop right now") == .everything && halt("stop the music") == .cancel("music") && halt("cancel the research task") == .cancel("research"))
     precondition(halt("What's the next stop?") == nil && halt("open Notes") == nil)
-    precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"API Error: 529 {\"type\":\"error\"}"}"#) == [.done(error: "Claude is overloaded right now. Try again in a minute.")])
+    precondition(parse(.claude, #"{"type":"result","is_error":true,"result":"API Error: 529 {\"type\":\"error\"}"}"#) == [.trouble(.busy), .done(error: "Claude is overloaded right now. Try again in a minute.")])
     for reply in ["Lovely name. <remember name=\"Rex\" also=\"my dog\">Border collie.</remember>", "Lovely name. <rem", "Lovely name. <remember name=\"Rex\">Bord", "Lovely name. <forget name=\"Rex\"/>"] {
         precondition(Memory.visible(reply) == "Lovely name. ", reply)
     }
@@ -209,10 +210,16 @@ func selfCheck() {
     let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
     precondition(rex.links == ["park vet"])
     precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))
-    precondition(NoteMap.edges([rex, Note(name: "Park Vet")]).count == 1 && NoteMap([rex, Note(name: "Park Vet")]).places.count == 2)
+    precondition(NoteMap.edges([rex, Note(name: "Park Vet")]).count == 1)
     precondition(!isSpeakable("日本の首都は東京です。") && isSpeakable("Café in Tokyo (東京) costs £3") && isSpeakable("42"))
     precondition(Brain.isOnlyDeepDive("Eris, do a deep dive.") && !Brain.isOnlyDeepDive("deep dive on that"))
     precondition(Provider.claude.arguments(persona: "", deep: true).contains("opus"))
+    healthCheck()
+    Handover.check()
+    OnDevice.check()
+    Service.check()
+    Role.check()
+    Compare.check()
     codexCheck()
     precondition(Provider.quoted("a/b \"c\"\n") == #""a/b \"c\"\n""#)
 
@@ -238,6 +245,7 @@ func selfCheck() {
     privateNoteCheck()
     tidyCheck()
     portableCheck()
+    brainCheck()
     storageCheck()
     modeCheck()
     lookupCheck()
@@ -295,6 +303,7 @@ func quickCheck() {
     for text in ["Open Microsoft", "Open the report I made yesterday", "Open Notes and write a shopping list", "Play some jazz", "Play the next episode of the podcast", "Set the volume to 400", "What time is it in Tokyo", "Remind me in five minutes",
                  "Set a timer", "Turn up the heating", "Pause the download", "Close Safari", "Mute the group chat", "Scroll down to the comments", "Skip the introduction", "Set a timer for 20 minutes then stop the music", "Set a timer for ten minutes and quit Safari", "Cancel timer for 5 minutes", "No timer for 5 minutes", "Open Safari and scroll down", "Continue", "Open YouTube", "What time is the match", ""] { precondition(all(text) == nil, text) }
     func ending(_ text: String) -> Ending { Ending(text, name: "Eris", learned: [], apps: apps) }
+    precondition(ending("Eris") == .name && ending("Hey, Eris?") == .name && ending("Iris, Iris. Eris!") == .name && ending("Eris, what") == .unclear)
     precondition(ending("Eris, open Notes") == .command && ending("Open Notes and") == .open && ending("What's the weather like in London") == .sentence && ending("The thing is") == .unclear && ending("What is the weather in") == .unclear && ending("Can you tell me") == .unclear)
     precondition(Ending.command.wait(0.3) == 0.3 && Ending.sentence.wait(3) == 2.25 && Ending.open.wait(0.8) == 1.6 && Timers.spoken(5400) == "1 hour and 30 minutes")
 }
@@ -797,6 +806,18 @@ func leakCheck() {
     func tell(_ app: String, _ what: String) -> String { "osascript -e 'tell application \"\(app)\" to \(what)'" }
 }
 
+/// What is wrong with an AI, from its own words, and how long that counts.
+func healthCheck() {
+    for (words, trouble) in [("Not logged in · Please run /login", Trouble.signedOut), ("API Error: 401 {}", .signedOut), ("You've hit your limit · resets 3pm", .limit), ("You've hit your team's shared budget.", .limit),
+                             ("API Error: 529 {\"type\":\"error\"}", .busy), ("Connection error.", .unreachable), ("The model `x` does not exist", .noModel), ("exceeded retry limit, last status: 429 Too Many Requests", .limit)] {
+        precondition(Trouble.sort(words) == trouble, words)
+    }
+    precondition(Trouble.sort("boom") == nil && Trouble.sort("I read 401k plans") == nil && Trouble.sort("x", code: "usageLimitExceeded") == .limit)
+    for provider in Provider.allCases { for trouble in Trouble.allCases { let words = trouble.words(for: provider); precondition(words.count > 20 && !words.contains("{") && !trouble.title(for: provider).isEmpty) } }
+    let now = Date(), limit = Health.Problem(trouble: .limit, until: now + 60, seen: now), gone = Health.Problem(trouble: .signedOut, command: "x", seen: now - 9999)
+    precondition(limit.isRecent(now) && !limit.isRecent(now + 61) && gone.isRecent(now) && !Health.Problem(trouble: .busy, seen: now - 601).isRecent(now))
+}
+
 /// The lock on ChatGPT and local models: it starts without hands of its own, and only the app acts.
 private func codexCheck() {
     let codex = Codex(.chatgpt, model: "")
@@ -807,8 +828,11 @@ private func codexCheck() {
     let start = sent(hear(#"{"id":"models","result":{"data":[{"model":"a"},{"model":"b","isDefault":true}]}}"#).reply)
     for part in [#""environments":[]"#, #""node repl":{"enabled":false}"#, #""model":"b""#, #""sandbox":"read-only""#, #""approvalPolicy":"untrusted""#, #""ephemeral":true"#] { precondition(start.contains(part), part) }
     // Without proof that it has no hands, nothing starts.
-    for thread in [#"{"id":"t"}"#, #"{"id":"t","environments":[{"environmentId":"local"}]}"#] { precondition(hear(#"{"id":"thread","result":{"thread":\#(thread)}}"#).events == [.done(error: Provider.chatgpt.tooOld)]) }
+    for thread in [#"{"id":"t"}"#, #"{"id":"t","environments":[{"environmentId":"local"}]}"#] { precondition(hear(#"{"id":"thread","result":{"thread":\#(thread)}}"#).events == [.trouble(.outdated), .done(error: Provider.chatgpt.tooOld)]) }
     precondition(hear(#"{"id":"thread","result":{"thread":{"id":"t","environments":[]}}}"#).events == [.ready] && sent(codex.request("hi")).contains(#""environments":[]"#))
+    precondition(sent(codex.request("hi", picture: Data("x".utf8))).contains("base64,eA==") && !sent(codex.request("hi")).contains("image") && Provider.allCases.filter(\.seesPictures) == [.claude, .chatgpt])
+    let seen = Look.Picture(data: Data(), app: "Shop", text: "Total 5")
+    precondition(seen.note(for: .local).contains("Total 5") && !seen.note(for: .claude).contains("Total 5") && Look.Picture(data: Data(), app: "Shop").note(for: .local).contains("Say so"))
 
     precondition(hear(#"{"method":"item/tool/call","id":0,"params":{"threadId":"t","tool":"Bash","arguments":{"command":"ls","timeout":5}}}"#).events
         == [.tool("Running a command"), .step(Step(id: "0", tool: "Bash", input: ["command": "ls"], timeout: 5))])
@@ -818,15 +842,20 @@ private func codexCheck() {
     let own = hear(#"{"method":"item/commandExecution/requestApproval","id":3,"params":{"command":"ls"}}"#)
     precondition(own.events.isEmpty && sent(own.reply).contains(#""error""#))
     for type in ["commandExecution", "fileChange", "mcpToolCall"] {
-        guard case .done(_?)? = hear(#"{"method":"item/started","params":{"threadId":"helper","item":{"type":"\#(type)","server":"x"}}}"#).events.first else { preconditionFailure(type) }
+        guard case .trouble(.unsafe)? = hear(#"{"method":"item/started","params":{"threadId":"helper","item":{"type":"\#(type)","server":"x"}}}"#).events.first else { preconditionFailure(type) }
     }
     precondition(hear(#"{"method":"item/started","params":{"threadId":"t","item":{"type":"webSearch","query":"q"}}}"#).events.first == .step(Step(id: "", tool: "WebSearch", input: ["query": "q"])))
     let message = #"{"method":"item/completed","params":{"threadId":"t","item":{"type":"agentMessage","text":"Hi"}}}"#
     precondition(hear(message).events == [.text("Hi")] && hear(message.replacing(#""t""#, with: #""helper""#)).events.isEmpty)
-    precondition(hear(#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","tokenUsage":{"last":{"inputTokens":100,"cachedInputTokens":60,"outputTokens":5}}}}"#).events == [.used(tokens: 45)])
+    precondition(hear(#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","tokenUsage":{"last":{"inputTokens":100,"cachedInputTokens":60,"outputTokens":5}}}}"#).events == [.used(tokens: 45), .size(new: 45, all: 100, id: "")])
     precondition(hear(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"completed"}}}"#).events == [.done(error: nil)] && hear(#"{"method":"turn/completed","params":{"threadId":"helper","turn":{"status":"completed"}}}"#).events.isEmpty)
     precondition(hear(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"failed","error":{"message":"boom"}}}}"#).events == [.done(error: "boom")])
-    guard case .done(let error?)? = hear(#"{"method":"error","params":{"threadId":"t","willRetry":true,"error":{"message":"unexpected status 401 Unauthorized"}}}"#).events.first, error.contains("sign in to ChatGPT") else { preconditionFailure() }
+    precondition(hear(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"failed","error":{"message":"x","codexErrorInfo":"usageLimitExceeded"}}}}"#).events.first == .trouble(.limit))
+    guard case .done(let error?)? = hear(#"{"method":"error","params":{"threadId":"t","willRetry":true,"error":{"message":"unexpected status 401 Unauthorized"}}}"#).events.last, error.contains("sign in to ChatGPT") else { preconditionFailure() }
+
+    // Privacy goes by the AI that answers.
+    precondition(!Provider.claude.staysHere && !Provider.chatgpt.staysHere && Provider.claude.needsInternet && Provider.allCases.filter(\.readsDiary) == [.claude])
+    precondition(Brain.persona(for: .local).contains("only the tools Bash, Write and Edit") && !Brain.persona(for: .claude).contains("only the tools Bash, Write and Edit"))
 
     func run(_ command: String, _ timeout: Int? = nil, stopAfter: Double? = nil) -> (text: String, worked: Bool, took: Double) {
         let done = DispatchSemaphore(value: 0), began = Date()

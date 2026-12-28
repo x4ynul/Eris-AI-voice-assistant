@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 
 /// The voice only knows English; other scripts come out as long nonsense.
 func isSpeakable(_ text: String) -> Bool {
@@ -46,10 +47,17 @@ final class Speaker {
         if process?.isRunning != true { startVoice() }
     }
 
-    func say(_ text: String) {
+    /// `isKept` is for short words she says often. Their sound is kept on disk, so they come at once, even while the voice is still loading.
+    func say(_ text: String, isKept: Bool = false) {
         let wasSpeaking = isSpeaking
         saying += " " + text
         defer { if !wasSpeaking { onStart() } }
+        if isKept { isAnswering = true }
+        if isKept, !wasSpeaking, !Settings.silentMode, isSpeakable(text) {
+            let file = Self.file(for: text)
+            if let sound = try? Data(contentsOf: file), Self.isSound(sound), play(sound) { return warm() }
+            if !PrivateSession.isOn { recording = (file, Data()) }
+        }
         if !Settings.silentMode { warm() }
         // Languages without spaces have about two letters to a word.
         unheardWords += max(text.split(separator: " ").count, isSpeakable(text) ? 0 : text.count / 2)
@@ -63,6 +71,7 @@ final class Speaker {
         generation += 1
         (utterances, queue, reading, unheardWords) = (0, [], 0, 0)
         saying = ""
+        (recording, isAnswering) = (nil, false)
         player.stop()
         engine.pause()
         send(["gen": generation])
@@ -125,16 +134,48 @@ final class Speaker {
         guard gen == generation else { return } // stopped since
         if samples.isEmpty {
             utterances -= 1
+            keep()
             return idleIfDone()
         }
+        recording?.sound.append(samples)
+        _ = play(samples)
+    }
+
+    private func play(_ samples: Data) -> Bool {
         let count = samples.count / 4
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return false }
         buffer.frameLength = AVAudioFrameCount(count)
         samples.withUnsafeBytes { _ = memcpy(buffer.floatChannelData![0], $0.baseAddress!, samples.count) }
-        if !engine.isRunning { do { try engine.start() } catch { return } }
+        if !engine.isRunning { do { try engine.start() } catch { return false } }
         queue.append(buffer)
         schedule(buffer)
         player.play()
+        return true
+    }
+
+    private(set) var isAnswering = false // her name; then it is the user's turn, whatever else she is doing
+    private var recording: (file: URL, sound: Data)?
+    static var kept = URL.applicationSupportDirectory.appending(path: "Eris/sounds")
+    static func file(for text: String) -> URL {
+        kept.appending(path: SHA256.hash(data: Data("\(Settings.voice)|\(Settings.pace)|\(text)".utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+    }
+    /// A damaged file could be silent, or very loud.
+    static func isSound(_ data: Data) -> Bool {
+        guard data.count > 9600, data.count < 4_000_000, data.count % 4 == 0 else { return false }
+        let samples = data.withUnsafeBytes { raw in stride(from: 0, to: data.count, by: 4).map { abs(raw.loadUnaligned(fromByteOffset: $0, as: Float.self)) } }
+        return samples.allSatisfy { $0 <= 1.5 } && samples.contains { $0 > 0.01 } // what isn't a number fails the first
+    }
+    private func keep() {
+        guard let (file, sound) = recording else { return }
+        recording = nil
+        guard Self.isSound(sound) else { return }
+        writing.async {
+            let files = FileManager.default
+            // With another voice, speed or name, the old ones are of no use.
+            if let old = try? files.contentsOfDirectory(at: Self.kept, includingPropertiesForKeys: nil), old.count >= 12 { old.forEach { try? files.removeItem(at: $0) } }
+            try? files.createDirectory(at: Self.kept, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try? sound.write(to: file, options: .atomic)
+        }
     }
 
     private func schedule(_ buffer: AVAudioPCMBuffer) {
@@ -166,6 +207,7 @@ final class Speaker {
         onLevel(0)
         engine.pause()
         onIdle()
+        isAnswering = false
     }
 
     /// The captions still show the answer, so leave time to read it. The next reply restarts the voice.
@@ -173,6 +215,7 @@ final class Speaker {
         guard process === p, utterances > 0 else { return }
         if !hasFailed { onFailure() }
         hasFailed = true
+        recording = nil
         utterances = 0
         leaveOnScreen()
     }

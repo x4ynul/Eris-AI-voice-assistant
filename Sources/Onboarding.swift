@@ -68,7 +68,7 @@ struct Onboarding: View {
             }
             question("Which AI should I use?") {
                 VStack(spacing: 8) {
-                    ForEach(Provider.allCases, id: \.self) { choice in
+                    ForEach(Provider.allCases.filter { $0 != .custom }, id: \.self) { choice in
                         Button { provider = choice } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: provider == choice ? "largecircle.fill.circle" : "circle").foregroundStyle(accent)
@@ -114,15 +114,17 @@ struct Onboarding: View {
 struct ProviderStatus: View {
     let provider: Provider
     var model = "" // checked again when it changes
-    @State private var missing: String?
+    @State private var missing: Missing?
     @State private var checked = false
 
     var body: some View {
         Group {
             if !checked {
                 ProgressView().controlSize(.small)
+            } else if let missing, missing.command.isEmpty {
+                Text(missing.trouble.title(for: provider)).font(.system(size: 11)).foregroundStyle(warning)
             } else if let missing {
-                Chip(title: "Set up…", color: warning, symbol: "exclamationmark.triangle.fill") { runInTerminal(missing) }.help(missing)
+                Chip(title: missing.trouble.fix, color: warning, symbol: "exclamationmark.triangle.fill") { runInTerminal(missing.command) }.help(missing.command)
             } else {
                 Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(accent)
             }
@@ -136,12 +138,12 @@ struct ProviderStatus: View {
                     try? await Task.sleep(for: .seconds(2))
                     continue
                 }
-                let step = await Task.detached { [provider] in provider.missingStep() }.value
+                let step = await Task.detached { [provider] in provider.missing() }.value
                 if Task.isCancelled { return }
                 missing = step
                 checked = true
                 if step == nil { return }
-                try? await Task.sleep(for: .seconds(4)) // the user may be finishing it in Terminal
+                try? await Task.sleep(for: .seconds(provider == .custom ? 15 : 4)) // the user may be finishing it in Terminal
             }
         }
     }

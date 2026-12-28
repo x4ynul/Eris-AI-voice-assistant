@@ -74,3 +74,16 @@ The numbers are the tasks in the specification.
 - [x] The memory window: see, correct and delete everything (11, 12, 28, 30, 32)
 - [x] Take it with you: export and import (29, 31)
 - [ ] The release
+
+## Phase 3, step by step
+
+- [x] One common form for every AI, with what each can do (1 to 5, 8, 16)
+- [x] Notice problems early, and say what to do about them (17, 18)
+- [x] Switch the AI without losing the thread (7)
+- [x] A backup AI, with an OK (10)
+- [x] The right model for each request, and private things on this computer (9, 11, 12, 25)
+- [x] Fewer tokens: summaries, limits, a leaner start (13 to 15)
+- [x] A service of the user's own (6, 21)
+- [x] Use, cost and a comparison (19, 20, 22)
+- [x] Specialists (23). Several AIs together (24): only one asked by name, see [decision 21](ARCHITECTURE.md#decisions)
+- [ ] The release

@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         speaker.onIdle = { [weak self] in
             guard let self else { return }
             if self.state.phase == .asking || self.askForConsent() { return self.updateStandby() }
+            if self.speaker.isAnswering { self.keepTalking = false; return self.listen(handsFree: true) }
             if self.brain.foreground != nil { self.state.phase = .thinking; self.updateStandby() } else { self.settle() }
         }
         speaker.onFailure = { [weak self] in
@@ -112,7 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.settle(after: 3)
         }
         DispatchQueue.global(qos: .utility).async { if !Guard.boxHolds { Log.add("the box does not hold") } }
+        network.pathUpdateHandler = { [weak self] in if $0.status == .satisfied { self?.checkAI() } } // also once at the start
         network.start(queue: .main)
+        brain.isOffline = { [network] in network.currentPath.status == .unsatisfied }
+        Health.onChange = { [weak self] in self?.showHealth() }
         Updates.start { [weak self] in self?.state.update = $0 }
         // The installer and a shutdown end the app this way. Quit properly, or a running AI would carry on unseen.
         signal(SIGTERM, SIG_IGN)
@@ -162,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.updateStandby()
             self?.applySilent()
             self?.keepReady()
+            self?.checkAI(onlyIfChanged: true)
         }
         applySilent()
 
@@ -187,6 +192,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if Settings.mode == .performance, Settings.onboarded, !isSilent { speaker.warm() }
     }
     private var mode = Settings.mode
+
+    /// Finds out whether the AI can answer before the user needs it.
+    private func checkAI(onlyIfChanged: Bool = false) {
+        let provider = Settings.provider, now = provider.company + Settings.model(for: provider) + (provider == .custom ? Settings.serviceAddress + "\(Service.changes)" : "")
+        if onlyIfChanged, now == checkedAI { return }
+        checkedAI = now
+        showHealth()
+        // The name of a model may still be being typed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard self?.checkedAI == now, Settings.onboarded else { return }
+            Health.check(provider)
+            if provider != .local, Provider.isInstalled("ollama") { Health.check(.local) } // for what is private
+            if provider != .custom, Service.isHere { Health.check(.custom) }
+        }
+    }
+    private var checkedAI = ""
+    private func showHealth() { state.problem = Health.notice(Settings.provider) }
 
     private func startListening(asks: Bool = true) {
         HoldKey.start(onArm: { [weak self] in self?.armed() }, onRelease: { [weak self] in self?.released() })
@@ -223,6 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func openCentre() {
+        Health.recheck()
         NSApp.setActivationPolicy(.regular) // in the Dock and app switcher only while the window is open
         centre.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -468,7 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.state.level = 0
             if !self.state.caption.isEmpty { self.state.phase = .thinking }
             Diagnostics.began(after: self.listener.quiet)
-            self.listener.finish(within: Ending(self.state.caption) == .command ? 0.6 : 1.5) { [weak self] in self?.heard($0) }
+            self.listener.finish(within: [.name, .command].contains(Ending(self.state.caption)) ? 0.6 : 1.5) { [weak self] in self?.heard($0) }
         }
         quietWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -477,7 +500,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func heard(_ transcript: String) {
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
         Diagnostics.reached("transcript")
-        if text.isEmpty {
+        if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.approvals.isEmpty, !isSilent {
+            answerCall()
+        } else if text.isEmpty {
             state.deepNext = false
             if !brain.approvals.isEmpty { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
@@ -487,6 +512,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
             settle(after: 0) // "Stop it, Tom" silences it, but was meant for someone else
+        } else if wasCalled, !WakeWord.isIn(text), WakeWord.words(text).split(separator: " ").count <= 2, brain.approvals.isEmpty, !isSilent {
+            answerCall() // it woke her, so it was the name, only spelled differently in the end
         } else if look(text) {
             return
         } else if Brain.isOnlyDeepDive(text) {
@@ -498,6 +525,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ask(text)
         }
     }
+
+    /// Only the name was said, so she says that she is there, and then waits for the request.
+    private func answerCall() {
+        let answers = Self.answers(to: Settings.userName).filter { $0 != lastAnswer }
+        lastAnswer = answers.randomElement() ?? "Yes?"
+        show(.speaking, lastAnswer)
+        keepTalking = true
+        speaker.say(lastAnswer, isKept: true)
+    }
+    private var lastAnswer = ""
+    static func answers(to user: String) -> [String] { user.isEmpty ? ["Yes?", "I'm here.", "I'm listening."] : ["Yes, \(user)?", "I'm here, \(user).", "At your service, \(user)."] }
 
     private func typed(_ text: String) -> Bool {
         wasInterrupted = speaker.isSpeaking
@@ -557,11 +595,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard Look.isAsked(text) else { return false }
         fallSilent()
         let current = looking
-        guard Settings.provider == .claude else { return refuseToLook(text, "I can only look at windows when I'm using Claude.") }
         show(.thinking, text, replacing: typed)
         Task { @MainActor in
             do {
-                let picture = try await Look.take()
+                var picture = try await Look.take()
+                if !brain.provider(for: text).seesPictures || Health.ready.contains(where: { !$0.seesPictures }) { picture.text = await Look.text(in: picture.data) }
                 guard looking == current else { return } // stopped, or something else was asked
                 Activity.add(text, "Looked at a window", picture.app)
                 ask(text, typed: typed, picture: picture)
@@ -710,25 +748,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Returns false if the request was turned down.
     @discardableResult
-    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil) -> Bool {
+    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true) -> Bool {
         fallSilent()
+        if mayStay, picture == nil, answerHere(text, typed: typed) { return true }
         if (brain.background + [brain.foreground].compactMap { $0 }).filter({ !$0.isCut }).count >= Settings.mode.requests { // one that was talked over is over
             return refuse(text, typed, Settings.mode.refusal)
         }
-        if Settings.provider != .local, network.currentPath.status == .unsatisfied {
+        if brain.provider(for: text).needsInternet, brain.isOffline(), !brain.canStayHere() {
             return refuse(text, typed, "I can't reach the internet right now.")
         }
         if !isSilent { speaker.warm() }
         beginAnewIfOld()
-        let recent = state.log.suffix(8).filter { $0.isSecret != true || Settings.staysHere }.map { "\($0.fromUser ? "User" : "You"): \($0.text.prefix(500))" }.joined(separator: "\n")
-        state.log.append(Entry(fromUser: true, text: text))
+        let log = state.log
+        state.log.append(Entry(fromUser: true, text: text, ai: brain.provider(for: text).company))
         let deep = state.deepNext || Brain.asksForDeepDive(text)
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: recent, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
+        return true
+    }
+
+    /// A question about a private note, answered without an AI on the internet. If the note doesn't say, the request goes the usual way.
+    private func answerHere(_ text: String, typed: Bool) -> Bool {
+        guard Settings.keepsPrivate, Settings.remembers, !PrivateSession.isOn, !state.deepNext, !Brain.asksForDeepDive(text), !brain.provider(for: text).staysHere,
+              case let notes = OnDevice.notes(for: text), !notes.isEmpty else { return false }
+        let current = looking
+        show(.thinking, text, replacing: typed)
+        OnDevice.answer(text, from: notes) { [weak self] answer in
+            guard let self, self.looking == current else { return } // stopped, or something else was asked
+            guard let answer else { self.ask(text, typed: typed, mayStay: false); return }
+            self.beginAnewIfOld()
+            self.state.log += [Entry(fromUser: true, text: text, isSecret: true), Entry(fromUser: false, text: answer, isSecret: true)]
+            Activity.add("Something private", "Answered from a private note, on this Mac", "A private note", level: .files)
+            self.brain.tell("The user asked something about a private note, and the app answered it on this Mac")
+            self.report(answer)
+            self.keepTalking = !typed && Settings.keepListening && !self.isSilent
+        }
         return true
     }
 
@@ -740,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Another conversation may be on screen by the time an answer arrives.
     private func log(_ text: String, for job: Job) {
-        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil)
+        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, ai: job.company)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
             state.log.append(entry)
@@ -749,7 +807,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func handle(_ job: Job, _ event: BrainEvent, typed: Bool) {
         switch event {
-        case .session: break
+        case .session, .trouble, .size: break
         case .delta(let words):
             Diagnostics.reached("AI")
             job.streamed += words
@@ -774,6 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .ready, .step, .used, .plan: break
         case .ask: if state.phase != .asking, job === brain.foreground || state.phase == .idle { askForConsent() }
         case .done(let error):
+            showHealth()
             if job.isBackground, error == nil, !job.answer.isEmpty, job.answer == job.cut { return } // it was said, up to where the user talked over it
             if job.isBackground, job.isQuiet, job.answer.isEmpty, error == nil {
                 log("Done: \(job.prompt)", for: job)

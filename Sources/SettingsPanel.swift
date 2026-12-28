@@ -19,9 +19,14 @@ struct SettingsPanel: View {
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
     @AppStorage("mode") private var mode = Settings.mode
     @AppStorage("provider") private var provider = Settings.provider
+    @AppStorage("backup") private var backup = ""
+    @AppStorage("keepPrivate") private var keepPrivate = true
     @AppStorage("claudeModel") private var claudeModel = Settings.model(for: .claude)
     @AppStorage("chatgptModel") private var chatgptModel = Settings.model(for: .chatgpt)
     @AppStorage("localModel") private var localModel = Settings.model(for: .local)
+    @AppStorage("customModel") private var customModel = ""
+    @AppStorage("serviceAddress") private var serviceAddress = ""
+    @State private var keyChanges = Service.changes
     @AppStorage("effort") private var effort = Settings.effort
     @AppStorage("remember") private var remember = Settings.remembers
     @AppStorage("findUpdates") private var findsUpdates = true
@@ -65,6 +70,7 @@ struct SettingsPanel: View {
         .tint(accent)
         .animation(.glide, value: wakeWord)
         .animation(.glide, value: provider)
+        .onChange(of: provider) { if backup == provider.rawValue { backup = "" } }
         .animation(.glide, value: readsCalendar)
         .animation(.glide, value: readsMail)
         .onChange(of: findsUpdates) { Updates.look() }
@@ -104,23 +110,37 @@ struct SettingsPanel: View {
 
     @ViewBuilder private var aiPage: some View {
         card {
-            Segments(title: "AI", options: Provider.allCases.map { ($0.title, $0) }, selection: $provider)
-            row("Status") { ProviderStatus(provider: provider, model: provider == .local ? localModel : "") }
+            Segments(title: "AI", options: Provider.allCases.map { ($0.label, $0) }, selection: $provider)
+            row("Status") { ProviderStatus(provider: provider, model: provider == .local ? localModel : provider == .custom ? "\(serviceAddress) \(customModel) \(keyChanges)" : "") }
             switch provider {
             case .claude:
                 stack("Model") {
-                    Segments(title: "Model", options: [("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Opus", "opus")], selection: $claudeModel)
+                    Segments(title: "Model", options: [("Auto", "auto"), ("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Opus", "opus")], selection: $claudeModel)
                 }
             case .chatgpt: row("Model") { SoftField("Model", "Automatic", $chatgptModel, alignment: .trailing).frame(width: 140) }
-            case .local: row("Model") { SoftField("Model", "gpt-oss:20b", $localModel, alignment: .trailing).frame(width: 140) }
+            case .local: row("Model") { SoftField("Model", Settings.localModel, $localModel, alignment: .trailing).frame(width: 140) }
+            case .custom: ServiceFields(address: $serviceAddress, model: $customModel, keyChanges: $keyChanges)
             }
             stack("Thinking") {
                 Segments(title: "Thinking", options: [("Quick", "low"), ("Medium", "medium"), ("Deep", "high")], selection: $effort)
             }
+            if provider == .claude, claudeModel == "auto" { note("Haiku for simple commands and questions, Sonnet for most things, Opus for big ones such as building or research. In a conversation it only ever moves up. Opus uses much more of your plan.") }
+            if provider == .local, ProcessInfo.processInfo.physicalMemory < 16 << 30 { note("This Mac has \(ProcessInfo.processInfo.physicalMemory >> 30) GB of memory, so only small models such as qwen3:4b fit. They make more mistakes.", color: warning) }
             note("Bigger models and deeper thinking are slower and use more of your plan. For one big job, say “deep dive” in the request: "
-                + (provider == .claude ? "it gets the strongest model and helpers working side by side." : "it gets the most thinking this model can do."))
+                + (provider.hasHelpers ? "it gets the strongest model and helpers working side by side." : "it gets the most thinking this model can do."))
+        }
+        card {
+            stack("If it can't answer") {
+                Segments(title: "If it can't answer", options: [("Any other", ""), ("None", "none")] + Provider.allCases.filter { $0 != provider && $0.isSetUp }.map { ($0.label, $0.rawValue) }, selection: $backup)
+            }
+            note(Settings.backups.isEmpty ? "\(assistantName) tells you what is wrong, and stops there." : "Another AI may stand in, for example when your plan is used up. \(assistantName) asks you first, once in a conversation, because your words then go to another company. A model on this Mac needs no OK. Private things never go along.")
+        }
+        card {
+            ForEach(Role.allCases, id: \.self) { RolePicker(role: $0) }
+            note("Give a kind of work to the AI that does it best. It stays for that conversation and hears what was said, but nothing private. Or say “ask ChatGPT what it thinks” at any time.")
         }
         card { UsageMeter(provider: provider) }
+        card { CompareCard() }
         card {
             row("Read my calendar") { Toggle("Read my calendar", isOn: $readsCalendar) }
             if readsCalendar {
@@ -133,11 +153,15 @@ struct SettingsPanel: View {
                 note("Reads the inbox of Apple's Mail app. For Gmail, add your Google account there once. The first time, macOS asks whether Eris may control Mail.")
                 row("Accounts") { Chip(title: "Open Mail") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mail.app")) } }
             }
-            note(provider == .claude ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider == .claude ? .white.opacity(0.6) : warning)
+            note(provider.readsDiary ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider.readsDiary ? .white.opacity(0.6) : warning)
         }
         card {
             row("Remember things") { Toggle("Remember things", isOn: $remember) }
             note("Keeps short notes on this Mac about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
+            if remember {
+                row("Keep private things here") { Toggle("Keep private things here", isOn: $keepPrivate) }
+                note(OnDevice.isReady ? "Questions about private notes are answered by Apple's model on this Mac when the note holds the answer. Otherwise \(assistantName) asks before a note is sent." : "With Ollama, private things are answered on this Mac. So are questions about private notes on macOS 26 with Apple Intelligence switched on. Otherwise \(assistantName) asks before a note is sent.")
+            }
             if FileManager.default.fileExists(atPath: Memory.folder.path) {
                 row("Old note files") { Chip(title: "Show") { NSWorkspace.shared.open(Memory.folder) } }
                 note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
@@ -319,4 +343,76 @@ struct Permissions: View {
             }
         }
     }
+}
+
+/// Who does one kind of work.
+private struct RolePicker: View {
+    let role: Role
+    @AppStorage private var chosen: String
+
+    init(role: Role) {
+        self.role = role
+        _chosen = AppStorage(wrappedValue: "", role.rawValue)
+    }
+    var body: some View {
+        HStack {
+            Text(role.title).accessibilityHidden(true)
+            Spacer()
+            Picker(role.title, selection: $chosen) {
+                Text("Usual AI").tag("")
+                ForEach(Provider.allCases.filter { $0.isSetUp || $0.rawValue == chosen }, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+            }
+            .labelsHidden().fixedSize()
+        }
+    }
+}
+
+/// The address, model and key of the user's own AI service.
+private struct ServiceFields: View {
+    @Binding var address: String
+    @Binding var model: String
+    @Binding var keyChanges: Int
+    @AppStorage("servicePriceIn") private var priceIn = ""
+    @AppStorage("servicePriceOut") private var priceOut = ""
+    @State private var key = ""
+    @State private var problem = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            SoftField("Address", "localhost:1234", $address)
+            if !address.isEmpty, Service.address(address) == nil { hint("This address won't do. On the internet it has to start with https://, and it can't hold a password or a question mark.", warning) }
+            HStack {
+                SoftField("Model", "Name of the model", $model)
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    if !Service.models.isEmpty {
+                        Menu("Choose") { ForEach(Service.models.prefix(60), id: \.self) { name in Button(name) { model = name } } }.fixedSize()
+                    }
+                }
+            }
+            if Service.url != nil {
+                HStack {
+                    SecureField(Service.key == nil ? "Key, if it needs one" : "A key is saved", text: $key).textFieldStyle(.plain).onSubmit(save).accessibilityLabel("Key")
+                    if !key.isEmpty { Chip(title: "Save", action: save) } else if Service.key != nil { Chip(title: "Remove") { set(nil) } }
+                }
+                if !problem.isEmpty { hint(problem, warning) }
+            }
+            if !Service.isHere {
+                HStack {
+                    Text("Price per million tokens")
+                    Spacer()
+                    SoftField("Price in dollars for reading", "in $", $priceIn, alignment: .trailing).frame(width: 52)
+                    SoftField("Price in dollars for writing", "out $", $priceOut, alignment: .trailing).frame(width: 52)
+                }
+            }
+            hint("Works with services that offer OpenAI's “Responses”, such as LM Studio and OpenRouter. The key stays in your keychain and only goes to this address. \(Service.isHere ? "This one runs on this Mac, so nothing leaves it unless you set it up that way." : "What you say goes to whoever runs it.")", .white.opacity(0.6))
+        }
+        .onChange(of: address) { (key, problem) = ("", "") }
+    }
+    private func save() { set(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private func set(_ new: String?) {
+        problem = Service.setKey(new) ? "" : new.map(Service.isKey) == false ? "That doesn't look like a key." : "The keychain didn't take it. Is it locked?"
+        if problem.isEmpty { key = "" }
+        keyChanges = Service.changes
+    }
+    private func hint(_ text: String, _ color: Color) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }

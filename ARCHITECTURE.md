@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.2.4). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.2.4 and the unreleased phases 2 and 3). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -9,7 +9,7 @@ Eris is one small native app that starts helpers only when it needs them.
 | Process | Runs | Lives |
 |---|---|---|
 | Eris | Swift app on the Mac, Python and PySide6 app on Windows | Always |
-| AI agent | `claude`, or `codex` for ChatGPT and local models | Starts when the user begins to talk. Closed after 15 quiet minutes, two in Eco mode |
+| AI agent | `claude`, or `codex` for ChatGPT, local models and a service of the user's own | Starts when the user begins to talk. Closed after 15 quiet minutes, two in Eco mode |
 | Voice | [server.py](voice/server.py) with Kokoro, shared by both versions | Starts when it is first needed. Closed after ten quiet minutes, one in Eco mode, never in Performance mode |
 | Speech recognition | macOS itself; Whisper inside the app on Windows | On demand, or while the wake word is on. Whisper leaves like the voice |
 
@@ -30,8 +30,8 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Module | Today, on the Mac | On Windows |
 |---|---|---|
 | Core | `main.swift`, `Settings`, `Quick`, `Updates`, `Log`, `Checks` | `eris.py`, `settings.py`, `quick.py`, `updates.py`, `files.py`, `log.py`, `win.py` |
-| Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Database`, `MemoryView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `memorymap.py`, `talks.py` |
-| Nexus | `Brain`, `Provider`, `Usage` (and `Codex` for ChatGPT and local models) | `brain.py`, `provider.py`, `usage.py` (and `codex.py`) |
+| Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Database`, `MemoryView`, `BrainView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `memorymap.py`, `brainview.py`, `talks.py` |
+| Nexus | `Brain`, `Provider`, `Codex`, `Routing`, `Health`, `Handover`, `Service`, `Compare`, `Usage` | `brain.py`, `provider.py`, `codex.py`, `routing.py`, `health.py`, `service.py`, `compare.py`, `usage.py`; the handover is in `talks.py` |
 | Forge | Background jobs and timers only | The same |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Talks` and undo in `Activity` | The same |
@@ -50,10 +50,12 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Memory (SQLite) | `~/Library/Application Support/Eris/memory.db` | `%LOCALAPPDATA%\Eris\memory.db` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
+| Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |
 | What edited files and notes held before, for undo (100 MB) | `~/Library/Application Support/Eris/undo` | `%LOCALAPPDATA%\Eris\undo` |
+| The sound of the short answers to its name | `~/Library/Application Support/Eris/sounds` | `%LOCALAPPDATA%\Eris\sounds` |
 | Work and reports | `~/Eris/workspace`, `~/Eris/reports` | The same |
 
-All of it is plain text that only the user's account can reach. None of it is encrypted by Eris.
+All of it is plain text that only the user's account can reach. Only private notes and the key are encrypted.
 
 ## Differences between the platforms
 
@@ -64,7 +66,7 @@ All of it is plain text that only the user's account can reach. None of it is en
 ## Decisions
 
 1. **Two native apps, no Electron.** Smaller and quieter when idle. The price is that features are written twice, Mac first.
-2. **The AI is a command-line agent, not an API key.** People use the plan they already have, and Eris never holds a credential.
+2. **The AI is a command-line agent, not an API key.** People use the plan they already have, and Eris holds no credential for them. The one exception is the key of a service of their own (decision 19).
 3. **The app decides, not the AI.** Rules in a prompt can be talked away. `Guard` is code.
 4. **The voice is a process of its own.** It can be dropped to free its memory, a crash does not take the app along, and its GPL part (espeak-ng) stays apart from our MIT code.
 5. **The self-check is part of the app.** `--self-check` runs on the user's own Mac before an update is installed, and needs no Xcode. It lives in `Checks` and `SafetyCheck`, or in each file on Windows.
@@ -78,3 +80,9 @@ All of it is plain text that only the user's account can reach. None of it is en
 13. **Memory is searched by words, not by meaning** (phase 2). Measured with `tests/recall.json`: 24 notes, 24 questions that share a word with their note, 14 that don't. Searching words (SQLite FTS5) finds the right note among the first three for 24 of 24 and 2 of 14. Apple's `NLEmbedding` finds 20 and 6, `NLContextualEmbedding` 17 and 7, and both rate wrong notes as high as right ones, so they would send unfitting notes with ordinary requests. A better model is a download of its own and stays loaded. Instead, the AI writes other names for each note, gets the list of names at the start of a conversation, and can search with its own words through `eris-note`.
 14. **The memory is tidied by rules, without an AI, and nothing vanishes** (phase 2). What is known isn't saved twice. When the user corrects something that can have only one value ("she lives in Berlin now"), the old sentence moves into the note's past. Without a sign of a correction, both stay and the AI is told to ask. Old notes fade: they are sent later, never deleted.
 15. **A memory file counts as written by a stranger** (phase 2). Import cuts everything to size, never takes over "you told me this", and can be undone.
+16. **Every AI looks the same to the app** (phase 3). `Provider` says what each one can do, and the rest of the app asks that, never for a name. Each reports the same events. So one that is added needs no change to the rules.
+17. **What is private stays with the AI that has it** (phase 3). When a conversation moves to another AI, for a backup, a specialist or by choice, the app writes the summary itself and leaves out what is private and everything after it, because a follow-up can repeat it in words no list knows. A private request never moves to another online AI, not even with an OK. Any other move to another company asks once per conversation, unless the user chose that AI for it.
+18. **The app chooses the model by rules, not by asking a model** (phase 3). A question to an AI about which AI to ask costs time and tokens each time. Within a conversation it only moves up, because every change makes the AI read everything again.
+19. **The user's own service goes through Codex** (phase 3), so it obeys the same rules, and Eris needs no second agent and no proxy such as LiteLLM. It must therefore speak "Responses"; those with only "Chat Completions" don't work. The key belongs to one address and reaches Codex as an environment variable, never as an argument that other programs could see.
+20. **Apple's model on the Mac only looks things up** (phase 3). It can't be trusted to say when it doesn't know. So the app decides which questions it gets, and drops an answer whose facts are not in the note.
+21. **Several AIs don't discuss with each other** (phase 3). It costs a multiple, and no test here has shown that the answers get better. The user can ask one by name for a second opinion instead.

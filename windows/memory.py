@@ -483,6 +483,11 @@ def trash(file):
 
 # What the AI reads
 
+def private_notes(prompt):
+    """The private notes that a request is about."""
+    return [note for note in search(prompt, everything()) if note.is_private][:2]
+
+
 def context(prompt, is_new, sent, is_local=False):
     """The notes to send with a request: those it mentions, those whose words fit, and a line about each one they link to or that belongs
     to the same project, as (text, whether it holds something private). `sent` holds what this conversation already contains; `is_new` adds the
@@ -533,7 +538,7 @@ def context(prompt, is_new, sent, is_local=False):
         for note in some:
             add(note, limit)
     if not is_local:
-        hits = {n.id for n in [n for n in search(prompt, known) if n.is_private][:2]}
+        hits = {n.id for n in private_notes(prompt)}
         for note in [n for n in known if n.is_private and (n.is_mentioned(prompt) or n.id in hits or is_new and n.id == "me, private")][:3]:
             if note.handle not in sent:
                 sent.add(note.handle)
