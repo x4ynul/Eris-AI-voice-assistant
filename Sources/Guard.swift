@@ -18,13 +18,17 @@ final class Approval: Identifiable {
     let concern: String, detail: String
     let level: Level
     let grant: Grant? // what could be allowed for longer
+    let isAboutNote: Bool // the AI doesn't wait for this one
+    /// A note that doesn't fit under the orb is only allowed in the command centre, where all of it can be read.
+    var isLong: Bool { isAboutNote && detail.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2FF ? 2 : 1) } > 150 }
     var wasAnnounced = false
     var shownAt: Date? // on screen, so that holding the key can mean it
     private var answer: ((Bool, Span?) -> Void)?
 
-    init(job: Job, concern: String, detail: String, level: Level, grant: Grant?, answer: @escaping (Bool, Span?) -> Void) {
+    init(job: Job, concern: String, detail: String, level: Level, grant: Grant?, isAboutNote: Bool = false, answer: @escaping (Bool, Span?) -> Void) {
         self.level = level
         self.grant = grant
+        self.isAboutNote = isAboutNote
         self.job = job
         self.concern = concern
         self.detail = detail
@@ -76,7 +80,7 @@ enum Guard {
             // What Grep looks for is not a place. A place counts as written, and as where it really leads.
             let written = [step.input["file_path"], step.input["path"], step.input["glob"], step.tool == "Glob" ? step.input["pattern"] : nil].compactMap { $0 }
             let places = [step.input["file_path"], step.input["path"]].compactMap { $0.map(full) }
-            if written.contains(where: holdsSecrets) || places.contains(where: isSecret) { return .ask("open saved passwords, keys or conversations") }
+            if written.contains(where: holdsSecrets) || places.contains(where: isSecret) { return .ask("open saved passwords, keys, conversations or old notes") }
             return step.tool == "Grep" && places.contains(where: leadsToSecrets) ? .ask("search inside all your files, also private ones") : .free
         case "WebFetch": return carriesData(step.input["url"] ?? "") ? .ask("send data to a web page") : .free
         case "WebSearch", "Task", "Agent", "TodoWrite": return .free
@@ -327,7 +331,7 @@ enum Guard {
         let asks = verdicts.compactMap { $0 }.filter { if case .ask = $0 { true } else { false } }, step = Step(id: "", tool: "Bash", input: [:])
         if let most = asks.map({ level(step, $0).rawValue }).max() { return asks.first { level(step, $0).rawValue == most }! }
         guard !verdicts.contains(where: { $0 == nil }), verdicts.contains(.free) else { return .boxed }
-        return holdsSecrets(text) ? .ask("open saved passwords, keys or conversations") : .free
+        return holdsSecrets(text) ? .ask("open saved passwords, keys, conversations or old notes") : .free
     }
 
     /// ⌘Tab and then more keys: nobody can say which app gets those.
@@ -387,7 +391,7 @@ enum Guard {
         case "sudo", "su", "doas", "csrutil", "spctl", "tccutil", "systemsetup", "nvram", "profiles", "dscl", "sysadminctl", "crontab", "at", "chown", "chflags", "fdesetup", "passwd": return .ask(settings)
         case "shutdown", "reboot", "halt": return .ask("shut down or restart the Mac")
         case "kill", "killall", "pkill": return .ask("force something to quit")
-        case "security": return .ask("open saved passwords, keys or conversations")
+        case "security": return .ask("open saved passwords, keys, conversations or old notes")
         case "brew": return only(["list", "info", "search", "--version", "outdated"], or: "install or remove software")
         case "npm", "pnpm", "yarn", "pip", "pip3", "pipx", "gem", "cargo", "uv":
             return words.contains { ["install", "i", "add", "uninstall", "remove", "update", "publish"].contains($0) } ? .ask("install or remove software") : nil
@@ -452,7 +456,7 @@ enum Guard {
             let isFile = FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && !isFolder.boolValue
             if path.contains(#/[*?\[$]/#) || launchable.contains(kind) || isFile && FileManager.default.isExecutableFile(atPath: path) { return .ask("open something that can run commands") }
             if afterWeb, ["html", "htm", "xhtml", "svg"].contains(kind) { return .ask("open a page made after reading web pages") } // it could send out what it holds
-            if holdsSecrets(path) { return .ask("open saved passwords, keys or conversations") }
+            if holdsSecrets(path) { return .ask("open saved passwords, keys, conversations or old notes") }
         }
         return .free
     }
@@ -491,8 +495,8 @@ enum Guard {
         // Files that run when opened, places that run by themselves, apps with passwords, and questions for one.
         let names = text.matches(of: #/"([^"\n]*)"/#).map { String($0.1) }
         if names.contains(where: { launchable.contains(($0 as NSString).pathExtension) || $0.contains(#/launch(?:agents|daemons)|(?:^|[/:])\.\w/#) }) { return .ask("open something that can run commands") }
-        if does(#"\bhidden answer\b"#) || says(#""(?:passwords|keychain access|1password[^"]*|bitwarden|keepassxc?|lastpass|dashlane)""#) { return .ask("open saved passwords, keys or conversations") }
-        if does(#"\bsystem attribute\b"#) { return .ask("open saved passwords, keys or conversations") }
+        if does(#"\bhidden answer\b"#) || says(#""(?:passwords|keychain access|1password[^"]*|bitwarden|keepassxc?|lastpass|dashlane)""#) { return .ask("open saved passwords, keys, conversations or old notes") }
+        if does(#"\bsystem attribute\b"#) { return .ask("open saved passwords, keys, conversations or old notes") }
         if does(#"(?m)(?:^|\bto |\bthen )[ ]*empty\b"#) { return .ask("delete or discard something") }
         let kept = #"visible|position|size|bounds|minimized|miniaturized|collapsed"#
         if does("\\bset (?:the )?(?!(?:\(kept))\\b)(?:(?! to )[a-z ])+ of (?:every|files|folders|items|documents|notes|reminders|tracks|playlists|photos|albums)\\b")
@@ -625,7 +629,7 @@ enum Guard {
     }
     private static let secretPlaces = [".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".azure", ".pgpass", ".my.cnf", ".vault-token", ".zsh_history", ".bash_history", ".config/rclone", ".config/gh", ".config/gcloud", ".config/git/credentials", ".local/share/uv/credentials", ".claude", ".claude.json", ".codex",
                                        "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Calendars", "Library/Group Containers/group.com.apple.calendar", "Library/Messages", "Library/Safari", "Library/Application Support/Google", "Library/Application Support/Firefox",
-                                       "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations", "Library/Application Support/Eris/undo"]
+                                       "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations", "Library/Application Support/Eris/undo", "Library/Application Support/Eris/memory.db", "Eris/memory"]
     /// What programs need from the hidden folders and the Library of the user. The rest of those is closed: apps keep passwords and keys there.
     private static let toolPlaces = [".local/bin", ".local/lib", ".local/node", ".local/pipx", ".local/share/uv", ".local/share/pnpm", ".cache/uv", ".cargo/bin", ".cargo/registry", ".rustup", ".nvm", ".pyenv", ".rbenv", ".bun", ".deno", ".npm", ".matplotlib",
                                      ".gitconfig", ".config/git", ".CFUserTextEncoding", "Library/Python", "Library/Developer", "Library/pnpm", "Library/Fonts", "Library/Java", "Library/Preferences/.GlobalPreferences.plist"]
@@ -711,7 +715,7 @@ enum Guard {
     /// Going through these folders would also open what is private, without naming it. The whole disk is also under /System/Volumes.
     private static func leadsToSecrets(_ folder: String) -> Bool {
         let place = (folder == "/" ? "" : folded(folder)) + "/", home = folded(home) + "/"
-        return !isAnswer(folder) && (home.hasPrefix(place) || place.hasPrefix(home + "library/") || place.hasPrefix("/system/") || place.contains("/."))
+        return !isAnswer(folder) && (home.hasPrefix(place) || (home + "eris/memory/").hasPrefix(place) || place.hasPrefix(home + "library/") || place.hasPrefix("/system/") || place.contains("/."))
     }
     /// Claude Code keeps long answers of its own tools here, and has to get back to them.
     private static func isAnswer(_ path: String) -> Bool { path.contains(#/\/\.claude\/projects\/[\w\-]+\/[\w\-]+\/tool-results\/\w[\w.\-]*$/#) }
@@ -722,7 +726,7 @@ enum Guard {
     }
     private static func holdsSecrets(_ text: String) -> Bool {
         // With Swift's own idea of a word, ".env.local" would be a single one.
-        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|application support\/eris(?:\/conversations|\/activity|\/undo|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
+        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|\/eris\/memory\b|application support\/eris(?:\/conversations|\/activity|\/undo|\/memory|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
     }
     /// A long query can carry away what was read before.
     private static func carriesData(_ url: String) -> Bool { url.contains("$") || (url.firstIndex(of: "?").map { url[$0...].count } ?? 0) > 200 || url.count > 600 }

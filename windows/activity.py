@@ -44,19 +44,24 @@ on_change = on_take_back = lambda: None
 
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
-    `now` is what they became. If it is given, one that was changed since stays."""
-    def __init__(self, old, now=None, is_secret=False):
-        self.old, self.now, self.is_secret = old, now, is_secret  # a secret one is never written down, and only works until the app quits
+    Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns."""
+    def __init__(self, old, now=None, notes=None, is_secret=False):
+        self.old, self.now, self.notes, self.is_secret = old, now, notes, is_secret  # a secret one is never written down, and only works until the app quits
 
     def run(self):
         """Why it could not be done, or None."""
-        if self.now is not None and any(_read(file) not in (self.now.get(file), old) for file, old in self.old.items()):
-            return "Couldn't undo it, because it has changed since"
+        if self.notes:
+            return memory.take_back(self.notes)
+        if self.now is not None:
+            return "Couldn't undo it, because my notes have moved since"
         return None if all([_put_back(Path(file), old) for file, old in self.old.items()]) else "Couldn't undo it"
 
     def holds_keys(self):
         """Then it is not written down either. It takes a while for a big file."""
-        for file, data in [*self.old.items(), *(self.now or {}).items()]:
+        for note in [note for _, *both in self.notes or [] for note in both if note]:
+            if privacy.hide(words := f"{note['name']}\n{note['facts']}") != words:
+                return True
+        for file, data in self.old.items():
             data = data or b""
             words = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
             if privacy.hide(words) != words or re.search("password|passwd|secret|credential", Path(file).name, re.I):
@@ -65,12 +70,13 @@ class Undo:
 
     def dump(self):
         pack = lambda held: held and {file: None if data is None else base64.b64encode(data).decode() for file, data in held.items()}
-        return json.dumps([pack(self.old), pack(self.now)])
+        return json.dumps([pack(self.old), pack(self.now), self.notes])
 
     @classmethod
     def load(cls, words):
         unpack = lambda held: held and {file: None if data is None else base64.b64decode(data) for file, data in held.items()}
-        return cls(*map(unpack, json.loads(words)))
+        old, now, *notes = json.loads(words)  # up to 1.2.4 without notes
+        return cls(unpack(old), unpack(now), *notes)
 
 
 def _read(file):
@@ -179,6 +185,20 @@ def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_
         _keep_undo(act.id)
 
 
+def change_notes(heard, work, is_private=None):
+    """Does something to the notes, and puts it in the list with a way back. Returns what came of it."""
+    result, changed = memory.changes(work)
+    if changed:
+        is_less = sum(not now for _, old, now in changed) > sum(not old for _, old, now in changed)
+        if sealed := [(key, old["name"]) for key, old, now in changed if old and now and now["is_private"] and not old["is_private"]]:
+            forget_notes(sealed)  # the list still says what it was
+        # The list of activity can be read by anyone at this PC, so it doesn't say what is private.
+        is_hidden = any(note and note["is_private"] for _, *both in changed for note in both)
+        add("Something private" if is_hidden else heard, "Forgot something" if is_less else "Remembered something", "A private note" if is_hidden else ", ".join(sorted((now or old)["name"] for _, old, now in changed)),
+            taking_back=Undo({}, notes=changed, is_secret=is_hidden), is_private=is_private)
+    return result
+
+
 def take_back(act):
     try:
         undo = _undo.get(act.id) or Undo.load(_undo_file(act.id).read_text("utf-8"))
@@ -198,6 +218,29 @@ def end_private():
 
 def forget(before):
     _keep(lambda act: act.time >= before)
+    _save()
+
+
+def forget_notes(notes=None):
+    """What was changed in the notes can't be taken back any more, and the list doesn't say what it was. All of them, or only these: (key, name)."""
+    def is_about(act):
+        what = act.what.lower().removeprefix("undone: ")
+        is_change = what in ("remembered something", "forgot something")
+        if not (is_change or what == "read a note" or what.startswith("held back") and re.search("remember this|forget this|changes to my notes", what)):
+            return False
+        if notes is None:
+            return True
+        undo = _undo.get(act.id) if is_change else None
+        if is_change and not undo and act.id in _kept:
+            try:
+                undo = Undo.load(_undo_file(act.id).read_text("utf-8"))
+            except (OSError, ValueError, TypeError):
+                pass
+        keys = {key for key, *_ in (undo and undo.notes) or []}
+        return any(key in keys or name.lower() in f"{act.heard}\n{act.detail}".lower() for key, name in notes)
+    ids = {act.id for act in acts if is_about(act)}
+    _forget_undo(ids)
+    _keep(lambda act: act.id not in ids)
     _save()
 
 
@@ -302,17 +345,29 @@ def check():
             take_back(acts[0])
             files.finish()
             assert file.read_bytes() == b"old" and not can_undo(acts[0]) and not list(Path(place, "undo").iterdir()) and acts[-1].what == "Undone: changed a file"
-            # A note that was changed since stays, and a failure keeps the undo.
-            add("x", "Remembered something", "", taking_back=Undo({str(file): None}, {str(file): b"other"}), is_private=False)
+            # A note works after a restart, too. One from when notes were files doesn't, and a failure keeps the undo.
+            with mock.patch.object(memory, "folder", lambda: Path(place, "none")):
+                change_notes("x", lambda: memory.save(memory.Note("Rex", ["my dog"], "Collie.")), is_private=False)
+                files.finish()
+                _undo, _kept = {}, {acts[-1].id}
+                assert (acts[-1].what, acts[-1].detail) == ("Remembered something", "Rex") and [note.name for note in memory.everything()] == ["Rex"]
+                take_back(acts[-1])
+                files.finish()
+                assert not memory.everything() and acts[-1].what == "Undone: remembered something"
+            assert Undo({}, notes=[["k", None, {"name": "Wifi", "facts": "password: hunter2x"}]]).holds_keys()
+            _undo_file("old").write_text(json.dumps([{str(file): None}, {str(file): None}]))
+            _kept.add("old")
+            acts = [*acts, Act("x", "Remembered something", id="old")]
             take_back(acts[-1])
-            assert file.exists() and can_undo(acts[-2]) and "has changed" in acts[-1].what
+            assert file.exists() and can_undo(acts[-2]) and "have moved" in acts[-1].what
+            clear()
+            files.finish()
             with mock.patch.object(memory, "trash", lambda file: False):
                 assert Undo({str(file): b"x"}).run() and file.read_bytes() == b"old"
             with mock.patch.object(files, "replace", side_effect=PermissionError):
                 assert Undo({str(file): b"x"}).run() and file.read_bytes() == b"old" and len(list(Path(place).glob(".eris-*"))) == 0
-            assert Undo({str(file): b"old"}, {str(file): b"other"}).run() is None  # a second try goes on where the first one stopped
             for words in (b"password: hunter2x", "password: hunter2x".encode("utf-16")):
-                assert Undo({"a": words}).holds_keys() and Undo({"a": None}, {"a": words}).holds_keys()
+                assert Undo({"a": words}).holds_keys()
             assert not Undo({"a": b"old"}).holds_keys()
             with mock.patch(f"{__name__}.UNDO_SPACE", 1):
                 for _ in range(3):
@@ -324,4 +379,5 @@ def check():
             assert not list(Path(place, "undo").iterdir())
         finally:
             files.finish()
+            memory.close()
             acts, on_change, _undo, _kept, settings.folder = before

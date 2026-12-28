@@ -94,6 +94,11 @@ def flush():
         pass  # a virus scanner may hold the file for a moment; the next call tries again
 
 
+def stays_here():
+    """Whether the AI runs on this PC. Ollama also offers models that don't, and says so in their names."""
+    return get("provider") == "local" and "cloud" not in get("localModel").lower()
+
+
 def name():
     return get("assistantName") or "Eris"
 

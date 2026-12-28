@@ -59,3 +59,18 @@ Looked up on 28 December 2026. The rule stays: verify again and build a prototyp
 | Anthropic Skills | None for the whole repository | Check each skill |
 | Hammerspoon | MIT, but archived | Reference only, no longer maintained |
 | The others in the specification | MIT, Apache 2.0, BSD or MPL 2.0 | References |
+
+## Phase 2, step by step
+
+The numbers are the tasks in the specification.
+
+- [x] A database: the old notes move in without loss and stay as a backup (1, 2, 4)
+- [x] Where a note came from, how sure it is, and an OK for notes that a page or file prompted (13, 14)
+- [x] Private notes: marked, encrypted, and never sent to an online AI without an OK (25 to 27)
+- [x] Search in what notes say, and send only the best few (18, 20, 23)
+- [x] Kinds of memory: facts, preferences, projects, how-tos, events (3, 5 to 10)
+- [x] Tidying: duplicates, contradictions, fading, never deleting (15 to 17, 19)
+- [x] Search by meaning, if it clearly beats searching words (21, 22, 24): measured, and it doesn't, so it is not built ([decision 13](ARCHITECTURE.md#decisions))
+- [x] The memory window: see, correct and delete everything (11, 12, 28, 30, 32)
+- [x] Take it with you: export and import (29, 31)
+- [ ] The release

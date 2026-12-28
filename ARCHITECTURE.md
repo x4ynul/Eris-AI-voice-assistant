@@ -30,7 +30,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Module | Today, on the Mac | On Windows |
 |---|---|---|
 | Core | `main.swift`, `Settings`, `Quick`, `Updates`, `Log`, `Checks` | `eris.py`, `settings.py`, `quick.py`, `updates.py`, `files.py`, `log.py`, `win.py` |
-| Brain | `Memory`, `MemoryView`, `Talks` | `memory.py`, `memorymap.py`, `talks.py` |
+| Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Database`, `MemoryView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `memorymap.py`, `talks.py` |
 | Nexus | `Brain`, `Provider`, `Usage` (and `Codex` for ChatGPT and local models) | `brain.py`, `provider.py`, `usage.py` (and `codex.py`) |
 | Forge | Background jobs and timers only | The same |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
@@ -47,7 +47,8 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | What | Mac | Windows |
 |---|---|---|
 | Settings | `UserDefaults`, `app.eris.assistant` | `%LOCALAPPDATA%\Eris\settings.json` |
-| Memory, as Markdown | `~/Eris/memory` | `Eris\memory` in the home folder |
+| Memory (SQLite) | `~/Library/Application Support/Eris/memory.db` | `%LOCALAPPDATA%\Eris\memory.db` |
+| Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | What edited files and notes held before, for undo (100 MB) | `~/Library/Application Support/Eris/undo` | `%LOCALAPPDATA%\Eris\undo` |
 | Work and reports | `~/Eris/workspace`, `~/Eris/reports` | The same |
@@ -67,8 +68,13 @@ All of it is plain text that only the user's account can reach. None of it is en
 3. **The app decides, not the AI.** Rules in a prompt can be talked away. `Guard` is code.
 4. **The voice is a process of its own.** It can be dropped to free its memory, a crash does not take the app along, and its GPL part (espeak-ng) stays apart from our MIT code.
 5. **The self-check is part of the app.** `--self-check` runs on the user's own Mac before an update is installed, and needs no Xcode. It lives in `Checks` and `SafetyCheck`, or in each file on Windows.
-6. **Memory stays in Markdown until the database is ready** (phase 2). Users can read and edit it, so the database has to import it without loss.
+6. **Memory is one SQLite file** (phase 2), with the SQLite that macOS and Python bring along. All old Markdown notes move in one transaction, which ends only if every note reads back the same. The old files are never changed. A damaged database is never replaced: the app says so and leaves it alone. Only the app opens the file. The AI reads a whole note with `eris-note`, which looks like a command and is answered by the app.
 7. **Load on first use** (phase 0). The voice no longer starts with the app. Whoever talks waits no longer than before, because it loads while they speak.
 8. **The log takes only texts written in the program** (phase 0). Filtering secrets out of free text always misses one. So on the Mac the compiler refuses anything else (`StaticString`), and on Windows the self-check reads the code and refuses it. The price is less detail in bug reports.
 9. **A mode is a set of limits, not a second way of working** (phase 0). `Guard` does not know the modes, and the safety cases run in all three.
 10. **A permission is narrow, and only the user's hand gives it** (phase 1). It covers one folder or one site, never a kind of command. Nothing the AI runs may hold the key or press the button.
+11. **The app decides where a note came from, not the AI** (phase 2). It goes by what the AI has read in the conversation. How sure a note is follows from its sources, so it is not stored: what the user said is sure, what a page or message said is not. What was read could plant a note, so then a note waits for an OK. The exception is one with only the user's words, in their order, from a request that states something and doesn't ask. Doubt goes along when a note is renamed or copied. A question too long for the pop-up can only be allowed in the window that shows all of it.
+12. **Private notes are sealed one by one** (phase 2). The app splits off sentences about health, money and the like, and what the user calls private. A sealed note is one encrypted text with nothing readable but its dates. On the Mac, AES-GCM with a key in the login keychain, which Apple's `security` keeps: a build without a paid certificate loses access to its own keychain items with every update. On Windows, DPAPI. An online AI gets a neutral name such as `private-3fa2c1`, and the note only with an OK, each time. Links and projects that name a private note are left out of the other notes it gets. What an AI writes after reading a private note becomes private as well, unless it only repeats the user. When a note becomes private, its earlier lines and undo files in the activity go.
+13. **Memory is searched by words, not by meaning** (phase 2). Measured with `tests/recall.json`: 24 notes, 24 questions that share a word with their note, 14 that don't. Searching words (SQLite FTS5) finds the right note among the first three for 24 of 24 and 2 of 14. Apple's `NLEmbedding` finds 20 and 6, `NLContextualEmbedding` 17 and 7, and both rate wrong notes as high as right ones, so they would send unfitting notes with ordinary requests. A better model is a download of its own and stays loaded. Instead, the AI writes other names for each note, gets the list of names at the start of a conversation, and can search with its own words through `eris-note`.
+14. **The memory is tidied by rules, without an AI, and nothing vanishes** (phase 2). What is known isn't saved twice. When the user corrects something that can have only one value ("she lives in Berlin now"), the old sentence moves into the note's past. Without a sign of a correction, both stay and the AI is told to ask. Old notes fade: they are sent later, never deleted.
+15. **A memory file counts as written by a stranger** (phase 2). Import cuts everything to size, never takes over "you told me this", and can be undone.

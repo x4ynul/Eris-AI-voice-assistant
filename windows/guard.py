@@ -13,7 +13,7 @@ HOME = str(Path.home())
 
 # What the user is asked. Each follows "OK to".
 UNKNOWN = "run a command I can't check"
-SECRETS = "open saved passwords, keys or conversations"
+SECRETS = "open saved passwords, keys, conversations or old notes"
 SETTINGS = "change system settings"
 TOUCHES_DIARY = "read or change your calendar or email"
 SOFTWARE = "install or remove software"
@@ -41,9 +41,12 @@ class Step:
 
 class Approval:
     """An action that waits until the user holds the key. A spoken "yes" is not enough: anyone, or a video, could say it."""
-    def __init__(self, job, concern, detail, answer, level=4, grant=None):
+    def __init__(self, job, concern, detail, answer, level=4, grant=None, is_about_note=False):
         self.job, self.concern, self.detail, self._answer = job, concern, detail, answer
         self.level, self.grant = level, grant  # what could be allowed for longer
+        self.is_about_note = is_about_note  # the AI doesn't wait for this one
+        # A note that doesn't fit under the orb is only allowed in the main window, where all of it can be read.
+        self.is_long = is_about_note and sum(2 if ord(c) > 0x2FF else 1 for c in detail) > 150
         self.was_announced = False
         self.asked_at = time.monotonic()
         self.shown_at = None  # on screen, so that holding the key can mean it
@@ -310,8 +313,8 @@ def command(text, prompt, after_web, front, cwd=""):
     for name, *words in parts:  # "cd ~\\AppData\\Local; gc Eris\\undo\\x"
         if name in ("cd", "set-location", "sl", "chdir", "pushd", "push-location"):
             return UNKNOWN  # only the first step into a folder is followed
-        for word in "\0".join(words).split("\0") if name != KEYS and not is_own(base) else []:
-            if concern := _place(full(word, base)):
+        for word in "\0".join(words).split("\0") if name != KEYS else []:
+            if (".." in word or not is_own(base)) and (concern := _place(full(word, base))):
                 return concern
     concerns = []
     # A window that the same command brings up will be in front by the time a key is pressed.
@@ -407,7 +410,7 @@ def _searches_secrets(program, words, base, before):
 
 def _holds_private(folder):
     folder, home = folder.lower().rstrip("\\") + "\\", HOME.lower().rstrip("\\") + "\\"
-    return home.startswith(folder) or folder.startswith(home + "appdata\\") or "\\." in folder
+    return (home + "eris\\memory\\").startswith(folder) or folder.startswith(home + "appdata\\") or "\\." in folder
 
 
 def _given(words, named, switches):
@@ -754,7 +757,7 @@ def holds_secrets(text):
     text = _folded(re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I))
     return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519|ecdsa)|git-credentials|\.envrc\b|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\\gcloud\\|\\user\ data\\|firefox\\profiles|\.npmrc|\.kube
         |login\ data|\\(?:network\\)?cookies\b|cookies\.sqlite|logins\.json|key4\.db|credentials\.json|\\credentials\b|environment::|\\protect\\|\\vault\\|\.claude\b|\.codex\b|auth\.json|github\ cli
-        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
+        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo|memory)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
 
 
 def carries_data(url):
@@ -852,7 +855,7 @@ def check():
     assert command("$o = New-Object -ComObject Outlook.Application", "", False, "") == TOUCHES_DIARY
     file = lambda tool, path, **more: verdict(Step("1", tool, {"file_path": path}), front="", **more)
     assert file("Write", "C:\\Windows\\x") and file("Write", "~\\Eris\\workspace\\new.md", after_web=True) is None and file("Write", "~\\new-file-of-mine.md") is None and file("Write", "~\\new.md", after_web=True)
-    assert file("Read", "~\\.ssh\\id_rsa") and file("Edit", "~\\AppData\\x") and file("Edit", "~\\APPDAT~1\\x") and file("Edit", "~\\Eris\\memory\\Rex.md") and file("Read", "~\\Eris\\memory\\Rex.md") is None
+    assert file("Read", "~\\.ssh\\id_rsa") and file("Edit", "~\\AppData\\x") and file("Edit", "~\\APPDAT~1\\x") and file("Edit", "~\\Eris\\memory\\Rex.md") and file("Read", "~\\Eris\\memory\\Rex.md")
     assert file("Write", "~\\Eris\\workspace\\..\\..\\.x") and file("Write", "~\\a.txt:hidden") and file("Read", "\\\\host\\a") and verdict(Step("1", "Bash", {"command": "ls"})) and verdict(Step("1", "Something"))
 
 

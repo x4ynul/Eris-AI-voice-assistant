@@ -455,7 +455,10 @@ class SettingsPanel(Glass):
         reading = diary.note("")
         notes.row("Remember things", Switch("remember", "Remember things"))
         notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
-        notes.row("Notes", Button("Show the note files", self._show_files, "Show files"))
+        if memory.folder().is_dir():
+            notes.row("Old note files", Button("Show the old note files", self._show_files, "Show"))
+            notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "
+                       "and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
         show()
         return self._page(brain, used, diary, notes)
 
@@ -496,7 +499,6 @@ class SettingsPanel(Glass):
         return self._page(session, saved, ExcludedApps(), GrantList(app))
 
     def _show_files(self):
-        memory.folder().mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(memory.folder())
 
@@ -734,6 +736,10 @@ class Stage(QWidget):
         self.activity.hide()
         self.consent = QWidget()
         question = column(self.consent, 9, (0, 0, 0, 14))
+        self.whole = Glass(14)  # a note too long for the pop-up
+        self.whole_text = Words(tallest=130)
+        column(self.whole, 0, (12, 12, 12, 12)).addWidget(self.whole_text)
+        question.addWidget(self.whole)
         answers = QHBoxLayout()
         answers.setSpacing(8)
         allow = Button("Allow", app.allow, "Allow", color=lambda: WARNING)
@@ -791,6 +797,9 @@ class Stage(QWidget):
         if asked := self.app.asked:
             level = f"Level {asked.level}, {permissions.LEVELS[asked.level]}."
             self.longer.setVisible(bool(asked.grant))
+            self.whole.setVisible(asked.is_long)
+            if self.whole_text.toPlainText() != asked.detail:
+                self.whole_text.setPlainText(asked.detail)
             for button in self.lasting:
                 button.setVisible(not privacy.is_on)
             self.level.setText(f"{level} For longer: {asked.grant.title[0].lower()}{asked.grant.title[1:]}." if asked.grant else f"{level} Asked every time.")

@@ -53,7 +53,7 @@ On Windows:
 $env:ERIS_BACK = 1; irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
 ```
 
-Do it again to return to the newer version. Your settings, notes and conversations stay the same either way.
+Do it again to return to the newer version. Your settings, notes and conversations stay the same either way. The exception is going back to 1.2.4 or older: those versions know only the note files from before the move to the database, and nothing Eris learned since.
 
 ### First launch
 
@@ -73,7 +73,9 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
 | Get its best work | Say "deep dive" in the request, or press **Deep dive** beside the text box before you ask. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
-| Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See and delete notes under **Memory** at the top of the command centre |
+| Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See, search, change and delete notes under **Memory** at the top of the command centre. **Changes** shows what it learned and when |
+| Keep something private | "Keep this between us: …" or "privately, remember that …". Eris also recognises much about health, money and the like by itself |
+| Take the memory along | **Memory**, then the button with the three dots: **Export…** and, on the other computer, **Import…**. The file works on Mac and Windows |
 | Ask about your day (Claude) | "What's on tomorrow?", "When is my dentist appointment?", "Any new email from Anna?" Switch this on first, in the settings under **AI**. It changes nothing without your OK. It uses the calendars in Apple's Calendar app and the inbox in Apple's Mail app, so add a Google or Microsoft account there. On Windows it uses the classic Outlook app |
 | Go back to an earlier conversation | Press the list button above the conversation. You can search, reopen and delete saved conversations there |
 | See what it uses | Open the settings and choose **AI**. With a Claude plan you see how much of your 5-hour and weekly limits is used |
@@ -130,8 +132,8 @@ ChatGPT and local models run without tools of their own. They can only ask the a
 - Eris ignores your own Claude Code settings, including any rules that deny commands. Codex still reads your global `AGENTS.md`, your `model_instructions_file` and your own model providers.
 - The last 200 conversations are saved on your computer: in `~/Library/Application Support/Eris/conversations` on a Mac, readable only by your user account, and in `%LOCALAPPDATA%\Eris\conversations` on Windows. After two quiet hours, your next request starts a new one. Switch saving off with **Save conversations** in the settings under **Privacy**; what is already saved stays until you delete it. When you reopen one, its last few messages go to your AI with your next request.
 - For bug reports, Eris keeps a short log in `~/Library/Application Support/Eris/log.jsonl` on a Mac and `%LOCALAPPDATA%\Eris\log.jsonl` on Windows. It holds times, durations and kinds of problems, but no requests, answers, file names or passwords. It is not sent anywhere. **Copy diagnostics** adds its last lines, and the last error messages, which can name a file: read them before you share them.
-- With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. This works only with Claude. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web. It also saves nothing to its memory then, unless you ask it to.
-- What it remembers is stored as plain text files in `~/Eris/memory`. Notes that fit a request, and a list of note names, are sent to your AI. Turn this off with **Remember things** in the settings.
+- With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. This works only with Claude. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web.
+- What it remembers is stored in a database on your computer, `memory.db` in `~/Library/Application Support/Eris` or `%LOCALAPPDATA%\Eris`. Private notes in it are encrypted. The key is in your Mac's keychain; on Windows, Windows keeps it for your account. Other programs that run under your account could still ask for it. The other notes are not encrypted. Up to version 1.2.4, notes were text files in `~/Eris/memory`. They are copied into the database at the first start and stay as they are, so a note that you make Eris forget is still in its old file until you delete that. Your AI needs your OK to read those files. Every note shows where it came from and how sure Eris is. Once your AI has read a page, a file, a message or a window in a conversation, notes in that conversation wait for your OK, unless they only repeat what you said yourself. Notes that fit a request, and a list of up to 60 note names, are sent to your AI. A private note is different: an AI on the internet hears only that there is one, not its name or what it says, and needs your OK each time to read it. A model that runs on your own computer may read it without asking. This protects the note, not the conversation: what you tell an AI on the internet has reached it already, and saved conversations are not encrypted. The file that **Export…** makes is not encrypted either, so private notes are only in it if you choose that. Import only files that you trust. Turn this off with **Remember things** in the settings.
 - With the wake word on, the microphone stays on. Listening for the name happens only on your computer.
 - When you ask it to look at something, one picture of the front window goes to Claude. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. On a Mac, macOS asks for Screen Recording permission the first time.
 - What you ask is sent to the AI you chose, which may keep a record. Claude Code also saves conversations on your computer.
@@ -163,7 +165,7 @@ Switch off **Start at login** if you use it, quit Eris, then delete:
 - **Mac:** `~/Applications/Eris.app` and `~/Library/Application Support/Eris`. To remove its settings too, run `defaults delete app.eris.assistant`
 - **Windows:** `%LOCALAPPDATA%\Eris`, and the Eris shortcut in the Start menu
 
-Your reports and its memory stay in the `Eris` folder in your home folder.
+What Eris remembers is in the folder that you delete. Your reports, and note files from version 1.2.4 or older, stay in the `Eris` folder in your home folder.
 
 ## Licence
 

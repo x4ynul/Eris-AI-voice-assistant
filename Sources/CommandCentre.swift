@@ -161,6 +161,10 @@ private struct Stage: View {
 
     private var consent: some View {
         VStack(spacing: 9) {
+            if let asked = state.asked, asked.isLong {
+                ScrollView { Text(asked.detail).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.9)).textSelection(.enabled).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxWidth: 540, maxHeight: 130).padding(12).glass(14)
+            }
             HStack(spacing: 8) {
                 Chip(title: "Don’t allow", color: .white.opacity(0.85)) { actions.answer(false, nil) }
                 Chip(title: "Allow", color: warning) { actions.answer(true, nil) }

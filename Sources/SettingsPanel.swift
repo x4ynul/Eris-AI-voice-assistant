@@ -138,10 +138,10 @@ struct SettingsPanel: View {
         card {
             row("Remember things") { Toggle("Remember things", isOn: $remember) }
             note("Keeps short notes on this Mac about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
-            row("Notes") { Chip(title: "Show files") {
-                try? FileManager.default.createDirectory(at: Memory.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                NSWorkspace.shared.open(Memory.folder)
-            } }
+            if FileManager.default.fileExists(atPath: Memory.folder.path) {
+                row("Old note files") { Chip(title: "Show") { NSWorkspace.shared.open(Memory.folder) } }
+                note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
+            }
         }
     }
 

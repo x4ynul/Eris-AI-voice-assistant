@@ -49,6 +49,7 @@ struct Entry: Identifiable, Codable {
     let fromUser: Bool
     let text: String
     var isPrivate: Bool? // it may hold something from the calendar or email
+    var isSecret: Bool? // it may hold something from a private note that never left this Mac
 }
 
 /// Draws the orb. Everything eases towards its target, so state changes flow into each other.
@@ -225,7 +226,7 @@ struct OrbCaption: View {
         return VStack(spacing: 6) {
             Text(lines.first ?? "").font(.system(size: 15, weight: .medium, design: .rounded)).foregroundStyle(.white)
             if lines.count > 2 {
-                Text(lines[1]).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.75)).lineLimit(3).truncationMode(.middle)
+                Text(lines[1]).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.75)).lineLimit(4).truncationMode(.middle)
             }
             Text(state.isConfirming ? "Keep holding…" : lines.last ?? "").font(.system(size: 11.5)).foregroundStyle(state.phase.color)
         }

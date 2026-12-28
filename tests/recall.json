@@ -1,0 +1,46 @@
+{
+  "notes": [
+    {"name": "Me", "also": ["the user"], "facts": "Lives in Leeds. Works as a graphic designer. Left-handed."},
+    {"name": "Rex", "also": ["my dog"], "facts": "Border collie, five years old. Allergic to chicken. His vet is [[Park Vet]]."},
+    {"name": "Park Vet", "facts": "12 Park Lane. Open until six on weekdays. Dr Osei."},
+    {"name": "Anna", "also": ["my sister"], "facts": "Lives in Berlin. Teaches maths. Her birthday is on 3 March. Vegetarian."},
+    {"name": "Tom Baker", "also": ["my boss"], "facts": "Prefers short emails. On holiday every August."},
+    {"name": "Kitchen", "kind": "project", "facts": "New cabinets from Howdens. Budget 9000 pounds. The plumber is Priya."},
+    {"name": "Worktop samples", "project": "Kitchen", "facts": "Oak and quartz samples are in the garage."},
+    {"name": "Tax files", "also": ["tax folder"], "facts": "/Users/me/Documents/Finance/Tax 2026"},
+    {"name": "Holiday photos", "facts": "On the external drive called Atlas, in the folder Pictures/Portugal."},
+    {"name": "Coffee", "kind": "preference", "facts": "Drinks flat whites, never sugar. Favourite beans: Ethiopian from Square Mile."},
+    {"name": "Answers", "kind": "preference", "facts": "Wants short answers without bullet points."},
+    {"name": "Router", "kind": "how-to", "facts": "To restart the internet, hold the button at the back of the router for ten seconds, then wait two minutes."},
+    {"name": "Printer", "kind": "how-to", "facts": "Prints double-sided only when the paper is set to A4 plain in the driver."},
+    {"name": "Car", "facts": "Blue Volkswagen Golf from 2019. Insurance renews in November with Aviva."},
+    {"name": "Gym", "facts": "PureGym in Headingley. Trains on Tuesdays and Thursdays before work."},
+    {"name": "Marathon", "kind": "event", "date": "2027-05-09", "facts": "Runs the Leeds marathon. Aims for under four hours."},
+    {"name": "Podcast", "kind": "project", "facts": "A show about typography, called Kerning. Episodes come out on Fridays. Records with a Shure microphone."},
+    {"name": "Book club", "facts": "Meets on the last Wednesday. Currently reading Piranesi."},
+    {"name": "Bike", "facts": "Trek road bike, serviced in April. The lock's spare key is in the desk drawer."},
+    {"name": "Spanish", "facts": "Learning with an app, 200 days in a row. Wants to visit Seville."},
+    {"name": "Neighbour", "also": ["Mrs Lowe"], "facts": "Waters the plants when nobody is home. Has a spare house key."},
+    {"name": "Piano", "facts": "Practises Debussy. The tuner comes every spring."},
+    {"name": "Assistant code", "also": ["the assistant project"], "kind": "project", "facts": "Lives in ~/Code. Swift for the Mac, Python for Windows."},
+    {"name": "Bins", "facts": "Recycling is collected every other Monday. General waste goes out on Fridays."}
+  ],
+  "asks": [
+    ["What does my dog weigh?", "Rex"], ["Can Rex eat chicken nuggets?", "Rex"], ["When is my sister's birthday?", "Anna"], ["What should I cook when Anna visits?", "Anna"],
+    ["Who is the plumber?", "Kitchen"], ["How much did I set aside for the cabinets?", "Kitchen"], ["Where are the quartz samples?", "Worktop samples"], ["Open my tax folder", "Tax files"],
+    ["Where did I put the Portugal pictures?", "Holiday photos"], ["Which beans do I like?", "Coffee"], ["The internet is down, how do I restart it?", "Router"], ["Print this on both sides of the paper", "Printer"],
+    ["When does the insurance renew?", "Car"], ["Which days do I train?", "Gym"], ["What time am I aiming for in Leeds, how many hours?", "Marathon"], ["Which microphone do I record with?", "Podcast"],
+    ["When do new episodes come out?", "Podcast"], ["What are we reading at the moment?", "Book club"], ["When was my bike last serviced?", "Bike"], ["Who has a spare key to the house?", "Neighbour"],
+    ["Who waters the plants?", "Neighbour"], ["Which composer am I practising?", "Piano"], ["Is recycling collected on Monday?", "Bins"], ["How late is the vet open?", "Park Vet"]
+  ],
+  "meaning": [
+    ["What breed is the puppy?", "Rex"], ["Is my sibling a meat eater?", "Anna"], ["Tell me about the renovation", "Kitchen"], ["How do I take my espresso?", "Coffee"], ["The wifi stopped working", "Router"],
+    ["Who insures my vehicle?", "Car"], ["When is my workout?", "Gym"], ["When is the race?", "Marathon"], ["What novel are we on?", "Book club"], ["Which foreign language am I studying?", "Spanish"],
+    ["Which instrument do I play?", "Piano"], ["When does the rubbish go out?", "Bins"], ["What is my manager like?", "Tom Baker"], ["What do I do for a living?", "Me"]
+  ],
+  "nothing": ["What time is it?", "Tell a joke", "How are you?", "What's seven times nine?", "Turn the volume up please"],
+  "private": ["Earns 50,000 a year", "His salary is 40k", "Was diagnosed with asthma", "Takes medication for anxiety", "Is pregnant", "Going through a divorce", "Has a mortgage with Halifax", "IBAN DE89 3704 0044 0532 0130 00", "Sees a therapist on Mondays", "The door PIN is 4821"],
+  "open": ["Likes jazz", "Allergic to chicken", "Lives in Leeds", "Works as a graphic designer", "The tax files are in Documents", "Runs the Leeds marathon", "The savings banner is blue", "Prefers short emails", "Budget 9000 pounds"],
+  "clashes": [["Lives in Leeds", "Lives in Berlin"], ["Weighs 20 kilos", "Weighs 22 kilos"], ["The user works at Apple.", "Works at Google"], ["His birthday is on 3 March", "Birthday is 4 March"], ["Is 5 years old", "Is 6 years old"], ["Phone number is 0113 1", "Her phone number is 0113 2"]],
+  "agrees": [["Likes jazz", "Likes rock"], ["Lives in Leeds", "Lives in Leeds near the park"], ["Weighs 20 kilos", "Costs 20 pounds"], ["Works at Apple", "Works as a designer"], ["Has a dog", "Has a cat"], ["Invoice 12 is paid", "Invoice 13 is paid"]]
+}

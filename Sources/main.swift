@@ -273,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             timers.endPrivate()
             rings = [] // they can name one
         }
+        brain.declineNotes()
         if state.phase == .asking { state.phase = .idle } // a question of the other side goes on waiting
         stop()
         clearLog()
@@ -325,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The key is being held. Show the orb powering up, then listen.
     private func armed() {
         if state.phase == .asking, let asked { // a press meant for something else, just as the question appeared, doesn't count
-            if let shownAt = asked.shownAt, Date().timeIntervalSince(shownAt) > 1 { confirm(asked) }
+            if let shownAt = asked.shownAt, Date().timeIntervalSince(shownAt) > 1 { asked.isLong ? openCentre() : confirm(asked) }
             return
         }
         let charge = DispatchWorkItem { [weak self] in
@@ -384,17 +385,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @discardableResult
     private func askForConsent() -> Bool { // shows both ends of a long command, so that nothing hides at the end
         guard !isListening, !isTeaching, let approval = brain.approvals.first else { return false }
+        if approval.isAboutNote, !rings.isEmpty || !announcements.isEmpty { return false } // the answer comes first
         if asked !== approval || state.phase != .asking { approval.shownAt = Date() }
         asked = approval
         let refuse = Settings.wakeWord ? "say “\(Settings.assistantName), no”" : isSilent ? "click the cross to refuse" : "click the orb to refuse"
         // Without its name, or it could not tell the user's "no" from its own voice.
         let spoken = Settings.wakeWord ? "say my name and no" : refuse
         let detail = approval.detail.split(whereSeparator: \.isNewline).joined(separator: " ")
-        show(.asking, "OK to \(approval.concern)?\n\(detail.count > 180 ? detail.prefix(110) + " … " + detail.suffix(65) : detail)\nHold ⌥ to allow, or \(refuse).")
+        show(.asking, approval.isLong ? "OK to \(approval.concern)?\nIt is too long to show here.\nHold ⌥ to read it, or \(refuse)."
+             : "OK to \(approval.concern)?\n\(detail.count > 180 ? detail.prefix(110) + " … (\(detail.count - 175) more) … " + detail.suffix(65) : detail)\nHold ⌥ to allow, or \(refuse).")
         if !approval.wasAnnounced {
             approval.wasAnnounced = true
             speaker.stop()
-            if !isSilent { speaker.say("I need your okay to \(approval.concern). Hold the Option key to allow it, or \(spoken).") }
+            if !isSilent { speaker.say("I need your okay to \(approval.concern). Hold the Option key to \(approval.isLong ? "read" : "allow") it, or \(spoken).") }
         }
         return true
     }
@@ -640,6 +643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return true
             }
         }
+        if job == nil, state.phase == .asking, let asked { brain.reply(false, to: asked) }
         announcements = [] // "stop" means quiet; they are in the conversation
         if isHush, let task = brain.background.last {
             show(.idle, "Still working on: \(task.prompt)\nSay “stop everything” to end that too.")
@@ -716,7 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if !isSilent { speaker.warm() }
         beginAnewIfOld()
-        let recent = state.log.suffix(8).map { "\($0.fromUser ? "User" : "You"): \($0.text.prefix(500))" }.joined(separator: "\n")
+        let recent = state.log.suffix(8).filter { $0.isSecret != true || Settings.staysHere }.map { "\($0.fromUser ? "User" : "You"): \($0.text.prefix(500))" }.joined(separator: "\n")
         state.log.append(Entry(fromUser: true, text: text))
         let deep = state.deepNext || Brain.asksForDeepDive(text)
         state.deepNext = false
@@ -736,7 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Another conversation may be on screen by the time an answer arrives.
     private func log(_ text: String, for job: Job) {
-        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil)
+        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
             state.log.append(entry)
@@ -784,6 +788,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             } else if let error {
                 log(error, for: job)
                 if isListening { announcements.append(error) } else { report(error) }
+            } else if !isListening, !speaker.isSpeaking, brain.approvals.contains(where: { $0.isAboutNote && $0.job === job }) {
+                // Without the voice, the answer needs a moment to be read before the question takes its place.
+                DispatchQueue.main.asyncAfter(deadline: .now() + (job.answer.isEmpty ? 0 : min(12, 2 + Double(job.answer.count) / 18))) { [weak self] in
+                    guard let self, self.brain.foreground == nil, !self.isListening, !self.speaker.isSpeaking, self.state.phase != .asking else { return }
+                    self.settle(after: 0)
+                }
             } else if job.isQuiet, job.answer.isEmpty { // a simple command: doing it was the answer
                 Diagnostics.reached("done", isEnd: true)
                 log("Done.", for: job)
@@ -884,6 +894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func stopEverything() {
         let tasks = brain.background
         isStopping = true
+        brain.declineNotes()
         tasks.forEach(brain.cancel)
         stop()
         Hands.endStrays()
@@ -914,9 +925,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func newConversation() {
+        brain.declineNotes()
         stop()
         clearLog()
-        state.caption = ""
+        if state.phase != .asking { state.caption = "" } // work in the background may need an answer
     }
 
     private func clearLog() {
@@ -978,6 +990,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
     if i + 1 < CommandLine.arguments.count {
         try phraseCheck(CommandLine.arguments[i + 1] + "/phrases.json")
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
+        try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

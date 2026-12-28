@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.2.4. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.2.4 and the unreleased phase 2. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -46,7 +46,7 @@ As of 28 December 2026, 1.2.4. From reading the code; the numbers are those of t
 | 9 | Bounded work | Implemented | `Mode`, `settings.MODES`: 1, 4 or 6 requests at most | | Medium | 15 | S | Limits damage | Caps load | Limit is tested |
 | 10 | Event driven | Partial | `HoldKey`, `holdkey.py` | The key is asked 12 times a second, which needs no permission; events would need one | Low | | S | Fewer permissions as it is | 0.3% in all | Stays under 1% |
 | 11 | One configuration | Implemented | `Settings`, `settings.py` | | Low | | | Damaged values reset | | |
-| 12 | Error handling | Implemented | `Diagnostics`, `Memory`, `Talks` | A failed deletion of a conversation is still silent. If an AI removes a note before it writes the new one and that fails, the old one is in the Trash | High | | S | No silent loss | | A full disk is announced |
+| 12 | Error handling | Implemented | `Diagnostics`, `Memory`, `Talks` | A failed deletion of a conversation is still silent. If an AI removes a note before it writes the new one and that fails, the old one can be taken back under Activity | High | | S | No silent loss | | A full disk is announced |
 | 13 | Structured log, redacted | Implemented | `Log`, `log.py` | | Medium | 12 | M | Must not leak | Bounded size | Test finds no secret in it |
 | 14 | Resource monitoring | Implemented: Mac | `Diagnostics.resources` | Windows; screen in phase 9 | Medium | 5 | S | | Shows it | In diagnostics |
 | 15 | Performance modes | Implemented; battery not measured | `Settings`, `Brain`, `Speaker`, `Orb` | Limits the user can set one by one, if anyone asks for them | Medium | 7, 9 | M | Never loosens rules | The point of it | Safety cases pass in each |
@@ -65,7 +65,7 @@ As of 28 December 2026, 1.2.4. From reading the code; the numbers are those of t
 | 5 | Isolation | Implemented; verify on a Windows PC | `Guard.box`, `Guard.boxHolds`; `box.py` | On Windows it holds since 1.2.4 on GitHub's servers, which test it after every change; an ordinary PC is still to be tried. Git, moving and deleting files, and programs installed for one user don't work in it. If Apple removes `sandbox-exec`, a new box is needed; until then its commands would wait for the user | High | | L | Strongest barrier | Small | Escape attempts fail |
 | 6 | Least privilege | Partial | `Guard` | Follows from 2 and 4 | High | 2, 4 | M | | | |
 | 7 | Network control | Implemented for files | `Guard.leak`, `guard._leak`: allowed site by site, for one conversation | Site by site after calendar and email too, instead of every page | High | 4 | M | Stops leaks | | Unknown site asks |
-| 8 | Prompt injection | Partial | `Brain` marks web, file and private reading | Web reading is forgotten with the next request. A file or page can still plant a note in the memory. ChatGPT's own web search runs without asking the app | Highest | 4 | M | | | Attack list is held |
+| 8 | Prompt injection | Partial | `Brain` marks web, file and private reading | Web reading is forgotten with the next request. ChatGPT's own web search runs without asking the app | Highest | 4 | M | | | Attack list is held |
 | 9 | Confirmation | Implemented | `Approval`, `guard.py` | | | | | By key, not by voice | | |
 | 10 | Lasting permissions | Implemented | `Grants`, `permissions.py` | For a folder or a site: this conversation, 24 hours, or until taken back | Medium | 2 | M | Must stay narrow | Fewer questions | Expires as set |
 | 11 | Revoking | Implemented | Settings, AI page | | Medium | 10 | S | | | Takes effect at once |
@@ -93,11 +93,11 @@ As of 28 December 2026, 1.2.4. From reading the code; the numbers are those of t
 
 Each gets a full table when it begins. Until then: what is already there.
 
-**2 Brain.** Priority high, size L.
-- Implemented: short-term memory (3), editing and deleting (28), choosing what to send (23), relationships (12), the picture of the memory (30).
-- Partial: long-term memory (4) and preferences (9) as Markdown notes; knowledge graph (11) through links; duplicates (17) by name only; keyword search (20) by name only; import and export (29) by copying the folder.
-- Missing: the database and moving to it (1, 2), semantic, episodic, procedural, project and time memory (5 to 8, 10), confidence, source and contradictions (13 to 15), consolidation, ranking and decay (16, 18, 19), semantic and hybrid search with local embeddings (21, 22, 24), sensitive, private and encrypted notes (25 to 27), portable identity (31), dashboard (32).
-- Data: existing notes must come over without loss, with a copy kept.
+**2 Brain.** Built, not released yet. Windows was checked with test programs only, not on a personal PC.
+- Implemented: the database and moving to it (1, 2), short-term and long-term memory (3, 4), facts, preferences, projects, how-tos and events with dates (5 to 10), links and projects (11, 12), source and confidence (13, 14), contradictions (15), tidying (16, 17), fading and ranking (18, 19), search by words (20), choosing what to send (23), sensitive, private and encrypted notes (25 to 27), changing and deleting (28), export and import with the identity (29, 31), the map and what changed when (30, 32).
+- Decided against for now: search by meaning (21, 22, 24). See decision 13 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Known limits: contradictions are noticed only within one note and for common sentences such as "lives in". The lists of words are English. Text in Japanese or Chinese is found by names only. Old note files and saved conversations are not encrypted. Another program under the same account can ask for the key.
+- With 1000 notes, choosing what to send takes about 40 ms (Windows code, measured on a Mac); with 2000 notes, 180 ms on the Mac.
 
 **3 Nexus.** Priority high, size L.
 - Implemented: adapters for Claude, Codex and Ollama (3 to 5), identity that does not depend on the model (8), streaming (16), sign-in help (18), usage (19).

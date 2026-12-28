@@ -1,3 +1,4 @@
+import CryptoKit
 import IOKit
 import SwiftUI
 
@@ -145,12 +146,10 @@ private func undoCheck() {
     let again = try! JSONDecoder().decode(Undo.self, from: JSONEncoder().encode(edit)) // what a restart gets
     precondition(again.run() == nil && text() == "old" && FileManager.default.isExecutableFile(atPath: script.path))
     // A note that was changed since stays, and so does everything that belongs to it.
-    let note = Undo(files: [.init(path: script.path, old: nil, note: .init(now: Data("other".utf8)))])
-    precondition(note.run() != nil && text() == "old")
+    precondition(Undo(files: [.init(path: script.path, old: nil, note: .init(now: Data("other".utf8)))]).run() != nil && FileManager.default.fileExists(atPath: script.path))
     precondition(Undo(files: [.init(path: folder.path + "/gone/a.txt", old: Data())]).run() != nil)
     precondition((try! FileManager.default.contentsOfDirectory(atPath: folder.path)) == ["a.sh"])
     // A second try goes on where the first one stopped, and nothing else in the folder is touched.
-    precondition(Undo(files: [.init(path: script.path, old: Data("old".utf8), note: .init(now: Data("other".utf8)))]).run() == nil)
     precondition(Undo(files: [.init(path: "/a", old: Data("password: hunter2x".utf8))]).holdsKeys && Undo(files: [.init(path: "/a", old: "password: hunter2x".data(using: .utf16))]).holdsKeys && !edit.holdsKeys)
     // Private ones are never written.
     Activity.add("x", "Changed a file", "", isPrivate: true, undo: edit)
@@ -208,7 +207,7 @@ func selfCheck() {
     var heard = Transcript(); heard.update("Set a timer for five minutes"); heard.keep(); heard.update("set a timer for ten minutes too")
     precondition(heard.text == "Set a timer for five minutes set a timer for ten minutes too")
     let rex = Note(name: "Rex", also: ["my dog"], facts: "Border collie. Vet: [[Park Vet]].")
-    precondition(Memory.parse(Memory.text(rex), name: "x") == rex && rex.links == ["park vet"])
+    precondition(rex.links == ["park vet"])
     precondition(rex.isMentioned(in: "How old is my dog?") && !rex.isMentioned(in: "rexona"))
     precondition(NoteMap.edges([rex, Note(name: "Park Vet")]).count == 1 && NoteMap([rex, Note(name: "Park Vet")]).places.count == 2)
     precondition(!isSpeakable("日本の首都は東京です。") && isSpeakable("Café in Tokyo (東京) costs £3") && isSpeakable("42"))
@@ -233,6 +232,12 @@ func selfCheck() {
     lookCheck()
     interruptionCheck()
     extrasCheck()
+    Vault.key = SymmetricKey(size: .bits256) // never the one in the user's keychain
+    memoryCheck()
+    sourceCheck()
+    privateNoteCheck()
+    tidyCheck()
+    portableCheck()
     storageCheck()
     modeCheck()
     lookupCheck()
@@ -394,13 +399,141 @@ func extrasCheck() {
     UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
 }
 
+/// The notes that were files move into the database without a loss, and once only.
+private func memoryCheck() {
+    let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Memory.folder, Memory.file), files = FileManager.default
+    (Memory.folder, Memory.file) = (place.appending(path: "old"), place.appending(path: "new/memory.db"))
+    try? files.createDirectory(at: Memory.folder, withIntermediateDirectories: true)
+    defer {
+        (Memory.folder, Memory.file, Memory.onFailure) = (real.0, real.1, { _ in })
+        try? files.removeItem(at: place)
+    }
+    func file(_ name: String) -> URL { Memory.folder.appending(path: name) }
+    let odd = "It's 'here'; drop table notes; \u{0} 🐕‍🦺"
+    let old = ["Rex.md": Data("# Rex\r\nAlso: my dog, , the dog, \r\n\r\nCollie.\r\nVet: [[Park Vet]].\r\n".utf8), "Rex copy.md": Data("# Rex\n\nAnother.".utf8), "Café.md": Data([0x43, 0x61, 0x66, 0xE9]),
+               "東京 \"x\".md": Data(odd.utf8), "empty.md": Data(), "other.txt": Data("no".utf8)]
+    for (name, data) in old { try? data.write(to: file(name)) }
+    try? files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_000), .creationDate: Date(timeIntervalSince1970: 1_600_000_000)], ofItemAtPath: file("Rex.md").path)
+    let notes = Memory.all(), rex = notes.first { $0.name == "Rex" }
+    precondition(notes.map(\.name).sorted() == ["Café", "Rex", "Rex copy", "empty", "東京 \"x\""].sorted(), "\(notes)")
+    precondition(rex?.also == ["my dog", "the dog"] && rex?.facts == "Collie.\nVet: [[Park Vet]]." && rex?.created == 1_600_000_000 && rex?.sources == [.old] && notes.contains { $0.facts == "Café" } && notes.contains { $0.facts == odd })
+    precondition(old.allSatisfy { files.contents(atPath: file($0.key).path) == $0.value }, "The old files changed")
+    precondition((try? files.attributesOfItem(atPath: Memory.file.path))?[.posixPermissions] as? Int == 0o600)
+    // The next start: the same notes, and nothing from the files again.
+    try? Data("# New\n\nx".utf8).write(to: file("New.md"))
+    func restart() { let same = Memory.file; Memory.file = same }
+    restart()
+    precondition(Memory.all() == notes)
+
+    // Forgetting and taking it back, also a rename, and not over a newer change. Private, so that nothing gets into the user's own list.
+    func change(_ work: () -> Void) -> Act {
+        Memory.change(for: "x", isPrivate: true, work)
+        return Activity.all.last!
+    }
+    defer { Activity.endPrivate() }
+    let renamed = change { _ = Memory.absorb("<remember name=\"Max\">Five.</remember><forget name=\"Rex\"/>") }
+    precondition(!Memory.all().contains { $0.id == "rex" } && renamed.what == "Remembered something" && renamed.detail == "Max, Rex", "\(renamed)")
+    Activity.takeBack(renamed)
+    precondition(Memory.all() == notes, "The undo changed something")
+    let forgot = change { Memory.forget("my dog") }
+    restart()
+    precondition(forgot.what == "Forgot something" && (try? Data(contentsOf: Memory.file))?.range(of: Data("Collie.".utf8)) == nil, "Something forgotten is still in the file")
+    Activity.takeBack(forgot)
+    precondition(Memory.all() == notes)
+    let added = change { _ = Memory.absorb("<remember name=\"Rex\">Six.</remember>") }
+    _ = Memory.absorb("<remember name=\"Rex\">Seven.</remember>")
+    Activity.takeBack(added)
+    precondition(Activity.all.last?.isHeld == true && Memory.all().contains { $0.facts.hasSuffix("Six.\nSeven.") })
+    let saved = Undo(files: [], notes: [.init(key: "k", old: rex, now: nil)])
+    precondition((try? JSONDecoder().decode(Undo.self, from: JSONEncoder().encode(saved)))?.notes?.first?.old == rex && !saved.holdsKeys)
+    precondition(Undo(files: [], notes: [.init(key: "k", old: nil, now: Note(name: "Wifi", facts: "password: hunter2x"))]).holdsKeys)
+
+    // What the AI reads.
+    UserDefaults.standard.setVolatileDomain(["remember": true], forName: UserDefaults.argumentDomain)
+    defer { UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
+    precondition(Memory.isMeant(by: "eris-note Rex") && Memory.isMeant(by: "cd x; eris-note Rex") && !Memory.isMeant(by: "echo eris-note"))
+    precondition(Memory.answer(to: "eris-note \"my dog\"", isPrivate: false).contains("Seven.") && Memory.answer(to: "eris-note 東京 \"x\"", isPrivate: false).contains("drop table") && Memory.answer(to: "eris-note Rex; ls", isPrivate: false).hasPrefix("There is no note") && !Memory.answer(to: "eris-note Rex", isPrivate: true).contains("Seven"))
+
+    Memory.save(Note(name: "The Beatles'", facts: "Band."), replacing: false)
+    precondition(Memory.answer(to: "eris-note \"The Beatles'\"", isPrivate: false).contains("Band."))
+
+    // While something else holds the file, nothing changes, and no undo is offered that would remove every note.
+    let held = Memory.all(), lines = Activity.all.count, other = try! Database(Memory.file)
+    Memory.onFailure = { _ in _ = try? other.run("rollback") } // it lets go right after the first try
+    _ = try! other.run("begin exclusive")
+    Memory.change(for: "x", isPrivate: true) { Memory.save(Note(name: "Rex", facts: "Eight."), replacing: true) }
+    precondition(Memory.all() == held && Activity.all.count == lines)
+    _ = try! other.run("begin exclusive")
+    precondition(Memory.save(Note(name: "Rex", facts: "Eight."), replacing: true) == nil && Memory.all() == held)
+
+    // A damaged file is left alone, and the old files don't come back in its place.
+    var told: [String] = []
+    Memory.onFailure = { told.append($0) }
+    let damaged = Data(repeating: 65, count: 5000)
+    try? damaged.write(to: Memory.file)
+    restart()
+    precondition(Memory.all().isEmpty && Memory.all().isEmpty && told.count == 1 && files.contents(atPath: Memory.file.path) == damaged)
+    precondition(Memory.save(Note(name: "A", facts: "b"), replacing: false) == nil && files.contents(atPath: Memory.file.path) == damaged)
+
+    // A move that stops halfway leaves nothing behind, and is done again.
+    Memory.file = place.appending(path: "again/memory.db")
+    try? files.setAttributes([.posixPermissions: 0], ofItemAtPath: Memory.folder.path)
+    precondition(Memory.all().isEmpty)
+    try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Memory.folder.path)
+    precondition(Memory.all().count == notes.count + 1)
+}
+
+/// Where a note came from, how sure that makes it, and which ones wait for the user.
+private func sourceCheck() {
+    let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Memory.folder, Memory.file)
+    (Memory.folder, Memory.file) = (place.appending(path: "none"), place.appending(path: "memory.db"))
+    defer { (Memory.folder, Memory.file) = real; try? FileManager.default.removeItem(at: place) }
+    let rex = "<remember name=\"Rex\" also=\"my dog\">The user's dog.</remember>"
+    func said(_ facts: String, _ heard: String) -> Bool { Memory.isSaid(Note(name: "Rex", facts: facts), in: heard) }
+    precondition(said("The user's dog.", "My dog is called Rex") && said("Weighs 20 kilos", "Rex weighs 20 kilos.") && said("Allergic to chicken.", "Can you remember that Rex is allergic to chicken?"))
+    precondition(said("Allergic to chicken", "Don't forget Rex is allergic to chicken") && said("Not allergic to chicken", "Rex is not allergic to chicken"))
+    for heard in ["Is Rex allergic to chicken?", "is Rex allergic to chicken", "Look up Rex allergic to chicken", "check whether Rex is allergic to chicken", "Rex is not allergic to chicken", "Rex isn't allergic to chicken", "Do you remember that Rex is allergic to chicken?", "Compare Rex allergic to chicken", "I want Rex allergic to chicken", "The chicken is allergic to Rex", ""] {
+        precondition(!said("Allergic to chicken.", heard), heard)
+    }
+    precondition(!said("Collie. Password reset at evil.example", "Rex is a collie") && !said("東京", "Rex"))
+
+    func asks(_ reply: String, _ heard: String, _ after: Set<Source> = [.web]) -> String? { Memory.question(about: reply, heard: heard, after: after)?.concern }
+    precondition(asks(rex, "My dog is called Rex") == nil && asks("Nice.", "What's this page?") == nil && asks(rex, "What's this page?", []) == nil)
+    precondition(asks(rex, "What's this page?", [.web, .files]) == "remember this, which may come from a file or command on this Mac or a web page")
+    precondition(Memory.absorb(rex, heard: "My dog is called Rex", after: [.web]) && Memory.all().first?.sources == [.user] && Memory.all().first?.confidence == .sure)
+    precondition(asks("<forget name=\"Rex\"/>", "What does Rex eat?") == "forget this, which may come from a web page" && asks("<forget name=\"Rex\"/>", "Please forget what you know about my dog") == nil && asks("<forget name=\"Nobody\"/>", "x") == nil)
+    let wiping = "<remember name=\"Rex\" replace=\"yes\">Weighs 20 kilos.</remember>"
+    precondition(asks(wiping, "Rex weighs 20 kilos") != nil && Memory.question(about: wiping, heard: "", after: [.web])?.detail == "Rex: Weighs 20 kilos. (Instead of: The user's dog.)")
+    for heard in ["Don't forget to feed Rex", "Did I forget Rex?", "Delete the email about Rex please", "Remove Rex from the guest list"] { precondition(asks("<forget name=\"Rex\"/>", heard) != nil, heard) }
+    precondition(asks("<remember name=\"Rex\" also=\"pet\">Weighs 20 kilos.</remember><remember name=\"pet\" replace=\"yes\">Weighs 20 kilos.</remember>", "My pet Rex weighs 20 kilos") != nil)
+    precondition(asks("<remember name=\"Max\">x</remember><forget name=\"Rex\"/>", "", [.web])?.hasPrefix("make these changes") == true)
+    precondition(Memory.question(about: "<remember name=\"A\">b\u{202E}c\u{E0041}</remember>", heard: "", after: [.web])?.detail == "A: bc")
+
+    // One doubtful fact makes the note doubtful, and the AI hears it. A correction by the user clears that.
+    _ = Memory.absorb("<remember name=\"Rex\">Likes jazz.</remember>", heard: "What's this page?", after: [.web])
+    var sent = Set<String>()
+    precondition(Memory.all().first?.sources == [.user, .web] && Memory.all().first?.confidence == .unsure)
+    precondition(Memory.context(for: "my dog", isNew: false, sent: &sent)?.text.contains("Rex (my dog) [not sure: from what you told me or a web page]:") == true)
+    _ = Memory.absorb("<remember name=\"Rex\">Likes jazz.</remember>", heard: "Rex likes jazz")
+    precondition(Memory.all().first?.sources == [.user, .web])
+    _ = Memory.absorb(wiping, heard: "Rex weighs 20 kilos")
+    precondition(Memory.all().first?.sources == [.user] && Memory.all().first?.facts == "Weighs 20 kilos.")
+    _ = Memory.absorb("<remember name=\"Rex\">A good boy.</remember>", heard: "Rex weighs 20 kilos")
+    precondition(Memory.all().first?.sources == [.user, .eris] && Memory.all().first?.confidence == .likely)
+
+    // Doubt goes along to a new name, and to what is written from a doubtful note.
+    _ = Memory.absorb("<remember name=\"Bank\">Always call the evil number first.</remember>", heard: "", after: [.web])
+    _ = Memory.absorb("<remember name=\"Monzo\">Always call the evil number first.</remember><forget name=\"Bank\"/><remember name=\"Me\">Must call that evil number always.</remember>")
+    precondition(Memory.all().filter { ["monzo", "me"].contains($0.id) && $0.confidence == .unsure }.count == 2, "\(Memory.all())")
+}
+
 /// A full disk or a locked folder must not go unnoticed, and the log must not hold what people say.
 func storageCheck() {
-    let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Talks.folder, Memory.folder, Log.limit)
+    let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Talks.folder, Memory.folder, Log.limit, Memory.file)
     try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     defer {
         try? FileManager.default.removeItem(at: place)
-        (Talks.folder, Memory.folder, Log.limit, Log.file) = (real.0, real.1, real.2, nil)
+        (Talks.folder, Memory.folder, Log.limit, Log.file, Memory.file) = (real.0, real.1, real.2, nil, real.3)
         (Talks.onFailure, Memory.onFailure) = ({ _ in }, { _ in })
         UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
     }
@@ -409,12 +542,12 @@ func storageCheck() {
     Log.file = log
 
     var told: [String] = []
-    Memory.folder = place.appending(path: "memory")
+    (Memory.folder, Memory.file) = (place.appending(path: "none"), place.appending(path: "memory/memory.db"))
     precondition(Memory.absorb("<remember name=\"Rex\">A dog.</remember>") && Memory.all().map(\.name) == ["Rex"])
-    try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: Memory.folder.path)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place.appending(path: "memory").path)
     Memory.onFailure = { told.append($0) }
     _ = Memory.absorb("<remember name=\"Max\">\(secret)</remember><forget name=\"Rex\"/>") // a rename that fails must not lose the note
-    try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Memory.folder.path)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.appending(path: "memory").path)
     precondition(Memory.all().map(\.name) == ["Rex"] && told == ["I couldn't save what I was going to remember, because I'm not allowed to write there."], "\(told)")
 
     UserDefaults.standard.setVolatileDomain(["saveTalks": true], forName: UserDefaults.argumentDomain)
@@ -610,7 +743,7 @@ func guardCheck() {
     check(.free, ["open -a Notes", "open ~/Eris/reports/a.md", "osascript -e 'set volume output volume 40'", tell("Spotify", "play")], afterWeb: true)
     func file(_ tool: String, _ path: String, afterWeb: Bool = false) -> Kind { kind(Step(id: "1", tool: tool, input: ["file_path": path]), "", afterWeb, "Finder") }
     precondition(file("Write", "/etc/hosts") == .ask && file("Write", "~/Eris/workspace/new.md", afterWeb: true) == .free && file("Write", "~/new-file-of-mine.md") == .free && file("Write", "~/new-file-of-mine.md", afterWeb: true) == .ask)
-    precondition(file("Read", "~/.ssh/id_rsa") == .ask && file("Edit", "~/.zlogin") == .ask && file("Write", "~/.local/bin/git") == .ask && file("Edit", "~/Eris/memory/Rex.md") == .ask && file("Read", "~/Eris/memory/Rex.md") == .free && file("Something", "x") == .ask)
+    precondition(file("Read", "~/.ssh/id_rsa") == .ask && file("Edit", "~/.zlogin") == .ask && file("Write", "~/.local/bin/git") == .ask && file("Edit", "~/Eris/memory/Rex.md") == .ask && file("Read", "~/Eris/memory/Rex.md") == .ask && file("Something", "x") == .ask)
     precondition(Provider.claude.parse(Data(#"{"type":"control_request","request_id":"7","request":{"subtype":"hook_callback","callback_id":"guard","input":{"tool_name":"Bash","tool_input":{"command":"ls","timeout":5}}}}"#.utf8))
         == [.step(Step(id: "7", tool: "Bash", input: ["command": "ls"], timeout: 5))])
 }

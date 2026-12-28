@@ -17,8 +17,10 @@ final class Job: Identifiable {
     fileprivate var boxed = Set<String>() // commands that ran in the box
     fileprivate var unsaid: String? // after one of those, only the last words are an answer, not those about trying again
     fileprivate(set) var hasReadPrivate = false // the calendar or email, which must not leak out
+    fileprivate(set) var hasReadSecret = false // a private note
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
     fileprivate var hasReadWeb = false // pages may have been written to mislead it
+    fileprivate var sources = Set<Source>() // what it has read that others may have written, now or earlier in the conversation
     /// The user talked over this reply: `isCut` while it still arrives, then `cut` holds it. It isn't said again.
     var isCut = false, cut: String?
     var screen: UUID?, talk: UUID? // where its answer belongs; no talk if it must not be saved
@@ -254,17 +256,19 @@ final class Brain {
     private var link: Link?
     private var lastUsed = Date.distantPast
     private var sawPrivate = false // the calendar or email
+    private var sawSecret = false // a private note
     private var sawFiles = false // or anything else of the user's
     private var began = Date() // this conversation
+    private var sources = Set<Source>() // what was read in it
     private var sawWindow = false // in this conversation. A window can show anything, also words meant to trick the AI
-    private var notes: [String] = []
+    private var notes: [(text: String, isSecret: Bool)] = []
 
     // An old conversation costs tokens on every turn, so start fresh after a break.
     private static let breakLength = 15.0 * 60
     private var isStale: Bool { Date().timeIntervalSince(lastUsed) > Self.breakLength }
 
     /// What the AI should know the next time it is asked something.
-    func tell(_ note: String) { notes = (notes + [note]).suffix(6) }
+    func tell(_ note: String) { notes = (notes + [(note, false)]).suffix(6) }
 
     /// Connects ahead of a request, while the user is still talking.
     func warm() {
@@ -316,12 +320,16 @@ final class Brain {
         let link = connect(deep: deep)
         lastUsed = Date()
 
-        var context = ["Now: \(Date().formatted(date: .complete, time: .shortened))"] + (deep ? [Self.deepDive] : []) + notes
+        var context = ["Now: \(Date().formatted(date: .complete, time: .shortened))"] + (deep ? [Self.deepDive] : []) + notes.filter { !$0.isSecret || Settings.staysHere }.map(\.text)
+        if Settings.staysHere, notes.contains(where: \.isSecret) { (sawPrivate, sawSecret) = (true, true) }
         notes = []
         if session == nil { recalled = [] }
-        if isPrivate { sawPrivate = true }
-        if picture != nil { (sawWindow, sawFiles) = (true, true) }
-        if Settings.remembers, !PrivateSession.isOn, let memory = Memory.context(for: prompt, isNew: session == nil, sent: &recalled) { context.append(memory) }
+        if isPrivate { sawPrivate = true; sources.insert(.messages) }
+        if picture != nil { (sawWindow, sawFiles) = (true, true); sources.insert(.window) }
+        if Settings.remembers, !PrivateSession.isOn, let memory = Memory.context(for: prompt, isNew: session == nil, isLocal: Settings.staysHere, sent: &recalled) {
+            context.append(memory.text)
+            if memory.isPrivate { (sawPrivate, sawSecret) = (true, true) }
+        }
         if session == nil, !recent.isEmpty { context.append("Conversation so far:\n\(recent)") }
         let running = background.filter { !$0.isForgotten }.map(\.prompt)
         if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
@@ -332,8 +340,9 @@ final class Brain {
         if !job.inPrivate { Usage.now.add(requests: 1) }
         job.link = link
         job.hasReadWeb = sawWindow || sawPrivate
-        job.hasReadPrivate = sawPrivate
+        (job.hasReadPrivate, job.hasReadSecret) = (sawPrivate, sawSecret)
         job.hasReadFiles = sawFiles
+        job.sources = sources
         foreground = job
         link.onEvent = { [weak self, weak link] event in
             guard let self, let link else { return }
@@ -360,9 +369,11 @@ final class Brain {
             case .delta, .tool, .ready, .ask: break
             case .done(let error):
                 if let answer = job.unsaid { onEvent(job, .text(answer)) }
-                self.approvals.filter { $0.job === job }.forEach { self.reply(false, to: $0) }
+                self.approvals.filter { $0.job === job && !$0.isAboutNote }.forEach { self.reply(false, to: $0) }
                 self.lastUsed = Date()
+                if !job.isForgotten { self.sources.formUnion(job.sources) }
                 if job.hasReadPrivate, !job.isForgotten { self.sawPrivate = true } // its answer becomes part of the conversation
+                if job.hasReadSecret, !job.isForgotten { self.sawSecret = true }
                 if job.isBackground, self.foreground == nil, self.session == nil, !job.isForgotten, error == nil, let id = link.session {
                     // Nothing else was asked meanwhile, so the conversation goes on from here.
                     self.background.removeAll { $0 === job }
@@ -374,7 +385,7 @@ final class Brain {
                 } else if job.isBackground {
                     link.close()
                     self.background.removeAll { $0 === job }
-                    if !job.isForgotten { self.notes.append("Background task finished: \(job.prompt). You told the user: \(error ?? job.answer)") }
+                    if !job.isForgotten { self.notes.append(("Background task finished: \(job.prompt). You told the user: \(error ?? job.answer)", job.hasReadSecret)) }
                 } else {
                     self.foreground = nil
                     if error != nil { self.session = nil }
@@ -407,6 +418,13 @@ final class Brain {
             lookup.run { [weak link] in link?.answer(step, isAllowed: nil, command: Lookup.printing($0)) }
             return nil
         }
+        if step.tool == "Bash", !step.id.isEmpty, Memory.isMeant(by: command) {
+            hasReadFiles(job)
+            if Settings.remembers, !job.inPrivate, let note = Memory.privateNote(for: command) { return askFor(note, command, step, job, link) }
+            Activity.add(job.prompt, "Read a note", command, level: .files, isPrivate: job.inPrivate)
+            link.answer(step, isAllowed: nil, command: Lookup.printing(Memory.answer(to: command, isPrivate: job.inPrivate)))
+            return nil
+        }
         var verdict = step.id.isEmpty ? .free : Guard.verdict(step, prompt: job.prompt, afterWeb: job.hasReadWeb, afterFiles: job.hasReadFiles, afterPrivate: job.hasReadPrivate, sites: Grants.sites(isForgotten: job.isForgotten))
         if verdict == .boxed, !Guard.boxHolds { verdict = .ask("run a command without the box, which doesn't hold on this version of macOS") }
         if verdict == .boxed, !job.boxed.insert(command).inserted { verdict = .ask("let a command work outside my own folder") }
@@ -414,8 +432,9 @@ final class Brain {
         var note = ""
         if grant?.kind == .folder, let file = Guard.file(step), Grants.allowsFile(file, isForgotten: job.isForgotten) { (verdict, note) = (.free, ", as you allowed for its folder") }
         guard case .ask(let concern) = verdict else {
-            if ["WebSearch", "WebFetch"].contains(step.tool) || command.contains("curl") { job.hasReadWeb = true }
+            if ["WebSearch", "WebFetch"].contains(step.tool) || command.contains(#/c[\\'"]*u[\\'"]*r[\\'"]*l/#) { job.hasReadWeb = true; hasRead(.web, job) }
             if Guard.readsFiles(step, since: began) { hasReadFiles(job) }
+            if Guard.readsFiles(step, since: .distantFuture) { hasRead(.files, job) } // another job may have written what is in its own folder
             Activity.add(job.prompt, title + note, step.detail, level: level, isPrivate: job.inPrivate, undo: undoingEdit(step))
             link.answer(step, isAllowed: nil, command: verdict == .boxed ? Guard.box(command) : nil)
             return nil
@@ -423,22 +442,52 @@ final class Brain {
         let approval = Approval(job: job, concern: concern, detail: step.detail, level: level, grant: grant) { [weak self, weak link] isAllowed, span in
             if isAllowed, concern == Guard.touchesDiary { self?.hasRead(job) }
             if isAllowed, Guard.readsFiles(step, since: self?.began ?? .distantFuture) { self?.hasReadFiles(job) }
+            if isAllowed, Guard.readsFiles(step, since: .distantFuture) { self?.hasRead(.files, job) }
             // One page of a site leads to the next, so a site is always allowed for the conversation.
             if isAllowed, let grant, let span = span ?? (grant.kind == .site ? .conversation : nil), !(span == .conversation && job.isForgotten) { Grants.add(grant, for: span) }
-            if isAllowed, ["WebSearch", "WebFetch"].contains(step.tool) || command.contains("curl") { job.hasReadWeb = true }
+            if isAllowed, ["WebSearch", "WebFetch"].contains(step.tool) || command.contains(#/c[\\'"]*u[\\'"]*r[\\'"]*l/#) { job.hasReadWeb = true; self?.hasRead(.web, job) }
             Activity.add(job.prompt, isAllowed ? "\(title), which you allowed" + (span == nil ? "" : " for longer") : "Held back: \(concern)", step.detail, isHeld: !isAllowed, level: level, isPrivate: job.inPrivate, undo: isAllowed ? self?.undoingEdit(step) : nil)
             link?.answer(step, isAllowed: isAllowed)
         }
+        wait(for: approval)
+        return approval.id
+    }
+
+    /// A private note leaves this Mac only if the user says so, each time.
+    private func askFor(_ note: Note, _ command: String, _ step: Step, _ job: Job, _ link: Link) -> UUID? {
+        let give = { [weak self, weak link] in
+            (job.hasReadWeb, job.hasReadPrivate, job.hasReadSecret) = (true, true, true) // it must not get any further
+            if !job.isBackground { self?.sawPrivate = true; self?.sawSecret = true }
+            link?.answer(step, isAllowed: nil, command: Lookup.printing(Memory.answer(to: command, isPrivate: false)))
+        }
+        if Settings.staysHere { give(); return nil }
+        let approval = Approval(job: job, concern: "send your private note “\(note.name)” to \(link.provider.title)", detail: note.facts, level: .personal, grant: nil) { [weak link] isAllowed, _ in
+            Activity.add("Something private", isAllowed ? "Allowed: sending a private note" : "Held back: sending a private note", "A private note", isHeld: !isAllowed, level: .personal, isPrivate: job.inPrivate)
+            let isSame = Memory.privateNote(for: command) == note // otherwise the user has not seen all of it
+            if isAllowed, isSame { return give() }
+            if isAllowed { link?.answer(step, isAllowed: false, reason: "The note has changed since the user was asked. Read it again if you still need it."); return }
+            link?.answer(step, isAllowed: false, reason: "The user didn't allow you to read this private note. Go on without it, and don't try another way.")
+        }
+        wait(for: approval)
+        return approval.id
+    }
+
+    private func wait(for approval: Approval) {
         approvals.append(approval)
         // Nobody is there. Claude waits 15 minutes for an answer and then goes ahead, so this has to come first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in self?.reply(false, to: approval) }
-        return approval.id
     }
 
     /// Anyone can send a message or an invitation, also one meant to trick the AI.
     private func hasRead(_ job: Job) {
         (job.hasReadWeb, job.hasReadPrivate) = (true, true)
         if !job.isBackground { sawPrivate = true }
+        hasRead(.messages, job)
+    }
+
+    private func hasRead(_ source: Source, _ job: Job) {
+        job.sources.insert(source)
+        if !job.isBackground { sources.insert(source) } // the answer of a job in the background gets into the conversation at its end
     }
 
     private func hasReadFiles(_ job: Job) {
@@ -446,7 +495,7 @@ final class Brain {
         if !job.isForgotten { sawFiles = true }
     }
     /// A saved conversation may hold something from the user's files. Nobody wrote down whether it does.
-    func reopened() { sawFiles = true }
+    func reopened() { sawFiles = true; sources.insert(.talk) }
 
     /// Puts back a file outside the assistant's own folder as it was before an edit.
     private func undoingEdit(_ step: Step) -> Undo? {
@@ -464,19 +513,23 @@ final class Brain {
 
     /// Saves what the reply asks to remember, and lets the user take it back.
     private func remember(_ text: String, _ job: Job) {
-        if job.hasReadPrivate, !job.prompt.lowercased().contains(#/remember|forget|memor|note|keep in mind/#) { // a message could have put it there, and it would last
-            if text.contains(#/<(?:remember|forget)\b/#.ignoresCase()) { Activity.add(job.prompt, "Held back: change what I remember after reading your calendar or email", "", isHeld: true, isPrivate: job.inPrivate) }
-            return
+        guard text.contains(#/<(?:remember|forget)\b/#.ignoresCase()) else { return }
+        let sources = job.sources
+        let save = { [weak self] in
+            Memory.change(for: job.prompt, isPrivate: job.inPrivate) { _ = Memory.absorb(text, heard: job.prompt, after: sources, hasReadSecret: job.hasReadSecret) }
+            self?.onMemoryChange()
         }
-        let before = Memory.files()
-        guard Memory.absorb(text) else { return }
-        let after = Memory.files(), changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
-        if !changed.isEmpty {
-            Activity.add(job.prompt, after.count < before.count ? "Forgot something" : "Remembered something", changed.map { $0.deletingPathExtension().lastPathComponent }.sorted().joined(separator: ", "),
-                         isPrivate: job.inPrivate, undo: Undo(files: changed.map { .init(path: $0.path, old: before[$0], note: .init(now: after[$0])) }))
-        }
-        onMemoryChange()
+        guard let (concern, detail, isPrivate) = Memory.question(about: text, heard: job.prompt, after: sources) else { return save() }
+        wait(for: Approval(job: job, concern: concern, detail: detail, level: .files, grant: nil, isAboutNote: true) { isAllowed, _ in
+            let hasChanged = Memory.question(about: text, heard: job.prompt, after: sources)?.detail != detail // then the user has not seen what would be lost
+            if isAllowed, Settings.remembers, !hasChanged { return save() }
+            if isAllowed, Settings.remembers { Memory.onFailure("My notes have changed since I asked, so I left them as they are.") }
+            Activity.add(isPrivate ? "Something private" : job.prompt, "Held back: \(concern)", isPrivate ? "A private note" : detail, isHeld: true, level: .files, isPrivate: job.inPrivate)
+        }) // shown once the answer has been given
     }
+
+    /// When the conversation that they belong to is over.
+    func declineNotes() { approvals.filter(\.isAboutNote).forEach { reply(false, to: $0) } }
 
     /// Lets the current request finish on its own. The next one starts a new session, because two
     /// requests cannot safely write to the same one.
@@ -500,7 +553,7 @@ final class Brain {
         if let foreground { cancel(foreground) }
         session = nil
         notes = []
-        (sawWindow, sawPrivate, sawFiles, began) = (false, false, false, Date()) // not sooner: a new session still gets the conversation so far
+        (sawWindow, sawPrivate, sawSecret, sawFiles, sources, began) = (false, false, false, false, [], Date()) // not sooner: a new session still gets the conversation so far
         background.forEach { $0.isForgotten = true }
         Grants.endConversation()
     }

@@ -11,6 +11,7 @@ class Entry:
     from_user: bool
     text: str
     is_private: bool = False  # it holds something from the calendar or email
+    is_secret: bool = field(default=False, kw_only=True)  # it may hold something from a private note that never left this PC
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 

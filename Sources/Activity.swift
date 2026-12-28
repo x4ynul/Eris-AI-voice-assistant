@@ -18,15 +18,17 @@ struct Undo: Codable {
         let path: String
         let old: Data? // nil if it did not exist
         var mode: Int?
-        var note: Note? // for a note, what it became: one that was changed since stays
+        var note: Note? // up to 1.2.4 notes were files, too
     }
     struct Note: Codable { let now: Data? }
     let files: [File]
+    var notes: [Memory.Change]?
     var isSecret = false // then it is never written down, and only works until the app quits
 
     /// Why it could not be done, or nil.
     func run() -> String? {
-        guard files.allSatisfy({ $0.note == nil || [$0.note?.now, $0.old].contains(FileManager.default.contents(atPath: $0.path)) }) else { return "Couldn't undo it, because it has changed since" }
+        if let notes { return Memory.takeBack(notes) }
+        if files.contains(where: { $0.note != nil }) { return "Couldn't undo it, because my notes have moved since" }
         return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"
     }
     /// What it holds now goes to the Trash, because it may have changed again since.
@@ -52,7 +54,9 @@ struct Undo: Codable {
     }
     /// Then it is not written down either. It takes a while for a big file.
     var holdsKeys: Bool {
-        files.contains { file in
+        let written = (notes ?? []).flatMap { [$0.old, $0.now] }.compactMap { $0.map { $0.name + "\n" + $0.facts } }
+        if written.contains(where: { Redact.hide($0) != $0 }) { return true }
+        return files.contains { file in
             [file.old, file.note?.now].contains { data in
                 guard let data else { return false }
                 let isWide = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
@@ -157,6 +161,20 @@ enum Activity {
             onTakeBack()
         }
         add(act.heard, problem ?? "Undone: \(act.what.lowercased())", act.detail, isHeld: problem != nil, isPrivate: act.isPrivate == true)
+    }
+    /// What was changed in the notes can't be taken back any more, and the list doesn't say what it was. All of them, or only these.
+    static func forgetNotes(_ notes: [(key: String, name: String)]? = nil) {
+        let ids = all.filter { act in
+            let what = act.what.lowercased().replacing("undone: ", with: ""), isChange = ["remembered something", "forgot something"].contains(what)
+            guard isChange || what == "read a note" || what.hasPrefix("held back") && what.contains(#/remember this|forget this|changes to my notes/#) else { return false }
+            guard let notes else { return true }
+            let way = isChange ? undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) } : nil
+            return notes.contains { note in way?.notes?.contains { $0.key == note.key } == true || (act.heard + "\n" + act.detail).localizedCaseInsensitiveContains(note.name) }
+        }.map(\.id)
+        for id in ids { undo[id] = nil }
+        forgetUndo(ids)
+        keep { !ids.contains($0.id) }
+        save()
     }
     static func clear() {
         all = []
@@ -318,7 +336,7 @@ struct ActivityView: View {
                 }
             }
             Spacer(minLength: 4)
-            if Activity.canUndo(act) { Chip(title: "Undo") { Activity.takeBack(act) }.help("Puts it back the way it was before this. What it holds now goes to the Trash.") }
+            if Activity.canUndo(act) { Chip(title: "Undo") { Activity.takeBack(act) }.help("Puts it back the way it was before this. What a file holds now goes to the Trash.") }
         }
     }
 }

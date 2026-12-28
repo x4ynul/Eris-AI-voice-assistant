@@ -17,12 +17,21 @@ def when(moment):
     return clock if at.date() == QDateTime.currentDateTime().date() else f"{locale.toString(at.date(), 'd MMM')} {clock}"
 
 
-def confirmed(parent, question, detail, action):
-    """Asks before something that can't be taken back."""
-    box = QMessageBox(QMessageBox.Icon.NoIcon, settings.name(), question, parent=parent)
+def _box(parent, title, detail):
+    box = QMessageBox(QMessageBox.Icon.NoIcon, settings.name(), title, parent=parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setStyleSheet("QMessageBox { background: #11161f; } QPushButton { background: #232c3a; padding: 6px 16px; border-radius: 8px; }")
     box.setInformativeText(detail)
+    return box
+
+
+def told(parent, title, detail):
+    _box(parent, title, detail).exec()
+
+
+def confirmed(parent, question, detail, action):
+    """Asks before something that can't be taken back."""
+    box = _box(parent, question, detail)
     yes = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
     no = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(no)

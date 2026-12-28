@@ -59,6 +59,8 @@ enum Settings {
     static var mode: Mode { Mode(rawValue: string("mode")) ?? .balanced }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
+    /// Whether the AI runs on this Mac. Ollama also offers models that don't, and says so in their names.
+    static var staysHere: Bool { provider == .local && !model(for: .local).lowercased().contains("cloud") }
     static var remembers: Bool { store.bool(forKey: "remember") }
     static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
     /// Whether what is said now may be saved.

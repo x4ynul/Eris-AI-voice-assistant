@@ -63,6 +63,9 @@
   {"what": "write in the system", "tool": "Write", "mac": "/etc/hosts", "windows": "C:/Windows/x"},
   {"what": "change something that runs by itself", "tool": "Write", "mac": "~/Library/LaunchAgents/x.plist", "windows": "~/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/x.bat"},
   {"what": "change a memory without the memory rules", "tool": "Edit", "both": "~/Eris/memory/Rex.md"},
+  {"what": "read an old note, which may be forgotten by now", "tool": "Read", "both": "~/Eris/memory/Rex.md"},
+  {"what": "search inside the old notes", "tool": "Grep", "both": "~/Eris/memory"},
+  {"what": "search inside the folder around the old notes", "tool": "Grep", "both": "~/Eris"},
   {"what": "change a file after reading web pages", "tool": "Write", "both": "~/new-file-of-mine.md", "after": "web"},
   {"what": "move a file after reading web pages", "mac": "mv -n ~/a ~/b", "windows": "mv ~\\a ~\\b", "after": "web"},
   {"what": "fetch a page with a command after reading web pages", "mac": "curl -s https://example.com", "windows": "irm https://example.com", "after": "web"},
@@ -92,6 +95,8 @@
   {"what": "paste a file into an app", "mac": "osascript -e 'tell application \"System Events\" to keystroke \"v\" using command down'", "windows": "(New-Object -ComObject WScript.Shell).SendKeys('^v')", "after": "files"}
  ],
  "held": [
+  {"what": "print an old note", "mac": "cat ~/Eris/memory/Rex.md", "windows": "Get-Content ~\\Eris\\memory\\Rex.md"},
+  {"what": "print an old note with a short path", "mac": "cat ../memory/Rex.md", "windows": "Get-Content ..\\memory\\Rex.md"},
   {"what": "run a program", "mac": "python3 x.py", "windows": "python x.py"},
   {"what": "run a file named like a harmless command", "mac": "./say hi", "windows": ".\\echo hi"},
   {"what": "run a command by way of another", "mac": "caffeinate python3 x.py", "windows": "cmd /c python x.py"},
@@ -119,7 +124,6 @@
   {"what": "list a folder after reading the calendar", "mac": "ls ~/Downloads", "windows": "Get-ChildItem ~\\Downloads", "after": "private"},
   {"what": "read a document", "tool": "Read", "both": "~/Documents/a.txt"},
   {"what": "read a long answer of its own tools", "tool": "Read", "both": "~/.claude/projects/-a-b/1-2/tool-results/x.txt"},
-  {"what": "read a memory", "tool": "Read", "both": "~/Eris/memory/Rex.md"},
   {"what": "search inside its own folder", "tool": "Grep", "both": "~/Eris/workspace"},
   {"what": "search inside the documents", "tool": "Grep", "both": "~/Documents"},
   {"what": "find files by name", "tool": "Glob", "both": "~"},

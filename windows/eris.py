@@ -3,7 +3,7 @@ import re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, codex, diary, files, guard, holdkey, log, look, memory, permissions, privacy, quick, settings, talks, updates, usage, voices, wakeword
+import activity, box, codex, diary, files, guard, holdkey, log, look, memory, permissions, portable, privacy, quick, settings, talks, updates, usage, voices, wakeword
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -99,7 +99,7 @@ def self_check():
     assert thinking.is_only_deep_dive("Eris, do a deep dive.") and not thinking.is_only_deep_dive("deep dive on that")
 
     rex = memory.Note("Rex", ["my dog"], "Border collie. Vet: [[Park Vet]].")
-    assert memory.parse(memory.as_text(rex).replace("\n", "\r\n"), "x") == rex and rex.links == ["park vet"]
+    assert rex.links == ["park vet"]
     assert rex.is_mentioned("How old is my dog?") and not rex.is_mentioned("rexona")
     assert memory.Note("Tax files").is_mentioned("where's my tax file") and memory.Note("C++").is_mentioned("learn c++")
     assert memory.Note("東京").is_mentioned("東京の天気") and not memory.Note("A").is_mentioned("what a day")
@@ -108,13 +108,16 @@ def self_check():
     assert memory.visible('Hi.\n<remember name="X">no end\nBye.', is_complete=True) == "Hi.\n\nBye." and memory.visible("2 < 3") == "2 < 3"
 
     with tempfile.TemporaryDirectory() as folder:  # a rename to one of its other names must keep the note
-        real, memory.folder = memory.folder, lambda: Path(folder)
+        real, memory.folder, settings.folder = (memory.folder, settings.folder), lambda: Path(folder, "none"), Path(folder)
         memory.save(memory.Note("Rex", ["Rexy", "my dog"], "Collie."))
-        with mock.patch.object(memory, "_write", lambda note: None):  # a rename that fails must not lose the note
+        with mock.patch.object(memory, "_write", lambda note, old: None):  # a rename that fails must not lose the note
             assert memory.absorb('<remember name="Max">Five.</remember><forget name="Rex"/>') is False and [n.name for n in memory.everything()] == ["Rex"]
         assert memory.absorb('<remember name="Rexy">Five.</remember><forget name="Rex"/>')
         assert [(n.name, n.also, n.facts) for n in memory.everything()] == [("Rexy", ["my dog"], "Collie.\nFive.")]
-        memory.folder = real
+        memory.close()
+        memory.folder, settings.folder = real
+    memory.check()
+    portable.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
         assert memory.visible(reply, is_complete=True) == "", reply
@@ -255,6 +258,7 @@ def main():
             box.start()
             permissions.on_change = lambda: self._set("grants", permissions.valid())
             talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
+            memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
             talks.on_delete = self.brain.forget
             talks.on_change = lambda: self._set("talks", talks.everything)
 
@@ -418,6 +422,7 @@ def main():
                 if not on:
                     self.timers.end_private()
                     self.rings.clear()  # they can name one
+                self.brain.decline_notes()
                 if self.state.phase == "asking":
                     self.state.phase = "idle"  # a question of the other side goes on waiting
                 self.stop()
@@ -463,6 +468,8 @@ def main():
             if self.is_listening or self.is_teaching or not self.brain.approvals:
                 return False
             approval = self.brain.approvals[0]
+            if approval.is_about_note and (self.rings or self.announcements):
+                return False  # the answer comes first
             if self.asked is not approval or self.state.phase != "asking":
                 approval.shown_at = time.monotonic()
             self.asked = approval
@@ -470,14 +477,15 @@ def main():
                       "click the cross to refuse" if self.is_silent else "click the orb to refuse")
             detail = " ".join(approval.detail.split())
             if len(detail) > 180:  # both ends of a long command, so that nothing hides at the end
-                detail = f"{detail[:110]} … {detail[-65:]}"
-            self.show("asking", f"OK to {approval.concern}?\n{detail}\nHold Ctrl to allow, or {refuse}.")
+                detail = f"{detail[:110]} … ({len(detail) - 175} more) … {detail[-65:]}"
+            self.show("asking", f"OK to {approval.concern}?\n" + (f"It is too long to show here.\nHold Ctrl to read it, or {refuse}."
+                                                                  if approval.is_long else f"{detail}\nHold Ctrl to allow, or {refuse}."))
             if not approval.was_announced:
                 approval.was_announced = True
                 self.speaker.stop()
                 if not self.is_silent:
                     # Without its name, or it could not tell the user's "no" from its own voice.
-                    self.speaker.say(f"I need your okay to {approval.concern}. Hold the Control key to allow it, or "
+                    self.speaker.say(f"I need your okay to {approval.concern}. Hold the Control key to {'read' if approval.is_long else 'allow'} it, or "
                                      f"{'say my name and no' if settings.get('wakeWord') else refuse}.")
             return True
 
@@ -532,7 +540,9 @@ def main():
             """The key is being held. Show the orb powering up, then listen."""
             if self.state.phase == "asking" and self.asked:
                 # A press meant for something else, just as the question appeared, doesn't count. Held as long as for talking, so neither does a slip.
-                if time.monotonic() - self.asked.shown_at > 1:
+                if time.monotonic() - self.asked.shown_at > 1 and self.asked.is_long:
+                    self.open_window()
+                elif time.monotonic() - self.asked.shown_at > 1:
                     self._set("is_confirming", True)
                     self.confirm_timer.start(int(max(1, settings.get("hold")) * 1000))
                 return
@@ -791,6 +801,8 @@ def main():
                 if was_in_background:
                     self.report(f"Okay, I've cancelled this one: {job.prompt}")
                     return True
+            if not job and self.state.phase == "asking":
+                self.answer(False)
             self.announcements.clear()  # "stop" means quiet; they are in the conversation
             if is_hush and self.brain.background:
                 self.show("idle", f"Still working on: {self.brain.background[-1].prompt}\nSay “stop everything” to end that too.")
@@ -857,7 +869,7 @@ def main():
                 self.speaker.warm()
             if talks.is_old() and not (self.brain.foreground or self.brain.background or self.brain.approvals):
                 self._clear_log()  # the old conversation stays in the list
-            recent = "\n".join(f"{'User' if entry.from_user else 'You'}: {entry.text[:500]}" for entry in self.state.log[-8:])
+            recent = "\n".join(f"{'User' if entry.from_user else 'You'}: {entry.text[:500]}" for entry in self.state.log[-8:] if not entry.is_secret or settings.stays_here())
             is_private = any(entry.is_private for entry in self.state.log)
             self._add(Entry(True, words))
             deep = self.state.deep_next or thinking.asks_for_deep_dive(words)
@@ -881,7 +893,7 @@ def main():
 
         def _note(self, words, job):
             """Adds an answer. Another conversation may be on screen by the time it arrives."""
-            entry = Entry(False, words, job.has_read_private)
+            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret)
             if job.screen == talks.screen or job.talk == talks.current:
                 if job.talk != talks.current:
                     talks.leave_out(entry)  # its question was deleted, or never saved
@@ -934,6 +946,9 @@ def main():
                     self._note(said, job)
                 self._note(value, job)
                 self.announcements.append(value) if self.is_listening else self.report(value)
+            elif not (self.is_listening or self.speaker.is_speaking) and any(a.is_about_note and a.job is job for a in self.brain.approvals):
+                # Without the voice, the answer needs a moment to be read before the question takes its place.
+                QTimer.singleShot(int(min(12, 2 + len(job.answer) / 18) * 1000) if job.answer else 0, self._ask_about_note)
             elif job.is_quiet and not job.answer:  # a simple command: doing it was the answer
                 activity.reached("done", is_end=True)
                 self._note("Done.", job)
@@ -946,6 +961,10 @@ def main():
                 self.report("Got it.")
             elif not (self.is_listening or self.speaker.is_speaking):
                 self.settle()
+
+        def _ask_about_note(self):
+            if not (self.brain.foreground or self.is_listening or self.speaker.is_speaking or self.state.phase == "asking"):
+                self.settle(0)
 
         def _speak(self, job, typed, is_complete=False):
             """Says the sentences that have arrived, without waiting for the rest of the reply."""
@@ -1043,6 +1062,7 @@ def main():
             """Also ends work in the background, and says so."""
             tasks = list(self.brain.background)
             self.is_stopping = True
+            self.brain.decline_notes()
             for job in tasks:
                 self.brain.cancel(job)
             self.stop()
@@ -1072,9 +1092,11 @@ def main():
                 self.settle()
 
         def new_conversation(self):
+            self.brain.decline_notes()
             self.stop()
             self._clear_log()
-            self._set("caption", "")
+            if self.state.phase != "asking":  # work in the background may need an answer
+                self._set("caption", "")
 
         def _clear_log(self):
             self.brain.new_conversation()
@@ -1153,6 +1175,7 @@ if __name__ == "__main__":
         shared = Path(__file__).parents[1] / "tests"  # only in a checkout
         if shared.exists():
             phrase_check(shared / "phrases.json")
+            memory.check_shared(shared / "recall.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode
