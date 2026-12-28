@@ -25,12 +25,25 @@ The specification gives phase 1 the number 1.2. That number was already released
 - [x] Audit, architecture, status, baseline
 - [x] The voice loads on first use (Mac)
 - [x] A script that measures against budgets, run by GitHub
-- [ ] The same on Windows, and let Whisper go when it is not used
-- [ ] Move the self-check out of `main.swift`
+- [x] The same on Windows, where Whisper now also leaves when it is not used
+- [x] Move the self-check out of `main.swift`
 - [x] One list of safety cases that both versions have to pass ([safety.json](tests/safety.json))
-- [ ] Say so when a note or conversation could not be saved (Mac)
-- [ ] A log file that never holds secrets or requests
-- [ ] Eco, Balanced and Performance modes
+- [x] Say so when a note or conversation could not be saved (Mac)
+- [x] A log file that never holds secrets or requests
+- [x] Eco, Balanced and Performance modes
+
+## Phase 1, step by step
+
+- [x] Files that were read can't leave in an address, by typing or in a page Eris made (tasks 4, 7, 8, 25)
+- [x] ChatGPT and local models on Windows obey the same rules as Claude (1, 3)
+- [x] Installing and updating: checksum, locked packages, swap in one step, way back (26, 29, 30)
+- [ ] Alerts for packages with known holes (27): GitHub's own, which the owner has to switch on
+- [x] Each action has a level, and permissions can last, end and be taken back (2, 6, 10, 11)
+- [x] Private session, excluded apps, how long things are kept, what is hidden in Activity (16, 21 to 24)
+- [x] A key for the kill switch; undo that survives a restart (12, 19)
+- [x] The box: turned round on the Mac, so that nothing is allowed unless listed, and one for Windows (5). Not yet tried on a Windows PC
+
+Signed releases (28) need the owner's paid Apple account. Encrypted storage (20) comes with the database of phase 2.
 
 ## Outside projects
 

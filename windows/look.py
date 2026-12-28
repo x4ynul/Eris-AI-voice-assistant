@@ -1,6 +1,6 @@
 """“Look at this”: one picture of the window in front, taken only when the user asks for it. It is never written to a file."""
 import os, re, sys
-import wakeword
+import privacy, wakeword
 
 _THING = r"(?:page|window|screen|tab|error|error message|message|email|article|document|spreadsheet|pdf|picture|photo|image|chart|graph|table|form|website|site|code|dialog|text|paragraph|slide)"
 _PLACE = r"(?:(?:my|the|this) (?:screen|window|page|tab)|(?:the )?page i m on)"
@@ -52,6 +52,8 @@ def take(own_windows, done):
     app = win.program_of(window) or "an app"
     if is_private(app, title):
         return done(None, f"I don't look at {app}, because it holds passwords.")
+    if name := privacy.excluded(app):
+        return done(None, f"I don't look at {name}, because it's on your list of excluded apps.")
     for own in own_windows:
         win.hide_from_pictures(own, True)
 

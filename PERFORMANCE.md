@@ -31,7 +31,20 @@ The processor does more than the average when there is something to do: about 1.
 
 Eris used to load the voice whenever it opened, also at login, and drop it ten minutes later. It now waits until someone talks. That leaves about 500 MB free at every start.
 
+## Modes
+
+| | Eco | Balanced | Performance |
+|---|---|---|---|
+| Requests at once | 1 | 4 | 6 |
+| Voice leaves after | 1 minute | 10 minutes | Never |
+| Speech recognition on Windows leaves after | 1 minute | 10 minutes | Never |
+| Connected AI leaves after | 2 minutes | 15 minutes | 15 minutes |
+| Orb, frames a second: resting, busy | 15, 30 | 30, 60 | 30, 60 |
+| Helpers in a deep dive (Claude) | No | Yes | Yes |
+
+What needs the user's OK is the same in all three.
+
 ## Not measured
 
-- Anything on Windows. Whisper is loaded as long as the app runs there, so it is unlikely to meet the memory target.
-- Battery use, and a Mac with an older chip.
+- Anything on Windows. The voice and Whisper load when they are needed there too, but how much that saves has not been measured.
+- Battery use, also what Eco mode saves, and a Mac with an older chip.

@@ -3,7 +3,7 @@ import threading, time
 from PySide6.QtCore import QLocale, QDateTime, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSizePolicy, QWidget
-import activity, settings, talks, usage
+import activity, permissions, settings, talks, usage
 import provider as ai
 from style import WARNING, Button, Elided, Glass, accent, column, empty, heading, row, scrolling, text, white
 
@@ -78,6 +78,8 @@ class ActivityView(Glass):
         clock = text(when(act.time), "font-size: 10.5px; color: rgba(255,255,255,0.5);")
         clock.setFixedWidth(84)
         parts.addWidget(text(act.what, f"font-size: 12px; color: {(WARNING if act.is_held else accent()).name()};", wrap=True))
+        if act.level is not None:
+            parts.addWidget(text(f"Level {act.level}, {permissions.LEVELS[act.level]}", "font-size: 10.5px; color: rgba(255,255,255,0.5);"))
         if act.detail:
             detail = Elided(" ".join(act.detail.split()), "font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: rgba(255,255,255,0.68);")
             detail.setAccessibleName(act.detail)
@@ -85,7 +87,7 @@ class ActivityView(Glass):
             parts.addWidget(detail)
         across.addWidget(clock, 0, Qt.AlignmentFlag.AlignTop)
         across.addLayout(parts, 1)
-        if act.id in activity.undo:
+        if activity.can_undo(act):
             across.addWidget(Button(f"Undo: {act.what}", lambda: activity.take_back(act), "Undo"), 0, Qt.AlignmentFlag.AlignTop)
         return line
 
@@ -137,7 +139,7 @@ class TalkList(QWidget):
         self.delete_all.setVisible(bool(everything))
         self.hint.setVisible(not found)
         self.hint.setText("Nothing found." if everything else "Your conversations will be listed here." if settings.get("saveTalks") else
-                          "Saving conversations is switched off in the settings, under AI.")
+                          "Saving conversations is switched off in the settings, under Privacy.")
         for talk in found:
             self.lines.addWidget(self._row(talk))
         self.lines.addStretch()
@@ -156,7 +158,7 @@ class TalkList(QWidget):
     def _delete(self, gone):
         question = f"Delete “{gone[0].title[:60]}”?" if len(gone) == 1 else f"Delete all {len(gone)} saved conversations?"
         if confirmed(self.window(), question, "This can't be undone.", "Delete"):
-            talks.delete(gone)
+            talks.delete(gone, is_all=len(gone) == len(talks.everything))
 
 
 class TalkRow(Button):

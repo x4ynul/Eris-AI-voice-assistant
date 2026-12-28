@@ -1,12 +1,13 @@
-"""The AI behind the assistant. Each one is a command-line agent that brings its own login, tools and safety checks.
+"""The AI behind the assistant. Each one is a command-line agent that brings its own login.
 
-To add another: add it to PROVIDERS, say how to run it in arguments(), and turn its output into events in parse().
+To add another: add it to PROVIDERS, say how to run it in arguments(), and turn its output into events, as parse() does for Claude and
+codex.py for the others. It must let the app decide about each action before it happens.
 Events are tuples: ("session", id), ("delta", a few more words of a reply), ("text", a complete reply), ("tool", what it is doing), ("done", error or None),
 ("ready", None) once it has agreed to ask before every action, ("step", an action it wants to take), ("used", tokens) and ("plan", how much of the plan is used).
 """
 import base64, json, os, re, shutil, subprocess, sys
 from pathlib import Path
-import guard, settings, usage
+import guard, privacy, settings, usage
 
 PROVIDERS = {
     "claude": ("Claude", "Uses your Claude account through Claude Code"),
@@ -82,15 +83,8 @@ def _output(command):
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
 
 
-def stays_connected(provider):
-    """Whether one process answers many requests."""
-    return provider == "claude"
-
-
-def message(provider, words, picture=None):
-    """How a request is written to the process."""
-    if provider != "claude":
-        return words.encode("utf-8")
+def message(words, picture=None):
+    """How a request is written to Claude."""
     content = words if picture is None else [
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(picture).decode()}}, {"type": "text", "text": words}]
     return _line({"type": "user", "message": {"role": "user", "content": content}})
@@ -100,35 +94,31 @@ def _line(data):
     return json.dumps(data).encode() + b"\n"
 
 
-def asks_first(provider):
-    """Whether it lets the app decide about each action before it happens. Codex can't, so it only gets a rule in its instructions."""
-    return provider == "claude"
-
-
 # Asks Claude to check with the app before every action.
 GUARD = _line({"type": "control_request", "request_id": "guard", "request": {
     "subtype": "initialize", "hooks": {"PreToolUse": [{"matcher": None, "hookCallbackIds": ["guard"], "timeout": 900}]}}})
 TOO_OLD = "Claude Code is too old to ask before it acts. Update it: run claude update in PowerShell."
 
 
-def answer(id, is_allowed, command=None):
+REFUSAL = "The user did not allow this. Do not try it another way. Say briefly that you left it."
+UNSAVED = "--no-session-persistence"  # Claude Code then keeps no copy of the conversation, and can't resume it either
+
+
+def answer(id, is_allowed, command=None, reason=REFUSAL):
     """is_allowed is None when the app has no objection, which leaves the decision to Claude's own safety check.
     command runs in place of the one it asked for."""
     output = None
     if command is not None:
         output = {"updatedInput": {"command": command}}
     elif is_allowed is not None:
-        output = {"permissionDecision": "allow" if is_allowed else "deny", "permissionDecisionReason": "The user allowed this." if is_allowed else
-                  "The user did not allow this. Do not try it another way. Say briefly that you left it."}
+        output = {"permissionDecision": "allow" if is_allowed else "deny", "permissionDecisionReason": "The user allowed this." if is_allowed else reason}
     return _line({"type": "control_response", "response": {"subtype": "success", "request_id": id, "response":
                   {"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}} if output else {}}})
 
 
 def resuming(provider, session):
-    """Goes after arguments()."""
-    if provider == "claude":
-        return ["--resume", session] if session else []
-    return ["resume", session, "-"] if session else ["-"]
+    """Goes after arguments(). Codex always starts fresh; see codex.py."""
+    return ["--resume", session] if provider == "claude" and session else []
 
 
 def arguments(provider, persona, deep=False):
@@ -142,36 +132,39 @@ def arguments(provider, persona, deep=False):
             "--model", model, "--effort", effort,
             # Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-            "--tools", "PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep else ""),  # Task: helpers that work in parallel
+            "--tools", "PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep and settings.get("mode") != "eco" else ""),  # Task: helpers that work in parallel
             # Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
             "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", str(guard.REPORTS),
             # Snapshot off, or a new name would be ignored until the next conversation.
-            "--system-prompt", persona, "--system-prompt-snapshot", "off",
+            "--system-prompt", persona, "--system-prompt-snapshot", "off", *([] if privacy.keeps_talks() else [UNSAVED]),
         ]
-    return [
-        "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--add-dir", str(guard.REPORTS),
-        # Sandboxed to its own folder; anything beyond that goes to Codex's automatic reviewer.
-        "--approve-for-me",
-        "-c", f"model_reasoning_effort={effort}", "-c", 'web_search="live"',
-        # A JSON string is also a valid TOML string.
-        "-c", f"developer_instructions={json.dumps(persona, ensure_ascii=False)}",
-        *(["-m", model] if model else []),
-        *(["--oss", "--local-provider", "ollama"] if provider == "local" else []),
-    ]
+    # Its own tools, and what the user added to Codex, are off: they would act without the app, and add tokens.
+    off = [f"features.{name}=false" for name in (
+        "shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "goals", "browser_use", "browser_use_external", "computer_use",
+        "in_app_browser", "image_generation", "tool_suggest", "skill_search")]
+    quoted = lambda text: json.dumps(text, ensure_ascii=False)  # a JSON string is also a valid TOML string
+    return ["codex", "app-server", *(part for setting in [
+        *off, "notify=[]", "project_doc_max_bytes=0", "skills.include_instructions=false", "include_permissions_instructions=false", "include_apps_instructions=false",
+        f'model_provider="{"ollama" if provider == "local" else "openai"}"', 'web_search="live"',
+        f"model_reasoning_effort={quoted(effort)}", f"developer_instructions={quoted(persona)}", *([f"model={quoted(model)}"] if model else []),
+    ] for part in ("-c", setting))]
 
 
-def parse(provider, line):
+def parse(line):
+    """What a line from Claude means. codex.py does this for the others."""
     try:
         data = json.loads(line)
     except ValueError:
         return []
     if not isinstance(data, dict):
         return []
-    return (_parse_claude if provider == "claude" else _parse_codex)(data, provider)
+    return _parse_claude(data)
 
 
-def _plain(reason, provider):
+def explain(reason, provider):
     """Errors are read aloud, so no codes or JSON."""
+    if "401" in reason and provider != "claude":
+        return _sign_in(provider)
     name = title(provider)
     if "529" in reason or "overloaded" in reason.lower():
         return f"{name} is overloaded right now. Try again in a minute."
@@ -186,7 +179,7 @@ def _sign_in(provider):
     return f"I need you to sign in to {title(provider)} first. Open my settings and choose Set up."
 
 
-def _parse_claude(data, provider):
+def _parse_claude(data):
     kind = data.get("type")
     if kind == "control_response":
         response = data.get("response") or {}
@@ -225,34 +218,11 @@ def _parse_claude(data, provider):
         if not data.get("is_error"):
             return [*used, ("done", None)]
         reason = data.get("result") or "Something went wrong."
-        return [*used, ("done", _sign_in(provider) if "Not logged in" in reason else _plain(reason, provider))]
+        return [*used, ("done", _sign_in("claude") if "Not logged in" in reason else explain(reason, "claude"))]
     return []
 
 
-def _used(data, keys, cached=0):
+def _used(data, keys):
     """New tokens only: what is read again from the cache hardly counts."""
     counts = data.get("usage") or {}
-    return [("used", max(0, sum(counts.get(key) or 0 for key in keys) - cached))] if counts else []
-
-
-def _parse_codex(data, provider):
-    kind, item = data.get("type"), data.get("item") or {}
-    if kind == "thread.started":
-        return [("session", data["thread_id"])] if data.get("thread_id") else []
-    if kind == "item.completed" and item.get("type") == "agent_message":
-        return [("text", item.get("text", ""))]
-    if kind == "item.started":
-        paths = ", ".join(str(change.get("path")) for change in item.get("changes") or [])
-        doing = {"command_execution": ("Running a command", "PowerShell", {"command": item.get("command")}),
-                 "web_search": ("Searching the web", "WebSearch", {"query": item.get("query")}),
-                 "file_change": ("Editing files", "Edit", {"file_path": paths})}.get(item.get("type"))
-        return [("step", guard.Step("", *doing[1:])), ("tool", doing[0])] if doing else []
-    if kind == "turn.completed":
-        cached = (data.get("usage") or {}).get("cached_input_tokens") or 0  # part of the input here
-        return [*_used(data, ("input_tokens", "output_tokens"), cached), ("done", None)]
-    if kind in ("error", "turn.failed"):
-        reason = (data.get("error") or {}).get("message") or data.get("message") or "Something went wrong."
-        if "401" in reason:
-            return [("done", _sign_in(provider))]  # it would retry for 20 seconds
-        return [("done", _plain(reason, provider))] if kind == "turn.failed" else []
-    return []
+    return [("used", max(0, sum(counts.get(key) or 0 for key in keys)))] if counts else []

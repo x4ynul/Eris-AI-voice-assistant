@@ -117,6 +117,13 @@ def draw_icon(p, name, area, color):
         p.drawRoundedRect(QRectF(2.5, 4, 15, 12), 2.5, 2.5)
         p.setBrush(color)
         p.drawRoundedRect(QRectF(5, 6.5, 10, 2.5), 1, 1)
+    elif name == "eye":  # crossed out
+        eye = QPainterPath(QPointF(2.5, 10))
+        eye.quadTo(QPointF(10, 1.5), QPointF(17.5, 10))
+        eye.quadTo(QPointF(10, 18.5), QPointF(2.5, 10))
+        p.drawPath(eye)
+        p.drawEllipse(QPointF(10, 10), 2.2, 2.2)
+        line((4, 16.5), (16, 3.5))
     elif name == "cross":
         line((6, 6), (14, 14))
         line((14, 6), (6, 14))

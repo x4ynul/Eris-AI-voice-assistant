@@ -190,7 +190,7 @@ enum Lookup: Equatable {
         if problem.contains("no account") { return ("No email account is set up in Apple's Mail app. The user can add one there: Mail, Add Account.", true) }
         if problem.contains("moved") { return ("New mail came in just now. Try again.", true) }
         if problem.contains("no message") { return ("There is no such message among the latest 300. List them again.", true) }
-        Diagnostics.add("Mail: \(problem)")
+        Diagnostics.add("Mail was not read", "Mail: \(problem)")
         return ("Mail could not be read. It may be busy or still loading.", true)
     }
 

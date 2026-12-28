@@ -45,7 +45,7 @@ def measure_voice():
 
     def first_sound():
         begun, first = time.monotonic(), None
-        voice.stdin.write(json.dumps({"gen": 1, "text": "It is half past two.", "voice": "lily", "pace": 1.05}).encode() + b"\n")
+        voice.stdin.write(json.dumps({"gen": 1, "text": "It is half past two.", "voice": "bf_lily", "pace": 1.05}).encode() + b"\n")
         voice.stdin.flush()
         while count := struct.unpack("<II", voice.stdout.read(8))[1]:
             voice.stdout.read(count * 4)

@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, after 1.2.2. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.2.3. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -8,15 +8,26 @@ As of 28 December 2026, after 1.2.2. From reading the code; the numbers are thos
 
 | # | Finding | Where | Plan |
 |---|---|---|---|
-| 1 | ChatGPT and local models were not held to the app's safety rules | `Provider`, `Brain` | Fixed on the Mac in 1.2.2. Windows still open |
-| 2 | Only calendar and email count as private. After reading web pages, Eris may still read an ordinary file and open a web address without asking | `Guard`, `guard.py` | Phase 1, first step |
-| 3 | An update is not checked against a signature. The install command trusts GitHub, and the packages for the voice are pinned only at the top level | `install.sh`, `install.ps1` | Phase 1, tasks 26, 28 and 29 |
+| 1 | ChatGPT and local models were not held to the app's safety rules | `Codex`, `codex.py` | Fixed on the Mac in 1.2.2, on Windows after 1.2.2. Not yet tried on a Windows PC |
+| 2 | Only calendar and email counted as private. After reading a page or a file, Eris could read an ordinary file and open a web address with its contents without asking | `Guard`, `guard.py` | Fixed in 1.2.3 |
+| 3 | An update is not checked against a signature. The install command trusts GitHub, and the packages for the voice are pinned only at the top level | `install.sh`, `install.ps1` | Fixed in 1.2.3 as far as checksums go. A signature (task 28) needs the owner's paid Apple account |
 | 4 | The safety rules exist twice, in Swift and Python | `Guard`, `guard.py` | Held together by `tests/safety.json`. Every new rule needs a case there |
-| 5 | On the Mac, a note or conversation that cannot be saved is lost without a word | `Memory`, `Talks` | Phase 0 |
+| 5 | A note or conversation that could not be saved was lost without a word, and a rename that failed could lose the old note | `Memory`, `Talks`; `memory.py`, `talks.py` | Fixed in 1.2.3 |
 | 6 | Windows has never been used on a personal PC | `windows/` | Needs a tester |
 | 7 | GitHub's Mac machines have been unavailable, so the Mac is checked only on the developer's own | `test.yml` | Check again at each push |
-| 8 | The box relies on `sandbox-exec`, which Apple calls deprecated. It works on macOS 26 | `Guard` | Phase 1, task 5 |
+| 8 | The box relies on `sandbox-exec`, which Apple calls deprecated. It works on macOS 26 | `Guard.box` | Kept after a comparison: Apple's App Sandbox lets commands open apps and start jobs, and breaks git, compilers and local servers. Now nothing is allowed unless listed, and if the box ever stops holding, its commands wait for the user (`Guard.boxHolds`) |
 | 9 | Until 1.2.1, the Mac's rules could be got round: a file named like a harmless command, links, short paths, moving files into Eris's own folder, and reading keys, browser data or the whole home folder | `Guard` | Fixed in 1.2.2 |
+| 10 | Mac, 1.1.0 to 1.2.2: an `osascript` command over several lines could carry any shell command past the approval and the box | `Guard.hereScript` | Fixed in 1.2.3 |
+| 11 | Windows, up to 1.2.2: text right after a closing quote, `-Name:value` with `Remove-Item` and a redirection at the start of a line could hide what a command really does | `guard.py` | Fixed in 1.2.3 |
+| 12 | On the Mac, ChatGPT and local models may take two steps at once, so one could change what the other was judged by. Windows takes them one at a time | `Link` in `Brain.swift` | Do the same on the Mac |
+| 13 | Mac, up to 1.2.2: a command in the box could still press keys and buttons in other apps, because it has Eris's Accessibility permission. It could also hold ⌥, or press “Allow”, and so answer Eris's own question | `Guard.box`, `HoldKey`, `CommandCentre` | Fixed in 1.2.3 |
+| 14 | Mac, up to 1.2.2: an AppleScript with two spaces, with a quote inside a comment or a name, or in a JavaScript file could run any shell command past the approval and the box. So could a shell command with an accent on a quote or a line end of Windows. Other apps could also open or write files for a script | `Guard.hidesSigns`, `Guard.script` | Fixed in 1.2.3 |
+| 15 | Mac, up to 1.2.2: with a letter that the disk takes for another ("ſ" for "s"), places with passwords and keys could be read without asking | `Guard.isSecret` | Fixed in 1.2.3 |
+| 16 | On the Mac, a script for other apps is free unless it holds something known to be risky. Such a list is never complete | `Guard.script` | Turned round in 1.2.3: free only if every word is known, and keys, buttons and addresses stand there as plain text. Up to 1.2.2 a script could send private data in an address or open Terminal through Spotlight. |
+| 17 | Mac, up to 1.2.2: a script that `osascript` gets from another command (`echo … \| osascript`) could run any shell command past the approval and the box | `Guard.verdict` | Fixed in 1.2.3 |
+| 18 | Windows, up to 1.2.2: after stepping into a folder (`cd ~\AppData\Local; gc Eris\conversations\x`), private places could be read by a relative path without asking | `guard.command` | Fixed in 1.2.3 |
+| 19 | Mac: the self-check failed as soon as Eris's workspace held an older file, even a `.DS_Store` from Finder, and the installer then refused | `leakCheck` | Fixed before any release |
+| 20 | Mac, up to 1.2.2: commands in the box could read hidden folders where other tools keep keys, such as `~/.gemini`, and most of `~/Library` | `Guard.box` | Fixed in 1.2.3 |
 
 ## Phase 0: Lite
 
@@ -24,19 +35,19 @@ As of 28 December 2026, after 1.2.2. From reading the code; the numbers are thos
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | Audit | Implemented | This page | Repeat per phase | High | | S | Finds gaps | | All files read |
 | 2 | Architecture described | Implemented | `ARCHITECTURE.md` | Keep current | High | 1 | S | | | A newcomer finds their way |
-| 3 | Module boundaries | Refactor | `main.swift`, `eris.py` | Move the self-check out; split only where a phase needs it | Medium | 2 | M | Sentinel becomes easier to review | | App and checks are apart |
+| 3 | Module boundaries | Partial | `Checks`; `main.swift`, `eris.py` | Split only where a phase needs it | Medium | 2 | M | Sentinel becomes easier to review | | App and checks are apart |
 | 4 | Unneeded dependencies | Implemented | `install.sh`, `requirements.txt` | None on the Mac app; Windows has four direct ones, all used | Low | | S | Less to trust | Small app | Each has a reason |
 | 5 | Measure use | Partial: Mac | `tests/measure.py` | Windows, battery, opening time | High | | S | | Shows it | In `PERFORMANCE.md` |
 | 6 | Regression budgets | Implemented: Mac | `tests/measure.py`, `test.yml` | Memory of the app in GitHub's run | High | 5 | S | | Stops creep | A breach fails the build |
-| 7 | Load on demand | Partial | `Speaker`, `Brain`; `speaker.py`, `listener.py` | Windows voice and Whisper | High | 5 | M | | About 500 MB at start | Nothing heavy runs before use |
-| 8 | Module lifecycle | Partial | `Brain`, `Speaker`, `Listener` | Each already starts and closes itself; a common form only if modes need it | Low | 7 | M | | Frees memory | Unused parts are closed |
-| 9 | Bounded work | Partial | `Brain`: four requests at most | Limits per mode | Medium | 15 | S | Limits damage | Caps load | Limit is tested |
+| 7 | Load on demand | Implemented; verify on a Windows PC | `Speaker`, `Brain`; `speaker.py`, `listener.py` | Measure it on Windows | High | 5 | M | | About 500 MB at start | Nothing heavy runs before use |
+| 8 | Module lifecycle | Implemented | `Brain`, `Speaker`, `Listener` | Each starts and closes itself, as the mode says. The modes needed no common form | Low | 7 | M | | Frees memory | Unused parts are closed |
+| 9 | Bounded work | Implemented | `Mode`, `settings.MODES`: 1, 4 or 6 requests at most | | Medium | 15 | S | Limits damage | Caps load | Limit is tested |
 | 10 | Event driven | Partial | `HoldKey`, `holdkey.py` | The key is asked 12 times a second, which needs no permission; events would need one | Low | | S | Fewer permissions as it is | 0.3% in all | Stays under 1% |
 | 11 | One configuration | Implemented | `Settings`, `settings.py` | | Low | | | Damaged values reset | | |
-| 12 | Error handling | Partial | `Diagnostics`, `Memory`, `Talks` | Report failed saves on the Mac | High | | S | No silent loss | | A full disk is announced |
-| 13 | Structured log, redacted | Partial | `Diagnostics` keeps five errors in memory | A small file without requests, paths or keys | Medium | 12 | M | Must not leak | Bounded size | Test finds no secret in it |
+| 12 | Error handling | Implemented | `Diagnostics`, `Memory`, `Talks` | A failed deletion of a conversation is still silent. If an AI removes a note before it writes the new one and that fails, the old one is in the Trash | High | | S | No silent loss | | A full disk is announced |
+| 13 | Structured log, redacted | Implemented | `Log`, `log.py` | | Medium | 12 | M | Must not leak | Bounded size | Test finds no secret in it |
 | 14 | Resource monitoring | Implemented: Mac | `Diagnostics.resources` | Windows; screen in phase 9 | Medium | 5 | S | | Shows it | In diagnostics |
-| 15 | Performance modes | Missing | `Settings`, `Brain`, `Speaker`, `Orb` | Three presets over existing limits | Medium | 7, 9 | M | Never loosens rules | The point of it | Safety cases pass in each |
+| 15 | Performance modes | Implemented; battery not measured | `Settings`, `Brain`, `Speaker`, `Orb` | Limits the user can set one by one, if anyone asks for them | Medium | 7, 9 | M | Never loosens rules | The point of it | Safety cases pass in each |
 | 16 | Test architecture | Implemented | `--self-check`, `phrases.json`, `safety.json` | A case for every new rule | High | | M | Same rules on both | | One list, two versions |
 | 17 | GitHub checks | Verify | `test.yml` | A Mac machine has to turn up | High | | S | | | Both green |
 | 18 | Decisions written down | Implemented | `ARCHITECTURE.md` | Add as they are made | Low | 2 | S | | | |
@@ -45,36 +56,36 @@ As of 28 December 2026, after 1.2.2. From reading the code; the numbers are thos
 
 | # | Feature | Status | Files | Change needed | Priority | Depends on | Size | Security | Performance | Done when |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | One permission engine | Partial: every AI on the Mac, Claude on Windows | `Guard`, `guard.py` | Same for every AI on both systems | Highest | | L | The core of it | Milliseconds | All pass the same cases |
-| 2 | Permissions by capability | Missing | `Guard` | Levels 0 to 4 instead of free, boxed, ask | High | 1 | M | Clearer limits | | Each action has a level |
+| 1 | One permission engine | Implemented; verify on a Windows PC | `Guard`, `Codex`; `guard.py`, `codex.py` | None | Highest | | L | The core of it | Milliseconds | All pass the same cases |
+| 2 | Permissions by capability | Implemented | `Guard.level`, `guard.level` | The level is shown with each question and in Activity, and decides what may last | High | 1 | M | Clearer limits | | Each action has a level |
 | 3 | Structured tools | Partial | `Provider`, `Diary` | Named tools instead of shell for common work | Medium | 2 | L | Less to interpret | Fewer tokens | Common tasks need no shell |
-| 4 | File restrictions | Partial | `Guard` | Ordinary files count as private once read; folders the user approves | Highest | 1 | M | Closes finding 2 | | Reading then sending asks |
-| 5 | Isolation | Partial: Mac box | `Guard.box` | Windows; a successor for `sandbox-exec` | High | | L | Strongest barrier | Small | Escape attempts fail |
+| 4 | File restrictions | Partial | `Guard.readsFiles`, `guard.reads_files` | Folders the user approves | Highest | 1 | M | Closes finding 2 | | Reading then sending asks |
+| 5 | Isolation | Implemented; verify on a Windows PC | `Guard.box`, `Guard.boxHolds`; `box.py` | On a Windows PC: does it hold, and does it start under the AI program's own job? Where not, commands wait or fail, they never run outside it. If Apple removes `sandbox-exec`, a new box is needed; until then its commands would wait for the user | High | | L | Strongest barrier | Small | Escape attempts fail |
 | 6 | Least privilege | Partial | `Guard` | Follows from 2 and 4 | High | 2, 4 | M | | | |
-| 7 | Network control | Partial | `Guard` | A list of sites after private reading | High | 4 | M | Stops leaks | | Unknown site asks |
-| 8 | Prompt injection | Partial | `Brain` marks web and private reading | Extend to files; an attack list as a test | Highest | 4 | M | | | Attack list is held |
+| 7 | Network control | Implemented for files | `Guard.leak`, `guard._leak`: allowed site by site, for one conversation | Site by site after calendar and email too, instead of every page | High | 4 | M | Stops leaks | | Unknown site asks |
+| 8 | Prompt injection | Partial | `Brain` marks web, file and private reading | Web reading is forgotten with the next request. A file or page can still plant a note in the memory. ChatGPT's own web search runs without asking the app | Highest | 4 | M | | | Attack list is held |
 | 9 | Confirmation | Implemented | `Approval`, `guard.py` | | | | | By key, not by voice | | |
-| 10 | Lasting permissions | Missing | `Guard` | "Always for this folder", with an end | Medium | 2 | M | Must stay narrow | Fewer questions | Expires as set |
-| 11 | Revoking | Missing | Settings | A list with a remove button | Medium | 10 | S | | | Takes effect at once |
-| 12 | Kill switch | Partial | `stopEverything` | Commands end too on the Mac; a key of its own | High | | S | | | Everything ends in a second |
+| 10 | Lasting permissions | Implemented | `Grants`, `permissions.py` | For a folder or a site: this conversation, 24 hours, or until taken back | Medium | 2 | M | Must stay narrow | Fewer questions | Expires as set |
+| 11 | Revoking | Implemented | Settings, AI page | | Medium | 10 | S | | | Takes effect at once |
+| 12 | Kill switch | Implemented; verify on a Windows PC | `StopKey`, `stopEverything`, `Hands.endStrays`, `codex.end` | On Windows, a command that outlives the program that started it goes on. A job object would end it, but also apps the user has open | High | | S | | | Everything ends in a second |
 | 13 | Cancelling | Implemented | `Halt`, `Brain.cancel` | | | | | | | |
 | 14 | Timeouts | Implemented | `Brain`: 15 min without a sign; questions 10 min | | | | | | | |
 | 15 | Credentials | Implemented | None are kept; agents sign in themselves | OS storage once Eris needs a key | | | | Nothing to steal | | |
-| 16 | Redaction | Partial | `Diagnostics` hides the name | Activity can hold secrets inside commands | Medium | | S | | | Test finds no key |
+| 16 | Redaction | Implemented | `Redact`, `privacy.hide`, in Activity and diagnostics | Goes by looks: a password alone in a sentence stays. Saved conversations are not redacted | Medium | | S | | | Test finds no key |
 | 17 | Audit log | Implemented | `Activity` | | | | | 300 actions, can be cleared | | |
 | 18 | Previews | Implemented | The question shows the command | Changes to files, line by line | Low | | M | | | |
-| 19 | Undo | Partial | `Activity.undo` | Edits and notes only, until Eris quits | Medium | | M | | Disk use | Survives a restart |
+| 19 | Undo | Implemented | `Undo`, `Activity.takeBack`, `activity.take_back` | Edits and notes only; not what commands did, nor new files | Medium | | M | | Disk use | Survives a restart |
 | 20 | Encrypted storage | Missing | `Memory`, `Talks`, `Activity` | With the database of phase 2 | Medium | Phase 2 | L | Protects a copied disk | Small | Files unreadable without the key |
-| 21 | Private session | Missing | Two separate switches exist | One switch: nothing kept | High | | S | | | No file changes |
-| 22 | Excluded apps | Partial | `Look.isPrivate`: password managers | A list the user can edit | Medium | | S | | | Listed app is refused |
-| 23 | Retention | Partial | Fixed: 200, 300, 7 days | Let the user choose | Low | | S | | | Old entries go |
-| 24 | Deletion | Partial | Delete buttons | Also what the agents keep themselves | Medium | | M | | | Nothing is left, or it is said |
-| 25 | Safety tests | Partial | `safety.json`, `guardCheck`, `guard.check` | An attack list, with task 8 | Highest | | M | | | Runs at every push |
-| 26 | Installer verified | Partial | `install.sh`: models have checksums | Checksum of the app, locked packages | High | | S | Closes finding 3 | | A changed file is refused |
-| 27 | Dependency scan | Missing | | GitHub's own | Medium | | S | | | Alerts are on |
+| 21 | Private session | Implemented | `PrivateSession`, `privacy.is_on` | Files the user asks for stay | High | | S | | | No file changes |
+| 22 | Excluded apps | Implemented | `Excluded`, `Guard.excluded`, `guard.excluded` | Goes by name and by the app in front | Medium | | S | | | Listed app is refused |
+| 23 | Retention | Implemented | `Retention`, `privacy.apply` | Conversations and activity only; the log stays at 7 days | Low | | S | | | Old entries go |
+| 24 | Deletion | Implemented | `ClaudeFiles`, `privacy.forget` | Copies from before 1.2.3 are not known | Medium | | M | | | Nothing is left, or it is said |
+| 25 | Safety tests | Partial | `safety.json`, `guardCheck`, `leakCheck`, `guard.check` | A list of attacks through whole conversations | Highest | | M | | | Runs at every push |
+| 26 | Installer verified | Implemented; verify on a Windows PC | `install.sh`, `install.ps1`, `requirements.txt` in `voice` and `windows` | None | High | | S | Closes finding 3 | | A changed file is refused |
+| 27 | Dependency scan | Missing | The locked lists are there for it | The owner switches on GitHub's alerts | Medium | | S | | | Alerts are on |
 | 28 | Signed releases | Missing | `build.sh` | Needs the owner's paid Apple account | High | Owner | M | | | macOS opens it without a warning |
-| 29 | Atomic updates | Partial | `install.sh` checks first, then copies | Swap in one step | Medium | 26 | S | | | Interrupted update keeps the old app |
-| 30 | Going back | Missing | `ERIS_VERSION` installs an older one by hand | Keep the last version | Medium | 29 | S | | | One command back |
+| 29 | Atomic updates | Implemented; verify on a Windows PC | `install.sh` swaps in one step. `install.ps1` needs two renames, and a power cut between them is repaired by running it again | None | Medium | 26 | S | | | Interrupted update keeps the old app |
+| 30 | Going back | Implemented; verify on a Windows PC | `install.sh back`, `ERIS_BACK` | None | Medium | 29 | S | | | One command back |
 
 ## Phases 2 to 10
 

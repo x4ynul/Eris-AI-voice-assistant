@@ -3,9 +3,9 @@ import re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, diary, files, guard, look, memory, quick, settings, talks, updates, usage, wakeword
+import activity, box, codex, diary, files, guard, holdkey, log, look, memory, permissions, privacy, quick, settings, talks, updates, usage, voices, wakeword
 from brain import Brain
-from holdkey import HoldGesture, HoldKey
+from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
 
 
@@ -35,41 +35,42 @@ def phrase_check(file):
         "no stop": lambda text: wakeword.halt(text, **eris) is None,
         "unchanged": lambda text: wakeword.corrected(text, **eris) == text,
     }
-    assert set(phrases) == {*checks, "corrected"} and phrases["corrected"], "phrases that nothing checks"
+    private = lambda text: privacy.wants_session(text, **eris)
+    checks |= {"private session on": lambda text: private(text) is True, "private session off": lambda text: private(text) is False, "not private session": lambda text: private(text) is None,
+               "hides nothing": lambda text: privacy.hide(text) == text}
+    assert set(phrases) == {*checks, "corrected", "hides"} and phrases["corrected"] and phrases["hides"], "phrases that nothing checks"
     for kind, is_right in checks.items():
         assert phrases[kind], kind
         wrong += [f"{kind}: {text}" for text in phrases[kind] if not is_right(text)]
     wrong += [f"corrected: {heard}" for heard, meant in phrases["corrected"].items() if wakeword.corrected(heard, **eris) != meant]
+    wrong += [f"hides: {privacy.hide(text)}" for text, shown in phrases["hides"].items() if privacy.hide(text) != shown]
     assert not wrong, "\n".join(wrong)
     print("phrases passed")
 
 
 def self_check():
     from provider import arguments, parse
-    assert parse("claude", '{"type":"system","subtype":"init","session_id":"a"}') == [("session", "a")]
-    assert parse("claude", '{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},'
+    assert parse('{"type":"system","subtype":"init","session_id":"a"}') == [("session", "a")]
+    assert parse('{"type":"assistant","message":{"content":[{"type":"text","text":"Hi"},'
                  '{"type":"tool_use","name":"Bash","input":{"description":"Open Edge"}}]}}') == [("text", "Hi"), ("tool", "Open Edge")]
-    assert parse("claude", '{"type":"assistant","error":"x","message":{"content":[{"type":"text","text":"Not logged in"}]}}') == []
-    assert parse("claude", '{"type":"result","is_error":false,"result":"Hi"}') == [("done", None)]
-    assert parse("claude", '{"type":"result","is_error":true,"result":"boom"}') == [("done", "boom")]
-    assert parse("claude", '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}') == [("delta", "Hi")]
-    assert "overloaded" in parse("claude", '{"type":"result","is_error":true,"result":"API Error: 529 {}"}')[0][1]
+    assert parse('{"type":"assistant","error":"x","message":{"content":[{"type":"text","text":"Not logged in"}]}}') == []
+    assert parse('{"type":"result","is_error":false,"result":"Hi"}') == [("done", None)]
+    assert parse('{"type":"result","is_error":true,"result":"boom"}') == [("done", "boom")]
+    assert parse('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}') == [("delta", "Hi")]
+    assert "overloaded" in parse('{"type":"result","is_error":true,"result":"API Error: 529 {}"}')[0][1]
     assert "opus" in arguments("claude", "", deep=True)
+    theirs = arguments("chatgpt", 'Say "hi"\\')
+    assert theirs[:2] == ["codex", "app-server"] and "features.shell_tool=false" in theirs and r'developer_instructions="Say \"hi\"\\"' in theirs
+    for mode in (*settings.MODES, "turbo"):  # the last one is a damaged setting
+        with mock.patch.dict(settings._values, mode=mode):
+            assert (",Task" in "".join(arguments("claude", "", deep=True))) == (mode != "eco") and settings.mode()["requests"] == {"eco": 1, "performance": 6}.get(mode, 4)
     assert complete_sentences("It's 3.5 miles") == 0 and complete_sentences("Hi. How are") == 4 and complete_sentences("Hi.") == 0
-    assert parse("claude", "not json") == parse("claude", "[]") == []
-    assert parse("chatgpt", '{"type":"thread.started","thread_id":"b"}') == [("session", "b")]
-    assert parse("chatgpt", '{"type":"item.completed","item":{"type":"agent_message","text":"Hi"}}') == [("text", "Hi")]
-    assert parse("chatgpt", '{"type":"item.started","item":{"type":"command_execution","command":"dir"}}') == [
-        ("step", guard.Step("", "PowerShell", {"command": "dir"})), ("tool", "Running a command")]
-    assert parse("chatgpt", '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":5}}') == [("used", 45), ("done", None)]
-    assert parse("claude", '{"type":"result","is_error":false,"usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13}}'
+    assert parse("not json") == parse("[]") == []
+    assert parse('{"type":"result","is_error":false,"usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13}}'
                  ) == [("used", 37), ("done", None)]
-    assert parse("claude", '{"type":"control_response","response":{"subtype":"success","request_id":"guard"}}') == [("ready", None)]
-    assert parse("claude", '{"type":"control_request","request_id":"7","request":{"subtype":"hook_callback","input":{"tool_name":"PowerShell","tool_input":{"command":"dir"}}}}'
+    assert parse('{"type":"control_response","response":{"subtype":"success","request_id":"guard"}}') == [("ready", None)]
+    assert parse('{"type":"control_request","request_id":"7","request":{"subtype":"hook_callback","input":{"tool_name":"PowerShell","tool_input":{"command":"dir"}}}}'
                  ) == [("step", guard.Step("7", "PowerShell", {"command": "dir"}))]
-    assert parse("chatgpt", '{"type":"error","message":"Reconnecting... 2/5 (stream closed)"}') == []
-    assert parse("chatgpt", '{"type":"turn.failed","error":{"message":"boom"}}') == [("done", "boom")]
-    assert "sign in to ChatGPT" in parse("chatgpt", '{"type":"error","message":"unexpected status 401 Unauthorized"}')[0][1]
 
     assert wakeword.is_in("What's the weather like, Eris?", "Eris", [])
     assert wakeword.is_in("Iris, open Notepad", "Eris", [])
@@ -109,6 +110,8 @@ def self_check():
     with tempfile.TemporaryDirectory() as folder:  # a rename to one of its other names must keep the note
         real, memory.folder = memory.folder, lambda: Path(folder)
         memory.save(memory.Note("Rex", ["Rexy", "my dog"], "Collie."))
+        with mock.patch.object(memory, "_write", lambda note: None):  # a rename that fails must not lose the note
+            assert memory.absorb('<remember name="Max">Five.</remember><forget name="Rex"/>') is False and [n.name for n in memory.everything()] == ["Rex"]
         assert memory.absorb('<remember name="Rexy">Five.</remember><forget name="Rex"/>')
         assert [(n.name, n.also, n.facts) for n in memory.everything()] == [("Rexy", ["my dog"], "Collie.\nFive.")]
         memory.folder = real
@@ -135,8 +138,10 @@ def self_check():
         pages = [(1, 0, f"{settings.name()} - page", 0, 0), (2, 0, "1234 - page", 0, 0)]
         with mock.patch("win.windows", return_value=pages), mock.patch("win.program_of", return_value="chrome"):
             guard.check()
+            permissions.check()
         win.check()
-    for part in (quick, look, diary, usage, updates, talks):
+    import listener, speaker
+    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker):
         part.check()
     print("self-check passed")
 
@@ -182,6 +187,7 @@ def main():
         """What the orb and the window show."""
         changed = Signal()
         phase, caption, caption_id, visible, level = "idle", "", 0, False, 0.0  # the orb reads level every frame
+        is_private = False  # nothing of this conversation is kept
         is_deep = False  # working on a deep dive
         deep_next = False  # the next request is one: "deep dive" was said on its own, or its button pressed
         is_confirming = False  # the key is being held to allow something
@@ -232,26 +238,37 @@ def main():
             self.speaker.on_start = self.update_standby
             self.speaker.on_idle = self._spoken
             self.speaker.on_level = self._voice_level
-            self.speaker.on_failure = lambda: activity.error("The voice stopped before it was done.")
+            self.speaker.on_failure = lambda: activity.error("the voice failed", "The voice stopped before it was done.")
             self.listener.on_level = lambda level: self.is_listening and self._level(level)
             self.listener.on_text = self._hearing
             self.listener.on_wake = self._woke
+            self.listener.on_failure = self._cannot_hear
+            self.listener.on_retry = self.update_standby
             self.listener.on_interrupt = lambda words: self._woke(words, is_interrupting=True)
             self.listener.saying = lambda: self.speaker.saying
             self.brain.on_background_change = self._tasks_changed
             self.brain.on_memory_change = self.refresh_notes
             self.brain.on_approvals_change = self._approvals_changed
             activity.on_change = lambda: self._set("acts", activity.acts)
+            activity.on_take_back = self.refresh_notes
+            activity.tidy()
+            box.start()
+            permissions.on_change = lambda: self._set("grants", permissions.valid())
+            talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
+            talks.on_delete = self.brain.forget
             talks.on_change = lambda: self._set("talks", talks.everything)
 
             QNetworkInformation.loadDefaultBackend()
             self.orb_popup, self.pane = PopUp(self.state, self.stop), Pane(self.state, self.stop)
             self.button = FloatingButton(self.state, self._button_clicked, [
                 ("Open", self.open_window), ("Leave silent mode", lambda: self.set_silent(False))])
+            self.stop_key = StopKey(lambda: self.post(self._stop_pressed))
             self.window = MainWindow(self)
             self.key = HoldKey(self._armed, self._released)
             self.key_timer = QTimer(self.state, interval=70, timeout=self.key.poll)
             QTimer(self.state, interval=1000, timeout=self._check).start()
+            QTimer(self.state, interval=6 * 60 * 60 * 1000, timeout=lambda: privacy.apply(privacy.confirmed_date())).start()
+            privacy.apply(privacy.confirmed_date())
             QTimer(self.state, interval=24 * 60 * 60 * 1000, timeout=self.look_for_updates).start()
 
             self.tray = QSystemTrayIcon(qt.windowIcon(), self.state)
@@ -259,9 +276,11 @@ def main():
             self.menu.addAction("Open", self.open_window)
             self.menu.addAction("Hold Ctrl to talk").setEnabled(False)
             self.menu.addSeparator()
-            self.menu.addAction("Stop everything", self.stop_everything)
+            self.menu.addAction("Stop everything" + ("\tCtrl+Alt+Esc" if self.stop_key.is_on else ""), self.stop_everything)
             self.silent_action = self.menu.addAction("Silent mode", lambda: self.set_silent(not self.is_silent))
             self.silent_action.setCheckable(True)
+            self.private_action = self.menu.addAction("Private session", lambda: self.set_private(not privacy.is_on))
+            self.private_action.setCheckable(True)
             self.menu.addAction("Quit", qt.quit)
             self.tray.setContextMenu(self.menu)
             self.tray.setToolTip(settings.name())
@@ -286,6 +305,7 @@ def main():
 
         def start_listening(self):
             self.key_timer.start()
+            self.keep_ready()
             self.update_standby()
 
         def begin(self):
@@ -343,6 +363,11 @@ def main():
             settings.put("silentMode", on and settings.get("onboarded"))
             self.apply_silent()
 
+        def keep_ready(self):
+            """In Performance mode the voice is always loaded."""
+            if settings.get("mode") == "performance" and settings.get("onboarded") and not self.is_silent:
+                self.speaker.warm()
+
         def apply_silent(self, is_starting=False):
             """The setting can change from the menu, the window or by voice, so they all end up here."""
             on = settings.get("silentMode") and settings.get("onboarded")
@@ -355,6 +380,7 @@ def main():
             self.keep_talking = False
             self.popup.hide()
             self.is_silent = on
+            self.keep_ready()
             self.button.present() if on else self.button.hide()
             if is_starting:
                 return
@@ -383,6 +409,41 @@ def main():
             else:
                 self.brain.move_to_background()  # whatever it was doing may finish
                 self.set_silent(on)
+            return True
+
+        def set_private(self, on):
+            """Both ways begin a new conversation, so nothing gets from one side to the other."""
+            if on != privacy.is_on:
+                self.brain.move_to_background() if on else self.brain.end_private()  # what was asked before may finish
+                if not on:
+                    self.timers.end_private()
+                    self.rings.clear()  # they can name one
+                if self.state.phase == "asking":
+                    self.state.phase = "idle"  # a question of the other side goes on waiting
+                self.stop()
+                self._clear_log()
+                self.brain.disconnect()
+                privacy.is_on = self.state.is_private = on
+                if not on:
+                    activity.end_private()
+                    activity.forget_errors()
+                self.show("idle", "This is a private session. I'll keep nothing of it." if on else "The private session is over, and nothing of it was kept.")
+                self.settle(3000)
+            self.private_action.setChecked(on)
+            self.window.private_changed()
+
+        def _privately(self, words):
+            """"Start a private session", handled here because the AI can't."""
+            on = privacy.wants_session(words)
+            if on is None:
+                return False
+            if on == privacy.is_on:
+                self._fall_silent()
+                self.show("thinking" if self.brain.foreground else "idle", "This already is a private session." if on else "This isn't a private session.")
+                if not self.brain.foreground:
+                    self.settle(3000)
+            else:
+                self.set_private(on)
             return True
 
         def _button_clicked(self):
@@ -431,14 +492,14 @@ def main():
             else:
                 self.settle(0)
 
-        def answer(self, is_allowed):
+        def answer(self, is_allowed, span=None):
             if self.asked:
-                self.brain.reply(is_allowed, self.asked)
+                self.brain.reply(is_allowed, self.asked, span)
 
-        def allow(self):
+        def allow(self, span=None):
             """The button. A double click must not also allow the next question, unseen."""
             if self.asked and time.monotonic() - self.asked.shown_at > 1:
-                self.answer(True)
+                self.answer(True, span)
 
         def _confirmed(self):
             if self.state.is_confirming:
@@ -518,6 +579,11 @@ def main():
             elif hands_free:
                 self._finish_when_quiet()
 
+        def _cannot_hear(self, problem):
+            self.quiet_timer.stop()
+            self.is_listening = self.is_teaching = False
+            self.report(problem)
+
         def _hearing(self, words):
             if self.is_listening:
                 self.state.caption = words
@@ -592,7 +658,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._halt(words) or self._refused(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._quick(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -611,7 +677,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._halt(words) or self._refused(words) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -674,7 +740,7 @@ def main():
             try:
                 look.take([int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()], taken)
             except OSError as problem:
-                activity.error(f"Looking at a window: {problem}")
+                activity.error("a window was not looked at", f"Looking at a window: {problem}")
                 taken(None, "I couldn't look at that window.")
             return True
 
@@ -781,8 +847,9 @@ def main():
         def ask(self, words, typed=False, picture=None):
             """Returns False if the request was turned down."""
             self._fall_silent()
-            if len(self.brain.background) + bool(self.brain.foreground) > 3:
-                return self._refuse(words, typed, "I've already got four things on the go. Let me finish one first.")
+            running = [job for job in (self.brain.foreground, *self.brain.background) if job and not job.is_cut]  # one that was talked over is over
+            if len(running) >= settings.mode()["requests"]:
+                return self._refuse(words, typed, settings.mode()["refusal"])
             network = QNetworkInformation.instance()
             if settings.get("provider") != "local" and network and network.reachability() == QNetworkInformation.Reachability.Disconnected:
                 return self._refuse(words, typed, "I can't reach the internet right now.")
@@ -797,7 +864,7 @@ def main():
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
             job = self.brain.ask(words, recent, lambda *event: self._handle(*event, typed=typed), deep, is_private, picture)
-            job.screen, job.talk = talks.screen, talks.current if settings.get("saveTalks") else None
+            job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
             self._step_aside(job, 15000)
             return True
 
@@ -913,6 +980,13 @@ def main():
             else:
                 self.settle()
 
+        def tell(self, news):
+            """News that nobody asked for. It waits until nothing else is being said."""
+            self._add(Entry(False, news))
+            self.announcements.append(news)
+            if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
+                self.settle()
+
         def report(self, problem):
             self.keep_talking = False
             self.show("speaking", problem)
@@ -957,6 +1031,13 @@ def main():
             self.hide_timer.stop()
             self.close_timer.start(800)
             self.update_standby()
+
+        def _stop_pressed(self):
+            had_tasks = bool(self.brain.background)  # then it says what it stopped
+            self.stop_everything()
+            if not had_tasks:
+                self.show("idle", "Stopped.")
+                self.settle(3000)
 
         def stop_everything(self):
             """Also ends work in the background, and says so."""
@@ -1010,6 +1091,7 @@ def main():
                 self.state.phase = "idle"
             self._clear_log()
             talks.open(talk)
+            self.brain.reopened()
             self.state.log, self.state.caption = list(talk.entries), ""
             self.stop()
 
@@ -1050,8 +1132,9 @@ def main():
     server.listen("app.eris.assistant")
 
     app = App()
+    log.add("opened")
     server.newConnection.connect(lambda: (server.nextPendingConnection().close(), app.open_window()))
-    qt.aboutToQuit.connect(lambda: (app.brain.cancel_all(), settings.flush(), files.finish(), diary.clean_up()))
+    qt.aboutToQuit.connect(lambda: (app.brain.cancel_all(), settings.flush(), files.finish(), diary.clean_up(), log.add("closed")))
     diary.clean_up()  # after a crash
     if "--ask" in sys.argv[:-1]:
         app.start_listening()
@@ -1070,13 +1153,12 @@ if __name__ == "__main__":
         shared = Path(__file__).parents[1] / "tests"  # only in a checkout
         if shared.exists():
             phrase_check(shared / "phrases.json")
-            guard.check_shared(shared / "safety.json")
+            if sys.platform == "win32":  # its rules know only Windows paths
+                for mode in settings.MODES:  # none of them may be less careful
+                    settings._values["mode"] = mode
+                    guard.check_shared(shared / "safety.json")
     elif "--hear" in sys.argv[:-1]:
         hear(sys.argv[sys.argv.index("--hear") + 1])
     else:
-        if sys.stderr is None:  # started from the Start menu, so there is no console to print errors to
-            settings.folder.mkdir(parents=True, exist_ok=True)
-            log = settings.folder / "eris.log"
-            is_long = log.exists() and log.stat().st_size > 1_000_000
-            sys.stdout = sys.stderr = open(log, "w" if is_long else "a", buffering=1, encoding="utf-8")
+        log.start(settings.folder)
         main()

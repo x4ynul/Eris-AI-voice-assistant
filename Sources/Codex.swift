@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The conversation with Codex, which runs ChatGPT and local models.
 ///
@@ -62,7 +62,7 @@ final class Codex {
         let id = json["id"] as? String
         guard let result = json["result"] as? [String: Any] else {
             let reason = (json["error"] as? [String: Any])?["message"] as? String ?? ""
-            Diagnostics.add("Codex: \(reason)")
+            Diagnostics.add("Codex refused", "Codex: \(reason)")
             return ([.done(error: id == "turn" ? provider.explain(reason) : provider.tooOld)], nil)
         }
         switch id {
@@ -161,7 +161,7 @@ enum Hands {
     static func run(_ command: String, for timeout: Int?, done: @escaping (String, Bool) -> Void) -> Process? {
         let process = Process(), output = Pipe(), queue = DispatchQueue(label: "command")
         let limit = min(max(timeout ?? 120_000, 1000), 600_000)
-        var head = Data(), tail = Data(), dropped = 0, isLate = false, isDone = false
+        var head = Data(), tail = Data(), dropped = 0, isLate = false, isDone = false, hadMore = false
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-c", command]
         process.currentDirectoryURL = Guard.workspace
@@ -172,12 +172,14 @@ enum Hands {
         func finish() { // on the queue
             guard !isDone else { return }
             isDone = true
+            let leftSome = hadMore || kill(-process.processIdentifier, SIGKILL) == 0
             var text = String(decoding: head, as: UTF8.self) + (dropped > 0 ? "\n[… \(dropped) bytes left out …]\n" : "") + String(decoding: tail, as: UTF8.self)
             if isLate { text += "\nStopped after \(limit / 1000) seconds." } else if process.terminationStatus != 0 { text += "\nExit code \(process.terminationStatus)" }
+            if leftSome { text += "\nWhat it left running in the background was ended." }
             done(text.isEmpty ? "(No output)" : text, process.terminationStatus == 0 && !isLate)
         }
         process.terminationHandler = { process in
-            kill(-process.processIdentifier, SIGKILL) // what it left running; macOS gives each command a group of its own
+            queue.async { if kill(-process.processIdentifier, SIGKILL) == 0 { hadMore = true } } // what it left running; macOS gives each command a group of its own
             queue.asyncAfter(deadline: .now() + 2, execute: finish) // something that left the group can hold the output open
         }
         do { try process.run() } catch {
@@ -216,8 +218,47 @@ enum Hands {
             found += children.prefix(max(0, count)).filter { $0 > 0 && !found.contains($0) }
             next += 1
         }
+        // A command that was sent to the background may have lost its parent, but is still in the same group.
+        let id = process.processIdentifier, leads = getpgid(id) == id
+        Set(found.map { getpgid($0) }).subtracting([getpgrp(), getpgid(id), -1, 0]).forEach { kill(-$0, SIGKILL) }
         found.dropFirst().forEach { kill($0, SIGKILL) }
         process.terminate()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+        let finish = DispatchWorkItem {
+            if process.isRunning { kill(id, SIGKILL) }
+            if leads { kill(-id, SIGKILL) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.8) {
+            finish.perform()
+            DispatchQueue.main.async { ending.removeAll { $0.finish === finish } }
+        }
+        if Thread.isMainThread { ending.append((process, finish)) } // the others ran too long, and come from elsewhere
+    }
+    private static var ending: [(process: Process, finish: DispatchWorkItem)] = []
+    /// Before the app quits: what doesn't stop by itself is ended now.
+    static func finishEnding() {
+        let limit = Date() + 0.8
+        while Date() < limit, ending.contains(where: \.process.isRunning) { usleep(20000) }
+        ending.forEach { $0.finish.perform() }
+    }
+
+    /// Ends commands that got away from the program that started them. macOS still knows that they came from this app.
+    static func endStrays() {
+        typealias Owner = @convention(c) (pid_t) -> pid_t
+        // shortcut: not in Apple's documentation. Without it, a command that detached itself goes on.
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return }
+        let owner = unsafeBitCast(symbol, to: Owner.self), me = getpid()
+        guard owner(me) == me else { return } // started from a terminal, where everything belongs to that
+        var ids = [pid_t](repeating: 0, count: 20000), parents: [pid_t: pid_t] = [:]
+        let count = Int(proc_listallpids(&ids, Int32(ids.count * MemoryLayout<pid_t>.size)))
+        for id in ids.prefix(max(0, count)) where id > 1 && id != me && owner(id) == me {
+            var about = proc_bsdinfo()
+            if proc_pidinfo(id, PROC_PIDTBSDINFO, 0, &about, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0, about.pbi_uid == getuid() { parents[id] = pid_t(about.pbi_ppid) }
+        }
+        func isOurs(_ id: pid_t) -> Bool { // the voice, for example, or an AI that is ready for the next request
+            var id = id, steps = 0
+            while let parent = parents[id], steps < 100 { (id, steps) = (parent, steps + 1) }
+            return id == me
+        }
+        for id in parents.keys where !isOurs(id) && NSRunningApplication(processIdentifier: id)?.activationPolicy != .regular { kill(id, SIGKILL) } // an app may hold unsaved work
     }
 }

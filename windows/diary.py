@@ -1,10 +1,10 @@
 """Lets the AI look things up in the user's calendar and email, once the user has switched that on. It can only read.
 The AI runs what looks like a command, `eris-calendar` or `eris-mail`. The app does the reading itself, through the classic
 Outlook app, and hands back the text, so the AI never controls Outlook."""
-import json, re, shutil, sys, tempfile, threading, uuid
+import json, re, shutil, tempfile, threading, uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
-import guard, quick, settings
+import guard, log, quick, settings
 
 USAGE = ("Not run. Use one of these as a command of its own, with nothing before or after it: eris-calendar 2026-01-30 | eris-calendar 2026-01-30 2026-02-05 | "
          "eris-calendar find WORDS | eris-mail | eris-mail find WORDS | eris-mail read NUMBER")
@@ -57,7 +57,7 @@ def run(what, done, post):
         try:
             text = _mail(what) if "mail" in what[0] or what[0] == "inbox" else _events(what)
         except Exception as problem:  # the AI is waiting for an answer
-            print("lookup:", repr(problem), file=sys.stderr)
+            log.add("the calendar or email was not read", problem)
             text = "It could not be read."
         post(lambda: done(text))
     threading.Thread(target=work, daemon=True).start()

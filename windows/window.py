@@ -1,10 +1,11 @@
 """The command centre: the orb, with the conversation and the settings sliding in from the sides."""
 import os, re, subprocess, sys, threading, time
+from pathlib import Path
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow,
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import memory, settings, updates, wakeword
+import activity, memory, permissions, privacy, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -58,6 +59,7 @@ class Status(QWidget):
 
     def _run(self, step):
         subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", step],
+                         cwd=Path.home(),  # a window that stays open in the app's folder would block an update
                          creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
@@ -99,6 +101,162 @@ class Card(QFrame):
         self.row(words, value)
         self.column.addWidget(slider)
         return slider
+
+
+class GrantList(Card):
+    """What the user allowed for longer than once, each with a button to take it back."""
+    def __init__(self, app):
+        super().__init__()
+        self.app, self._seen, self._failed = app, None, False
+        self.column.addWidget(text("Allowed for longer"))
+        self.lines = column(spacing=11)
+        self.column.addLayout(self.lines)
+        self.hint = self.note("")
+        app.state.changed.connect(self._refresh)
+        self._timer = QTimer(self, interval=30000, timeout=self._refresh)  # one may end meanwhile
+        self._timer.start()
+        self._refresh()
+
+    def _refresh(self):
+        grants = permissions.valid()
+        if grants == self._seen:
+            return
+        self._seen = grants
+        empty(self.lines)
+        for grant in grants:
+            line = QHBoxLayout()
+            words = column(spacing=2)
+            words.addWidget(text(grant.title, wrap=True))
+            words.addWidget(text(grant.end, SMALL))
+            line.addLayout(words, 1)
+            line.addWidget(Button(f"Take back: {grant.title}", lambda grant=grant: self._take_back(grant), "Take back"), 0, Qt.AlignmentFlag.AlignTop)
+            holder = QWidget()
+            holder.setLayout(line)
+            line.setContentsMargins(0, 0, 0, 0)
+            self.lines.addWidget(holder)
+        self.hint.setText(
+            "This one is over for now, but could not be removed from the disk, so it may be back after a restart." if self._failed else
+            "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time." if grants else
+            f"Nothing. When {settings.name()} asks to change files in a folder or to open a site, this window offers to allow it for longer.")
+
+    def _take_back(self, grant):
+        self._failed = not permissions.take_back(grant)
+        self._seen = None
+        self._refresh()
+        activity.add("Settings", "Took back a permission", grant.title)
+
+
+class ExcludedApps(Card):
+    """Programs that the user doesn't want looked at or controlled."""
+    def __init__(self):
+        super().__init__()
+        self.column.addWidget(text("Excluded apps"))
+        self.lines = column(spacing=9)
+        self.column.addLayout(self.lines)
+        self.note(f"{settings.name()} doesn't look at these apps, read them or press anything in them, even if you ask. Opening them still works. Password managers are never looked at. "
+                  "To add one, open it first.")
+        self.add = Button("Exclude an app", self._choose, "Add…")
+        self.column.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self._refresh()
+
+    def _refresh(self):
+        empty(self.lines)
+        for app in sorted(settings.get("excludedApps"), key=str.lower):
+            holder = QWidget()
+            holder.setLayout(row(app, Button(f"Remove {app}", lambda app=app: self._put([a for a in settings.get("excludedApps") if a != app]), "Remove")))
+            self.lines.addWidget(holder)
+
+    def _put(self, apps):
+        settings.put("excludedApps", apps)
+        self._refresh()
+
+    def _choose(self):
+        menu = QMenu(self)
+        if sys.platform == "win32":
+            import win
+            running = {win.program_of(window) for window, process, *_ in win.windows() if process != os.getpid()} - {""}
+            for app in sorted(running, key=str.lower):
+                if not privacy.excluded(app):
+                    menu.addAction(app, lambda app=app: self._put([*settings.get("excludedApps"), app]))
+        if menu.isEmpty():
+            menu.addAction("No other app is open").setEnabled(False)
+        menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+
+
+class VoicePicker(QWidget):
+    """The menu, and a way to add and remove voices."""
+    HINT = "Takes a .pt or .bin voice made for Kokoro. If its name starts with bf_ or bm_, it uses British pronunciation, otherwise American."
+
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        lines = column(self, 10)
+        self.choice = Button("Voice", self._choose)
+        lines.addLayout(row("Voice", self.choice))
+        lines.addWidget(text("Voices from other languages speak English with an accent and may sound off.", SMALL, wrap=True))
+        self.add, self.remove = Button("Add voice", self._add, "Add voice…"), Button("Remove voice", self._remove, "Remove")
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.add)
+        buttons.addWidget(self.remove)
+        buttons.addStretch()
+        lines.addLayout(buttons)
+        self.hint = text(self.HINT, SMALL, wrap=True)
+        lines.addWidget(self.hint)
+        self._show()
+
+    def _show(self, problem=None):
+        voice = voices.chosen()
+        self.choice.change(words=f"{voices.title(voice)[:28]} ▾")
+        self.choice.setAccessibleName(f"Voice: {voices.title(voice)}")
+        self.remove.setVisible(voice.startswith("added:"))
+        self.hint.setText(problem or self.HINT)
+        self.hint.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if problem else SMALL)
+
+    def _pick(self, voice):
+        settings.put("voiceName", voice)
+        self._show()
+        self.app.preview_voice()
+
+    def menu(self):
+        menu, included, chosen = QMenu(self), voices.included(), voices.chosen()
+        def fill(menu, ids):
+            for voice in ids:
+                action = menu.addAction(voices.title(voice).replace("&", "&&"), lambda voice=voice: self._pick(voice))
+                action.setCheckable(True)
+                action.setChecked(voice == chosen)
+        for title, ids in [("Added by you", voices.added()), *((title, [v for v in included if v.startswith(start)]) for start, title in voices.GROUPS.items())]:
+            if ids:
+                menu.addAction(title).setEnabled(False)  # sections have no title in every style
+                fill(menu, ids)
+                menu.addSeparator()
+        fill(menu.addMenu("Other languages"), [v for v in included if v[:2] not in voices.GROUPS])
+        return menu
+
+    def _choose(self):
+        self.menu().exec(self.choice.mapToGlobal(self.choice.rect().bottomLeft()))
+
+    def _add(self):
+        file, _ = QFileDialog.getOpenFileName(self.window(), "Add a voice", "", "Voices for Kokoro (*.pt *.bin)")
+        if file:
+            self.add.setEnabled(False)
+            voices.add(file, lambda voice, problem: self.app.post(lambda: self._added(voice, problem)))
+
+    def _added(self, voice, problem):
+        try:
+            self.add.setEnabled(True)
+            self._pick(voice) if voice else self._show(problem)
+        except RuntimeError:
+            pass  # the window changed meanwhile
+
+    def _remove(self):
+        voice = voices.chosen()
+        if confirmed(self.window(), f"Remove “{voices.title(voice)}”?", "The file you added it from stays.", "Remove"):
+            try:
+                voices.remove(voice)
+            except OSError:
+                return self._show("The voice could not be removed.")
+            settings.put("voiceName", "bf_lily")
+            self._show()
 
 
 class Swatch(QAbstractButton):
@@ -169,14 +327,14 @@ class PositionPad(QWidget):
 
 
 class SettingsPanel(Glass):
-    PAGES = ["Voice", "Orb", "AI", "Listening"]
+    PAGES = ["Voice", "Orb", "AI", "Listening", "Privacy"]
 
     def __init__(self, app, centre):
         super().__init__()
         self.app = app
         outer = column(self, 14, (16, 16, 16, 12))
         outer.addWidget(heading("Settings"))
-        pages = [self._voice(), self._orb(), self._ai(), self._listening()]
+        pages = [self._voice(), self._orb(), self._ai(), self._listening(), self._privacy()]
         def show(index):
             centre.page = index
             for i, area in enumerate(pages):
@@ -199,7 +357,7 @@ class SettingsPanel(Glass):
         return Segments(label, options, settings.get(key), lambda value: (settings.put(key, value), then()))
 
     def _voice(self):
-        names, voice, app = Card(), Card(), self.app
+        names, power, voice, app = Card(), Card(), Card(), self.app
         names.row("Name", field("assistantName", "Eris", "Name", self._renamed, 140))
         names.row("Calls you", field("userName", "Nothing", "Calls you", width=140))
         self.login = Switch("", "Start at login", self._start_at_login)
@@ -207,9 +365,14 @@ class SettingsPanel(Glass):
         names.row("Look for updates", Switch("findUpdates", "Look for updates", lambda on: app.look_for_updates()))
         names.note(f"Version {updates.version()}, a preview for Windows. At every start and once a day, Eris asks GitHub whether there is a newer one.")
         self._read_login()
-        voice.stack("Voice", self._choice("Voice", "voice", [(v, v.capitalize()) for v in ("lily", "emma", "alice", "isabella")], app.preview_voice))
+        def changed():
+            explained.setText(settings.mode()["note"])
+            app.keep_ready()
+        power.stack("Mode", self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed))
+        explained = power.note(settings.mode()["note"])
+        voice.column.addWidget(VoicePicker(app))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
-        return self._page(names, voice)
+        return self._page(names, power, voice)
 
     def _read_login(self):
         self.login.blockSignals(True)
@@ -259,7 +422,7 @@ class SettingsPanel(Glass):
         return self._page(card)
 
     def _ai(self):
-        brain, used, diary, saved, notes, app = Card(), Card(), Card(), Card(), Card(), self.app
+        brain, used, diary, notes, app = Card(), Card(), Card(), Card(), self.app
         status = Status(app.post)
         models = {
             "claude": self._choice("Model", "claudeModel", [("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")]),
@@ -290,14 +453,47 @@ class SettingsPanel(Glass):
         diary.row("Read my calendar", Switch("readCalendar", "Read my calendar"))
         diary.row("Read my email", Switch("readMail", "Read my email"))
         reading = diary.note("")
-        saved.row("Save conversations", Switch("saveTalks", "Save conversations"))
-        saved.note("Keeps the last 200 on this PC. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next "
-                   "request starts a new one. Switching this off keeps what is already saved.")
         notes.row("Remember things", Switch("remember", "Remember things"))
         notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
         notes.row("Notes", Button("Show the note files", self._show_files, "Show files"))
         show()
-        return self._page(brain, used, diary, saved, notes)
+        return self._page(brain, used, diary, notes)
+
+    def show_private(self):
+        """It can also be switched by voice and from the menu."""
+        self.private.blockSignals(True)
+        self.private.setChecked(privacy.is_on)
+        self.private._move(float(privacy.is_on))
+        self.private.blockSignals(False)
+
+    def _privacy(self):
+        session, saved, app = Card(), Card(), self.app
+        self.private = Switch("", "Private session", app.set_private)
+        self.show_private()
+        session.row("Private session", self.private)
+        session.note("A new conversation that leaves nothing on this PC: not in the saved conversations, the notes, the activity or the usage, and not in Claude's own files. "
+                     "It ends when you switch it off or quit, and so do its timers and the work it still has running. Files you ask for stay. Your AI's service still gets what you say.")
+        saved.row("Save conversations", Switch("saveTalks", "Save conversations"))
+        saved.note("Keeps the last 200 on this PC. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next "
+                   "request starts a new one. Switching this off keeps what is already saved.")
+        saved.column.addWidget(text("Keep conversations and activity"))
+        holder = column()
+        saved.column.addLayout(holder)
+        def choose(days):
+            gone, count = privacy.old(days)
+            if not (gone or count) or confirmed(self.window(), f"Delete {len(gone)} older conversation{'' if len(gone) == 1 else 's'} and {count} older line{'' if count == 1 else 's'} of activity?",
+                                                "This can't be undone.", "Delete"):
+                settings.put("keepDays", days)
+                privacy.apply()
+            else:
+                QTimer.singleShot(0, show)  # the choice goes back
+        def show():
+            empty(holder)
+            holder.addWidget(Segments("Keep conversations and activity", privacy.DAYS, settings.get("keepDays"), choose))
+        show()
+        saved.note("Deleting a conversation also deletes the copy that Claude Code keeps. For conversations from before version 1.2.3 Eris doesn't know which one that is; "
+                   "Claude Code removes those itself, normally after 30 days.")
+        return self._page(session, saved, ExcludedApps(), GrantList(app))
 
     def _show_files(self):
         memory.folder().mkdir(parents=True, exist_ok=True)
@@ -340,7 +536,11 @@ class SettingsPanel(Glass):
         quiet.row("Say", field("silentPhrase", "silent mode", "Phrase for silent mode", self._phrase_changed, 180))
         self.phrase_note = quiet.note("")
         self._name_wake()
-        return self._page(wake, quiet, talk)
+        stop = Card()
+        stop.row("Stop everything", text("Ctrl+Alt+Esc"))
+        stop.note(f"Works in every app. It ends what {settings.name()} is doing, also in the background, and says no to anything that waits for your OK." if app.stop_key.is_on else
+                  "Another app uses these keys. “Stop everything”, by voice or in the menu by the clock, still works.")
+        return self._page(wake, quiet, talk, stop)
 
     def _phrase_changed(self):
         own, wakes = settings.get("silentPhrase"), settings.get("wakeWord")
@@ -533,8 +733,8 @@ class Stage(QWidget):
         self.memory.hide()
         self.activity.hide()
         self.consent = QWidget()
-        answers = QHBoxLayout(self.consent)
-        answers.setContentsMargins(0, 0, 0, 14)
+        question = column(self.consent, 9, (0, 0, 0, 14))
+        answers = QHBoxLayout()
         answers.setSpacing(8)
         allow = Button("Allow", app.allow, "Allow", color=lambda: WARNING)
         allow.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # by keyboard it takes holding Ctrl, so that no stray or made-up key press counts
@@ -542,6 +742,24 @@ class Stage(QWidget):
         answers.addWidget(Button("Don't allow", lambda: app.answer(False), "Don't allow", color=lambda: white(0.85)))
         answers.addWidget(allow)
         answers.addStretch()
+        question.addLayout(answers)
+        self.longer = QWidget()
+        spans = QHBoxLayout(self.longer)
+        spans.setContentsMargins(0, 0, 0, 0)
+        spans.setSpacing(8)
+        spans.addStretch()
+        self.lasting = []  # not in a private session, because they are written down
+        for span, words in permissions.SPANS.items():
+            button = Button(f"Allow: {words}", lambda span=span: app.allow(span), words, color=lambda: white(0.7))
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            spans.addWidget(button)
+            if span != "conversation":
+                self.lasting.append(button)
+        spans.addStretch()
+        question.addWidget(self.longer)
+        self.level = text("", SMALL, wrap=True)
+        self.level.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        question.addWidget(self.level)
         self.tasks = column(spacing=6)
         lines = column(self, 0, (22, 0, 22, 0))
         lines.addWidget(self.orb, 1)
@@ -570,6 +788,12 @@ class Stage(QWidget):
     def _refresh(self):
         """Background work stays in view whichever panels are open."""
         self.consent.setVisible(self.app.state.phase == "asking")
+        if asked := self.app.asked:
+            level = f"Level {asked.level}, {permissions.LEVELS[asked.level]}."
+            self.longer.setVisible(bool(asked.grant))
+            for button in self.lasting:
+                button.setVisible(not privacy.is_on)
+            self.level.setText(f"{level} For longer: {asked.grant.title[0].lower()}{asked.grant.title[1:]}." if asked.grant else f"{level} Asked every time.")
         if self._shown_tasks == self.app.state.tasks:
             return
         self._shown_tasks = list(self.app.state.tasks)
@@ -709,6 +933,9 @@ class MainWindow(QMainWindow):
             self.silent_button = toggle("Silent mode", "pane", "Silent mode: answers as text at the top of the screen, and a button that is always there")
             self.silent_button.setChecked(settings.get("silentMode"))
             self.silent_button.clicked.connect(app.set_silent)
+            self.private_button = toggle("Private session", "eye", "Private session: a new conversation that leaves nothing on this PC")
+            self.private_button.setChecked(privacy.is_on)
+            self.private_button.clicked.connect(app.set_private)
             self.activity_button, self.memory_button = toggle("Activity", "clock"), toggle("Memory", "graph")
             show = lambda: self.stage.show_instead(self.memory_button.isChecked(), self.activity_button.isChecked())
             for button, other in [(self.activity_button, self.memory_button), (self.memory_button, self.activity_button)]:
@@ -717,11 +944,12 @@ class MainWindow(QMainWindow):
             header = QHBoxLayout()
             header.setSpacing(8)
             left_side = QWidget()
-            left_side.setFixedWidth(5 * 36 + 4 * 8)  # as wide as the buttons, so that the name sits in the middle
+            left_side.setFixedWidth(6 * 36 + 5 * 8)  # as wide as the buttons, so that the name sits in the middle
             QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
             left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
             header.addWidget(left_side)
             header.addWidget(self.title, 1)
+            header.addWidget(self.private_button)
             header.addWidget(self.silent_button)
             header.addWidget(self.activity_button)
             header.addWidget(self.memory_button)
@@ -754,6 +982,12 @@ class MainWindow(QMainWindow):
             for control in (self.silent_button, self.settings_panel.silent):
                 control.setChecked(settings.get("silentMode"))
 
+    def private_changed(self):
+        if self.stage:
+            self.private_button.setChecked(privacy.is_on)
+            self.settings_panel.show_private()
+            self.rename()
+
     def _back_to_orb(self):
         if not self.stage:
             return
@@ -768,7 +1002,7 @@ class MainWindow(QMainWindow):
     def rename(self):
         self.setWindowTitle(settings.name())
         if self.title:
-            self.title.setText(settings.name()[:40])
+            self.title.setText(settings.name()[:40] + (" · Private session" if privacy.is_on else ""))
             self.stage.orb.greet()
 
     def showEvent(self, event):

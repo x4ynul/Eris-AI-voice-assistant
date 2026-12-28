@@ -1,15 +1,40 @@
 import Foundation
 
+/// How much Eris may do at the same time, and what it keeps ready. What needs the user's OK is the same in every mode.
+enum Mode: String, CaseIterable {
+    case eco, balanced, performance
+
+    /// Requests at the same time, also those in the background.
+    var requests: Int { switch self { case .eco: 1; case .balanced: 4; case .performance: 6 } }
+    var refusal: String {
+        switch self {
+        case .eco: "I'm in Eco mode, so I do one thing at a time. Let me finish first, or say “stop”."
+        case .balanced: "I've already got four things on the go. Let me finish one first."
+        case .performance: "I've already got six things on the go. Let me finish one first."
+        }
+    }
+    /// Seconds without use until the voice and the connected AI are closed.
+    var voiceRest: Double { switch self { case .eco: 60; case .balanced: 600; case .performance: .infinity } }
+    var aiRest: Double { self == .eco ? 120 : 15 * 60 }
+    var note: String {
+        switch self {
+        case .eco: "Saves battery and memory. One request at a time, no helpers in deep dives, a calmer orb, and the voice leaves after a quiet minute."
+        case .balanced: "Up to four requests at once. The voice loads when you talk and leaves after ten quiet minutes."
+        case .performance: "Up to six requests at once. The voice stays loaded, so answers start sooner, but that takes about half a gigabyte of memory."
+        }
+    }
+}
+
 /// Everything the user can change. Read when needed, so changes apply to the next request.
 enum Settings {
     static let defaults: [String: Any] = [
         "onboarded": false, "assistantName": "Eris", "userName": "",
-        "voice": "lily", "pace": 1.05,
-        "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
+        "voice": "lily", "voiceName": "", "pace": 1.05,
+        "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": "gpt-oss:20b",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-        "remember": true, "saveTalks": true, "readCalendar": false, "readMail": false, "findUpdates": true, "showChat": true, "showSettings": false,
+        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "readCalendar": false, "readMail": false, "findUpdates": true, "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
     ]
     static let store: UserDefaults = {
@@ -28,12 +53,16 @@ enum Settings {
         return name.isEmpty ? "Eris" : name
     }
     static var userName: String { string("userName").trimmingCharacters(in: .whitespaces) }
-    static var voice: String { string("voice") }
+    /// Up to 1.2.2 it was "voice", with names such as "lily". That stays, so that an older version still finds one it knows.
+    static var voice: String { string("voiceName").isEmpty ? Voices.id(string("voice")) : string("voiceName") }
     static var pace: Double { store.double(forKey: "pace") }
+    static var mode: Mode { Mode(rawValue: string("mode")) ?? .balanced }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
     static func model(for provider: Provider) -> String { string(provider.modelKey).trimmingCharacters(in: .whitespaces) }
     static var remembers: Bool { store.bool(forKey: "remember") }
     static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
+    /// Whether what is said now may be saved.
+    static var keepsTalks: Bool { savesTalks && !PrivateSession.isOn }
     static var readsCalendar: Bool { store.bool(forKey: "readCalendar") }
     static var readsMail: Bool { store.bool(forKey: "readMail") }
     static var effort: String { string("effort") }

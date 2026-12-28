@@ -5,25 +5,25 @@ import SwiftUI
 
 struct SettingsPanel: View {
     private enum Page: String, CaseIterable {
-        case voice = "Voice", orb = "Orb", ai = "AI", listening = "Listening"
+        case voice = "Voice", orb = "Orb", ai = "AI", listening = "Listening", privacy = "Privacy"
     }
 
+    @ObservedObject var state: OrbState
     let actions: CentreActions
     @State private var page = Page.voice
     @State private var showsTiming = false
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("userName") private var userName = Settings.userName
-    @AppStorage("voice") private var voice = Settings.voice
     @AppStorage("pace") private var pace = Settings.pace
     @AppStorage("orbSize") private var orbSize = Settings.orbSize
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
+    @AppStorage("mode") private var mode = Settings.mode
     @AppStorage("provider") private var provider = Settings.provider
     @AppStorage("claudeModel") private var claudeModel = Settings.model(for: .claude)
     @AppStorage("chatgptModel") private var chatgptModel = Settings.model(for: .chatgpt)
     @AppStorage("localModel") private var localModel = Settings.model(for: .local)
     @AppStorage("effort") private var effort = Settings.effort
     @AppStorage("remember") private var remember = Settings.remembers
-    @AppStorage("saveTalks") private var savesTalks = Settings.savesTalks
     @AppStorage("findUpdates") private var findsUpdates = true
     @AppStorage("readCalendar") private var readsCalendar = Settings.readsCalendar
     @AppStorage("readMail") private var readsMail = Settings.readsMail
@@ -48,6 +48,7 @@ struct SettingsPanel: View {
                     case .orb: orbPage
                     case .ai: aiPage
                     case .listening: listeningPage
+                    case .privacy: PrivacyPage(state: state, setPrivate: actions.setPrivate)
                     }
                 }
                 .padding(.vertical, 8)
@@ -68,7 +69,6 @@ struct SettingsPanel: View {
         .animation(.glide, value: readsMail)
         .onChange(of: findsUpdates) { Updates.look() }
         .onChange(of: readsCalendar) { if readsCalendar { Lookup.askForCalendar() } }
-        .onChange(of: voice) { actions.preview() }
         .onChange(of: orbSize) { actions.previewOrb() }
         .padding(16)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -86,9 +86,11 @@ struct SettingsPanel: View {
             note("Version \(Updates.version). At every start and once a day, Eris asks GitHub whether there is a newer one.")
         }
         card {
-            stack("Voice") {
-                Segments(title: "Voice", options: ["lily", "emma", "alice", "isabella"].map { ($0.capitalized, $0) }, selection: $voice)
-            }
+            stack("Mode") { Segments(title: "Mode", options: Mode.allCases.map { ($0.rawValue.capitalized, $0) }, selection: $mode) }
+            note(mode.note)
+        }
+        card {
+            VoicePicker(preview: actions.preview)
             slider("Pace", $pace, 0.8...1.3, 0.05, String(format: "%.2f×", pace), whenDone: actions.preview)
         }
     }
@@ -132,10 +134,6 @@ struct SettingsPanel: View {
                 row("Accounts") { Chip(title: "Open Mail") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mail.app")) } }
             }
             note(provider == .claude ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider == .claude ? .white.opacity(0.6) : warning)
-        }
-        card {
-            row("Save conversations") { Toggle("Save conversations", isOn: $savesTalks) }
-            note("Keeps the last 200 on this Mac. When you go on with one, only its last few messages are sent to your AI. After two quiet hours, your next request starts a new one. Switching this off keeps what is already saved.")
         }
         card {
             row("Remember things") { Toggle("Remember things", isOn: $remember) }
@@ -184,6 +182,10 @@ struct SettingsPanel: View {
                 slider("Hold ⌥ for", $hold, 0.6...3, 0.2, String(format: "%.1f s", hold))
             }
         }
+        card {
+            row("Stop everything") { Text("⌃⌘⎋").foregroundStyle(accent).accessibilityLabel("Control Command Escape") }
+            note(StopKey.isOn ? "Works in every app. It ends what \(assistantName) is doing, also in the background, and says no to anything that waits for your OK." : "Another app uses these keys. “Stop everything”, by voice or in the menu bar, still works.", color: StopKey.isOn ? .white.opacity(0.6) : warning)
+        }
         card { Permissions() }
     }
 
@@ -228,6 +230,41 @@ struct SettingsPanel: View {
                 Text(title)
             } onEditingChanged: { if !$0 { whenDone() } }
                 .labelsHidden()
+        }
+    }
+}
+
+/// What the user allowed for longer than once, each with a button to take it back.
+struct GrantList: View {
+    @ObservedObject var state: OrbState
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text("Allowed for longer").accessibilityAddTraits(.isHeader)
+            TimelineView(.periodic(from: .now, by: 30)) { _ in // one may end meanwhile
+                let valid = state.grants.filter { $0.isValid() }
+                VStack(alignment: .leading, spacing: 11) {
+                    ForEach(valid) { grant in
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(grant.title).lineLimit(2).truncationMode(.middle).help(grant.title)
+                                Text(grant.end.prefix(1).uppercased() + grant.end.dropFirst()).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                            }
+                            Spacer(minLength: 8)
+                            Chip(title: "Take back") {
+                                failed = !Grants.takeBack(grant)
+                                Activity.add("Settings", "Took back a permission", grant.title)
+                            }
+                            .accessibilityLabel("Take back: \(grant.title)")
+                        }
+                    }
+                    Text(failed ? "This one is over for now, but could not be removed from the disk, so it may be back after a restart." : valid.isEmpty
+                        ? "Nothing. When \(Settings.assistantName) asks to change files in a folder or to open a site, this window offers to allow it for longer."
+                        : "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time.")
+                        .font(.system(size: 11)).foregroundStyle(failed ? warning : .white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }

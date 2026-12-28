@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash -n install.sh
       - run: ./build.sh
+      - run: bash tests/install.sh
       - run: python3 tests/measure.py
       - name: It also works elsewhere, and under another name
         run: |
@@ -57,5 +58,19 @@ jobs:
         shell: powershell
         run: |
           Start-Sleep 15
-          Get-Content "$env:LOCALAPPDATA\Eris\eris.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\Eris\log.jsonl" -ErrorAction SilentlyContinue
+          Get-Process pythonw
+      - name: An update, the same version again, and back
+        shell: powershell
+        run: |
+          $eris = "$env:LOCALAPPDATA\Eris"
+          $version = Get-Content VERSION
+          Set-Content "$eris\app\VERSION" 0.0.1
+          powershell -ExecutionPolicy Bypass -File windows\install.ps1
+          if ((Get-Content "$eris\app\VERSION") -ne $version -or (Get-Content "$eris\previous\VERSION") -ne '0.0.1') { throw 'update' }
+          powershell -ExecutionPolicy Bypass -File windows\install.ps1
+          if ((Get-Content "$eris\previous\VERSION") -ne '0.0.1') { throw 'the same version again' }
+          $env:ERIS_BACK = 1
+          powershell -ExecutionPolicy Bypass -File windows\install.ps1
+          if ((Get-Content "$eris\app\VERSION") -ne '0.0.1' -or (Get-Content "$eris\previous\VERSION") -ne $version) { throw 'back' }
           Get-Process pythonw

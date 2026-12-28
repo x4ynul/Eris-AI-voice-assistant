@@ -11,7 +11,8 @@ struct CentreActions {
     var newConversation: () -> Void = {}
     var open: (Talk) -> Void = { _ in }
     var begin: () -> Void = {}
-    var answer: (Bool) -> Void = { _ in } // to an action that waits for consent
+    var answer: (Bool, Span?) -> Void = { _, _ in } // to an action that waits for consent
+    var setPrivate: (Bool) -> Void = { _ in }
 }
 
 /// The main window: the orb, with the conversation and the settings sliding in from the sides.
@@ -38,7 +39,7 @@ struct CommandCentre: View {
                     }
                     Stage(state: state, renderer: renderer, actions: actions, showMemory: showMemory, showActivity: showActivity).frame(minWidth: 340, maxWidth: .infinity)
                     if showSettings {
-                        SettingsPanel(actions: actions).frame(width: 308).transition(slide(from: .trailing))
+                        SettingsPanel(state: state, actions: actions).frame(width: 308).transition(slide(from: .trailing))
                     }
                 }
                 .padding(.horizontal, 14).padding(.bottom, 14).padding(.top, 50)
@@ -72,6 +73,8 @@ struct CommandCentre: View {
         HStack(spacing: 8) {
             Spacer()
             if let update = state.update { Chip(title: "Update to \(update)…", symbol: "arrow.down.circle", action: Updates.install).help("Opens Terminal and installs it. Eris restarts.") }
+            toggle("Private session", state.isPrivate ? "eye.slash.fill" : "eye.slash", Binding { state.isPrivate } set: { actions.setPrivate($0) },
+                   help: state.isPrivate ? "End the private session" : "Private session: a new conversation that leaves nothing on this Mac")
             toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")
             toggle("Activity", "clock.arrow.circlepath", $showActivity)
             toggle("Memory", "point.3.connected.trianglepath.dotted", $showMemory)
@@ -79,7 +82,7 @@ struct CommandCentre: View {
             toggle("Settings", "slider.horizontal.3", $showSettings)
         }
         .overlay {
-            Text(assistantName.trimmingCharacters(in: .whitespaces).isEmpty ? "Eris" : assistantName)
+            Text((assistantName.trimmingCharacters(in: .whitespaces).isEmpty ? "Eris" : assistantName) + (state.isPrivate ? " · Private session" : ""))
                 .font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.8))
                 .lineLimit(1).frame(maxWidth: 300)
                 .accessibilityAddTraits(.isHeader)
@@ -157,10 +160,25 @@ private struct Stage: View {
     }
 
     private var consent: some View {
-        HStack(spacing: 8) {
-            Chip(title: "Don’t allow", color: .white.opacity(0.85)) { actions.answer(false) }
-            Chip(title: "Allow", color: warning) { actions.answer(true) }
+        VStack(spacing: 9) {
+            HStack(spacing: 8) {
+                Chip(title: "Don’t allow", color: .white.opacity(0.85)) { actions.answer(false, nil) }
+                Chip(title: "Allow", color: warning) { actions.answer(true, nil) }
+            }
+            if let asked = state.asked {
+                if let grant = asked.grant {
+                    HStack(spacing: 8) {
+                        ForEach(state.isPrivate ? [.conversation] : Span.allCases, id: \.self) { span in
+                            Chip(title: span.title, color: .white.opacity(0.7)) { actions.answer(true, span) }.accessibilityLabel("Allow: \(span.title)")
+                        }
+                    }
+                    Text("Level \(asked.level.rawValue), \(asked.level.title). For longer: \(grant.title.prefix(1).lowercased() + grant.title.dropFirst()).")
+                } else {
+                    Text("Level \(asked.level.rawValue), \(asked.level.title). Asked every time.")
+                }
+            }
         }
+        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
         .padding(.bottom, 14)
     }
 
@@ -305,7 +323,7 @@ private struct ConversationPanel: View {
                     showsTalks = false
                 }
             } else if state.log.isEmpty {
-                Text("What we talk about shows up here.")
+                Text(state.isPrivate ? "What we talk about shows up here and is gone when you end the private session." : "What we talk about shows up here.")
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 Spacer()
             } else {

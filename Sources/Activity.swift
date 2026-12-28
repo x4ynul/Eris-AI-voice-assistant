@@ -8,6 +8,59 @@ struct Act: Identifiable, Codable {
     let what: String
     let detail: String
     var isHeld = false // it was stopped, or waited for the user
+    var level: Level? // not known for what the app does by itself
+    var isPrivate: Bool? // from a private session, so it is never saved
+}
+
+/// The way files were before the assistant changed them.
+struct Undo: Codable {
+    struct File: Codable {
+        let path: String
+        let old: Data? // nil if it did not exist
+        var mode: Int?
+        var note: Note? // for a note, what it became: one that was changed since stays
+    }
+    struct Note: Codable { let now: Data? }
+    let files: [File]
+    var isSecret = false // then it is never written down, and only works until the app quits
+
+    /// Why it could not be done, or nil.
+    func run() -> String? {
+        guard files.allSatisfy({ $0.note == nil || [$0.note?.now, $0.old].contains(FileManager.default.contents(atPath: $0.path)) }) else { return "Couldn't undo it, because it has changed since" }
+        return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"
+    }
+    /// What it holds now goes to the Trash, because it may have changed again since.
+    private static func putBack(_ file: File) -> Bool {
+        let files = FileManager.default, place = URL(fileURLWithPath: file.path), draft = place.deletingLastPathComponent().appending(path: ".eris-\(UUID().uuidString)")
+        if files.contents(atPath: file.path) == file.old { return true } // an earlier try got this far
+        var trashed: NSURL?
+        do {
+            if let old = file.old { // first, so that a full disk costs nothing
+                try old.write(to: draft, options: .withoutOverwriting)
+                copyfile(file.path, draft.path, nil, copyfile_flags_t(COPYFILE_XATTR | COPYFILE_ACL)) // such as Finder tags
+                if let mode = file.mode { try? files.setAttributes([.posixPermissions: mode], ofItemAtPath: draft.path) }
+            }
+            if files.fileExists(atPath: file.path) { try files.trashItem(at: place, resultingItemURL: &trashed) }
+            if file.old != nil { try files.moveItem(at: draft, to: place) }
+            return true
+        } catch {
+            Log.add("an undo failed", error)
+            if let trashed { try? files.moveItem(at: trashed as URL, to: place) }
+            try? files.removeItem(at: draft)
+            return false
+        }
+    }
+    /// Then it is not written down either. It takes a while for a big file.
+    var holdsKeys: Bool {
+        files.contains { file in
+            [file.old, file.note?.now].contains { data in
+                guard let data else { return false }
+                let isWide = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+                let text = isWide ? String(data: data, encoding: .utf16) ?? "" : String(decoding: data, as: UTF8.self)
+                return Redact.hide(text) != text
+            } || URL(fileURLWithPath: file.path).lastPathComponent.contains(#/password|passwd|secret|credential/#.ignoresCase())
+        }
+    }
 }
 
 enum Activity {
@@ -17,35 +70,106 @@ enum Activity {
     static var onChange: () -> Void = {}
     private(set) static var all: [Act] = {
         guard let data = try? Data(contentsOf: file) else { return [] }
-        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts }
+        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts.map { Act(id: $0.id, time: $0.time, heard: Redact.hide($0.heard), what: $0.what, detail: Redact.hide($0.detail), isHeld: $0.isHeld, level: $0.level) } } // older versions hid nothing
         try? data.write(to: file.appendingPathExtension("damaged")) // keep it, because the next action replaces the file
         return []
     }()
-    /// How to take back a note. Lasts until the app quits.
-    private(set) static var undo: [UUID: () -> Bool] = [:]
+    // How to take back a note or an edit: on the disk, one file each, or in memory if it must not be written or isn't yet.
+    static var undoFolder = URL.applicationSupportDirectory.appending(path: "Eris/undo")
+    static var undoSpace = 100_000_000
+    private static var undo: [UUID: Undo] = [:]
+    private static var kept: Set<UUID> = Set(undoFiles().map(\.id))
+    static var onTakeBack: () -> Void = {}
+    static func canUndo(_ act: Act) -> Bool { undo[act.id] != nil || kept.contains(act.id) }
 
-    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, undo action: (() -> Bool)? = nil) {
-        let act = Act(heard: heard, what: what, detail: String(detail.prefix(2000)), isHeld: isHeld)
-        undo[act.id] = action
-        all = (all + [act]).suffix(limit)
+    private static func undoFile(_ id: UUID) -> URL { undoFolder.appending(path: id.uuidString + ".json") }
+    private static func undoFiles() -> [(id: UUID, url: URL)] {
+        ((try? FileManager.default.contentsOfDirectory(at: undoFolder, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? [])
+            .compactMap { url in UUID(uuidString: url.deletingPathExtension().lastPathComponent).map { ($0, url) } }
+    }
+    private static func keepUndo(_ id: UUID) {
+        guard let undo = undo[id], !undo.isSecret, undo.files.reduce(0, { $0 + ($1.old?.count ?? 0) }) < 10_000_000 else { return }
+        writing.async {
+            if undo.holdsKeys { return }
+            do {
+                try FileManager.default.createDirectory(at: undoFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try JSONEncoder().encode(undo).write(to: undoFile(id), options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: undoFile(id).path)
+            } catch { return Log.add("an undo was not saved", error) } // it stays in memory
+            // The oldest ones make room.
+            var room = undoSpace, gone: [UUID] = []
+            let all = undoFiles().map { file in (file, try? file.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])) }
+            for (file, about) in all.sorted(by: { $0.1?.contentModificationDate ?? .distantPast > $1.1?.contentModificationDate ?? .distantPast }) {
+                room -= about?.fileSize ?? 0
+                if room < 0, file.id != id { gone.append(file.id); try? FileManager.default.removeItem(at: file.url) }
+            }
+            DispatchQueue.main.async {
+                if Self.undo.removeValue(forKey: id) == nil { forgetUndo([id]) } else { kept.insert(id) } // used or cleared meanwhile
+                kept.subtract(gone)
+                if !gone.isEmpty { onChange() }
+            }
+        }
+    }
+    private static func forgetUndo(_ ids: some Collection<UUID>) {
+        kept.subtract(ids)
+        let files = ids.map(undoFile)
+        if !files.isEmpty { writing.async { files.forEach { try? FileManager.default.removeItem(at: $0) } } }
+    }
+    /// An undo goes with its line in the list.
+    static func tidy() {
+        let ids = Set(all.map(\.id))
+        undo = undo.filter { ids.contains($0.key) }
+        forgetUndo(kept.subtracting(ids))
+    }
+    static func finishWriting() { writing.sync {} }
+
+    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, undo: Undo? = nil) {
+        let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil)
+        self.undo[act.id] = undo
+        all.append(act)
+        if isPrivate { return onChange() }
+        var extra = all.count { $0.isPrivate != true } - limit // private ones must not push out the others
+        all.removeAll { act in
+            guard extra > 0, act.isPrivate != true else { return false }
+            extra -= 1
+            return true
+        }
+        tidy()
+        save()
+        keepUndo(act.id)
+    }
+    static func endPrivate() { keep { $0.isPrivate != true } }
+    static func forget(before date: Date) {
+        keep { $0.time >= date }
         save()
     }
+    private static func keep(_ isWanted: (Act) -> Bool) {
+        all.removeAll { !isWanted($0) }
+        tidy()
+        onChange()
+    }
     static func takeBack(_ act: Act) {
-        let isDone = undo.removeValue(forKey: act.id)?() == true
-        add(act.heard, isDone ? "Undone: \(act.what.lowercased())" : "Couldn't undo it, because it has changed since", act.detail, isHeld: !isDone)
+        let way = undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) }
+        let problem = way.map { $0.run() } ?? "Couldn't undo it"
+        if problem == nil {
+            undo[act.id] = nil
+            forgetUndo([act.id])
+            onTakeBack()
+        }
+        add(act.heard, problem ?? "Undone: \(act.what.lowercased())", act.detail, isHeld: problem != nil, isPrivate: act.isPrivate == true)
     }
     static func clear() {
         all = []
-        undo = [:]
+        tidy()
         save()
+        writing.async { try? FileManager.default.removeItem(at: file.appendingPathExtension("damaged")) }
     }
     private static func save() {
         onChange()
-        let acts = all
+        let acts = all.filter { $0.isPrivate != true }
         writing.async {
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            guard let data = try? JSONEncoder().encode(acts) else { return }
-            try? data.write(to: file, options: .atomic)
+            do { try JSONEncoder().encode(acts).write(to: file, options: .atomic) } catch { Log.add("the activity list was not saved", error) }
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
     }
@@ -71,17 +195,25 @@ enum Diagnostics {
 
     /// How long each part of the last answers took: the wait after the last word, the transcript, the AI and the voice.
     private static var times: [String] = [], parts: [String] = [], last = Date()
-    static func began(after quiet: Double) { (parts, last) = (["waited \(seconds(quiet))"], Date()) }
-    static func reached(_ part: String, isEnd: Bool = false) {
-        guard !parts.isEmpty, !parts.contains(where: { $0.hasPrefix(part + " ") }) else { return }
-        parts.append("\(part) \(seconds(Date().timeIntervalSince(last)))")
+    static func began(after quiet: Double) {
+        (parts, last) = (["waited \(seconds(quiet))"], Date())
+        Log.add("listened", nil, ["waited": quiet])
+    }
+    static func reached(_ part: StaticString, isEnd: Bool = false) {
+        guard !parts.isEmpty, !parts.contains(where: { $0.hasPrefix("\(part) ") }) else { return }
+        let took = Date().timeIntervalSince(last)
+        parts.append("\(part) \(seconds(took))")
         last = Date()
+        Log.add(part, nil, ["seconds": took])
         if isEnd { (times, parts) = ((times + [parts.joined(separator: ", ")]).suffix(5), []) }
     }
     private static func seconds(_ time: Double) -> String { String(format: "%.1f s", min(time, 99)) }
 
     private static var opening: Double? // seconds
-    static func opened() { opening = age }
+    static func opened() {
+        opening = age
+        Log.add("opened", nil, ["seconds": age, "memory": memory])
+    }
 
     /// Seconds since macOS started this process.
     static var age: Double {
@@ -101,24 +233,29 @@ enum Diagnostics {
         return "Memory \(Int(memory)) MB, processor \(String(format: "%.1f", processor))% on average over \(Int(age / 60)) min, opened in \(opening.map(seconds) ?? "?")"
     }
 
-    static func add(_ text: String) {
+    /// The text can say anything, so it stays in memory. The log gets only what kind of problem it was.
+    static func add(_ event: StaticString, _ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { Log.add(event) }
         if !text.isEmpty { errors = (errors + ["\(Date().formatted(date: .omitted, time: .standard)) \(text.suffix(1500))"]).suffix(5) }
     }
+    static func forget() { (errors, times, parts) = ([], [], []) }
     static func copy() {
         let provider = Settings.provider
         DispatchQueue.global().async {
             let version = Provider.version(of: provider.executable) ?? "not found"
             DispatchQueue.main.async {
-                let report = """
+                let report = Redact.hide("""
                 Eris \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-                \(provider.title): \(version), model \(Settings.model(for: provider)), thinking \(Settings.effort)
+                \(provider.title): \(version), model \(Settings.model(for: provider)), thinking \(Settings.effort), \(Settings.mode.rawValue) mode
                 \(resources)
                 Last answers:
                 \(times.isEmpty ? "none" : times.joined(separator: "\n"))
                 Last errors:
                 \(errors.isEmpty ? "none" : errors.joined(separator: "\n"))
-                """.replacing(FileManager.default.homeDirectoryForCurrentUser.path, with: "~").replacing(NSUserName(), with: "user")
+                Log:
+                \(Log.recent)
+                """).replacing(FileManager.default.homeDirectoryForCurrentUser.path, with: "~").replacing(NSUserName(), with: "user")
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(report, forType: .string)
             }
@@ -175,12 +312,13 @@ struct ActivityView: View {
                 .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.5)).frame(width: 78, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(act.what).font(.system(size: 12)).foregroundStyle(act.isHeld ? warning : accent)
+                if let level = act.level { Text("Level \(level.rawValue), \(level.title)").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)) }
                 if !act.detail.isEmpty {
                     Text(act.detail).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.68)).lineLimit(4).textSelection(.enabled).help(act.detail)
                 }
             }
             Spacer(minLength: 4)
-            if Activity.undo[act.id] != nil { Chip(title: "Undo") { Activity.takeBack(act) } }
+            if Activity.canUndo(act) { Chip(title: "Undo") { Activity.takeBack(act) }.help("Puts it back the way it was before this. What it holds now goes to the Trash.") }
         }
     }
 }

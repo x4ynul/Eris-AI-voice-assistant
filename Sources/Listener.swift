@@ -284,7 +284,7 @@ final class Listener {
                     (self.engine, self.isCancelling, self.hasTap) = (new, true, true)
                     return
                 }
-                if let problem { Diagnostics.add("Listening while talking: \(problem)") }
+                if let problem { Diagnostics.add("listening while talking failed", "Listening while talking: \(problem)") }
                 if self.attempt == current, self.mode == .interrupting { self.mode = .off }
                 self.preparing.async {
                     Self.close(new, isCancelling: true)

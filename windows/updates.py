@@ -1,7 +1,7 @@
 """Looks for a newer release at every start and once a day. It only says so: the user starts the update. Also starting with Windows."""
 import json, re, subprocess, sys, threading, urllib.request
 from pathlib import Path
-import settings
+import log, settings
 
 REPOSITORY = "x4ynul/Eris-AI-voice-assistant"
 
@@ -43,6 +43,7 @@ def install():
     """The same command as the first time. It ends the running copy and starts the new one."""
     subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command",
                       f"irm https://raw.githubusercontent.com/{REPOSITORY}/main/windows/install.ps1 | iex"],
+                     cwd=Path.home(),  # a folder in use can't be renamed
                      creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
 
 
@@ -87,7 +88,7 @@ def start_at_login(on):
                 except FileNotFoundError:
                     pass
     except OSError as problem:
-        print("start at login:", problem, file=sys.stderr)
+        log.add("starting at login could not be changed", problem)
         return False
     return True
 

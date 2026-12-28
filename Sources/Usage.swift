@@ -27,8 +27,10 @@ struct Usage: Codable {
     private static let file = URL.applicationSupportDirectory.appending(path: "Eris/usage.json")
     static var now = (try? JSONDecoder().decode(Usage.self, from: Data(contentsOf: file))) ?? Usage() {
         didSet {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(now).write(to: file, options: .atomic)
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try JSONEncoder().encode(now).write(to: file, options: .atomic)
+            } catch { Log.add("the usage was not saved", error) }
         }
     }
 

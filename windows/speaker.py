@@ -1,9 +1,8 @@
 """Plays speech from the neural voice in ../voice/server.py, which the Mac app uses too."""
-import json, queue, re, struct, subprocess, sys, threading, time
+import json, queue, re, struct, subprocess, threading, time
 from collections import deque
-from pathlib import Path
 import numpy as np
-import settings
+import settings, voices
 from provider import HIDDEN
 
 RATE, BLOCK = 24000, 1200
@@ -29,8 +28,8 @@ class Speaker:
         self._last_used = self._last_sound = time.monotonic()
         self._read_until = 0.0
         self._requests = queue.Queue()
-        if not settings.get("silentMode"):
-            self._start_voice()
+        if not settings.get("onboarded"):
+            self._start_voice()  # it says hello after the questions
 
     def warm(self):
         """Gets the voice ready while the user is still talking."""
@@ -39,9 +38,9 @@ class Speaker:
             self._start_voice()
 
     def check(self):
-        """Call this every few seconds. The voice takes about 1 GB, so let it go when it is not used; and restart a stuck one."""
+        """Call this every few seconds. The voice takes half a gigabyte or more, so it waits until someone talks, and leaves again after a while; and restart a stuck one."""
         now = time.monotonic()
-        is_unused = not self.is_speaking and now - self._last_used > 600
+        is_unused = not self.is_speaking and now - self._last_used > (600 if settings.get("silentMode") else settings.mode()["voice"])
         is_stuck = self._utterances and not settings.get("silentMode") and not self._stream and now - max(self._last_sound, self._last_used) > 60
         if self._process and self._process.poll() is None and (is_unused or is_stuck):
             self._process.kill()
@@ -57,7 +56,7 @@ class Speaker:
         self.warm()
         if not is_speakable(text):
             return self._leave_on_screen(text, 40)
-        self._send(text=re.sub(r"[*`#]", "", text), voice=settings.get("voice"), pace=settings.get("pace"))
+        self._send(text=re.sub(r"[*`#]", "", text), voice=voices.chosen(), pace=settings.get("pace"))
 
     def _leave_on_screen(self, text, longest):
         from PySide6.QtCore import QTimer
@@ -90,12 +89,8 @@ class Speaker:
         self._requests.put(json.dumps({"gen": self._generation, **message}).encode() + b"\n")
 
     def _start_voice(self):
-        python = Path(sys.executable)
-        if sys.platform == "win32":
-            python = python.with_name("python.exe")  # pythonw has no input or output
-        server = Path(__file__).resolve().parent.parent / "voice" / "server.py"
         try:
-            process = subprocess.Popen([python, "-I", server, settings.folder / "voice"], stdin=subprocess.PIPE,
+            process = subprocess.Popen([voices.python(), "-I", voices.SERVER, settings.folder / "voice"], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
         except OSError:
             process = None
@@ -178,3 +173,16 @@ class Speaker:
             self.on_failure()
             if not self._stream:
                 self._idle(self._generation)
+
+
+def check():
+    """The voice waits until it is needed. It is not started here."""
+    from unittest import mock
+    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": True}.get):
+        speaker = Speaker(lambda work: None)
+        assert not start.called, "the voice starts before anyone talks"
+        speaker.say("Hello.")
+        assert start.call_count == 1
+    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": False}.get):
+        Speaker(lambda work: None)
+        assert start.called, "the first hello comes late"

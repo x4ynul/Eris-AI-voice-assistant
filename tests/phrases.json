@@ -118,5 +118,72 @@
   "Be quiet",
   "Never mind.",
   "That's enough"
+ ],
+ "private session on": [
+  "Eris, start a private session",
+  "private session",
+  "Start a new private conversation, please",
+  "Turn on private mode",
+  "Can you switch to private mode?",
+  "go incognito",
+  "Let's have a private chat"
+ ],
+ "private session off": [
+  "Eris, end the private session",
+  "End private session",
+  "Turn off private mode",
+  "turn private mode off",
+  "Leave incognito mode please",
+  "stop the private conversation",
+  "private session off"
+ ],
+ "not private session": [
+  "What is a private session?",
+  "Open a private window",
+  "Open a new incognito tab in Chrome",
+  "Is this session private?",
+  "Start a private chat with Anna",
+  "Is my Instagram private",
+  "Start a session"
+ ],
+ "hides": {
+  "export AWS_ID=AKIAIOSFODNN7EXAMPLE": "export AWS_ID=•••",
+  "curl -H 'x-api-key: sk-ant-abc123def456ghi789' https://a.com": "curl -H 'x-api-key: •••' https://a.com",
+  "git clone https://me:ghp_a1B2c3D4e5F6g7H8i9J0k1L2@github.com/a/b": "git clone https://me:•••@github.com/a/b",
+  "curl -H 'Authorization: Bearer abc123def456' https://a.com": "curl -H 'Authorization: Bearer •••' https://a.com",
+  "curl -u me:hunter2 https://a.com": "curl -u me:••• https://a.com",
+  "DB_PASSWORD=hunter2 ./run": "DB_PASSWORD=••• ./run",
+  "mysql --password hunter2 -h a": "mysql --password ••• -h a",
+  "zip -e --password=\"two words\" a.zip a": "zip -e --password=••• a.zip a",
+  "https://a.com/?token=abc&page=2": "https://a.com/?token=•••&page=2",
+  "{\"password\": \"hunter2\", \"a\": 1}": "{\"password\": •••, \"a\": 1}",
+  "My password is hunter2, remember it": "My password is •••, remember it",
+  "The PIN for the garage is 4711": "The PIN for the garage is •••",
+  "Type the password hunter2": "Type the password •••",
+  "Pay with 4111 1111 1111 1111 please": "Pay with ••• please",
+  "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----": "•••",
+  "The password is: hunter2": "The password is: •••",
+  "The router password's hunter2": "The router password's •••",
+  "OPENAI_KEY=abc ./run": "OPENAI_KEY=••• ./run",
+  "{\"accessToken\": \"abc\"}": "{\"accessToken\": •••}",
+  "mysql -u me -phunter2 shop": "mysql -u me -p••• shop",
+  "sshpass -p hunter2 ssh a": "sshpass -p ••• ssh a",
+  "curl -ume:hunter2 https://a.com": "curl -ume:••• https://a.com"
+ },
+ "hides nothing": [
+  "ls ~/Documents",
+  "git show 3f2a9c1b7d8e",
+  "How do I reset my password?",
+  "What is a pin?",
+  "Open the password manager",
+  "Give me a basic understanding of physics",
+  "Call 020 7946 0958 at 10:30",
+  "open https://example.com/a?page=2",
+  "Order 1234567890123456 has shipped",
+  "the spinning wheel: old and new",
+  "tell application \"Notes\" to activate",
+  "max_tokens=4096",
+  "docker run -u 1000:1000 a",
+  "open sk-learn-tutorial-for-beginners"
  ]
 }

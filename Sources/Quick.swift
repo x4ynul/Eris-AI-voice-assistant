@@ -162,7 +162,7 @@ enum Quick: Equatable {
         case .dimmer: return Self.press(key: 145, times: 3)
         case .scroll(let down): return NSApp.isActive ? nil : Self.press(key: down ? 121 : 116)
         case .open(let app):
-            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in if let error { Diagnostics.add("Opening an app: \(error.localizedDescription)") } }
+            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in if let error { Diagnostics.add("an app did not open", "Opening an app: \(error.localizedDescription)") } }
             return Outcome()
         case .quit(let app):
             guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == app.standardizedFileURL }), running != .current else { return nil }
@@ -220,10 +220,11 @@ enum Quick: Equatable {
 
 /// shortcut: timers live in the app, so quitting it loses them; save them to disk if that ever hurts.
 final class Timers {
-    private struct Running { let id = UUID(), end: Date, seconds: Int, name: String }
+    private struct Running { let id = UUID(), end: Date, seconds: Int, name: String, inPrivate = PrivateSession.isOn }
     private var running: [Running] = []
     var onRing: (String) -> Void = { _ in }
     var isEmpty: Bool { running.isEmpty }
+    func endPrivate() { running.removeAll(where: \.inPrivate) }
 
     func start(_ seconds: Int, _ label: String) {
         // "5 minute timer"

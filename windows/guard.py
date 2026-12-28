@@ -1,10 +1,11 @@
 """Decides in the app, not in the AI, what may happen without the user.
 
-Windows has no box to run an unknown command in, as macOS does. So a command only goes ahead if every part of it is known to
-be harmless. Everything else waits until the user holds the key."""
-import ntpath, os, re, sys, time
+A command only goes ahead if every part of it is known to be harmless. Everything else waits until the user holds the key, or
+runs in the box (box.py) where that holds."""
+import ntpath, os, re, sys, time, unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote
 
 FOLDER = Path.home() / "Eris"
 WORKSPACE, REPORTS = FOLDER / "workspace", FOLDER / "reports"
@@ -20,6 +21,7 @@ INTERNET = "send or fetch data over the internet"
 UNUSUAL = "open something in an unusual way"
 REPLACE = "replace a file"
 SEARCHES = "search inside all your files, also private ones"
+CHANGES_AFTER_WEB = "change a file after reading web pages"
 
 
 @dataclass
@@ -29,6 +31,7 @@ class Step:
     tool: str
     input: dict = field(default_factory=dict)
     cwd: str = ""  # where its shell is now; the workspace if unknown
+    timeout: int = 0  # in milliseconds, if the app runs it
 
     @property
     def detail(self):
@@ -38,29 +41,171 @@ class Step:
 
 class Approval:
     """An action that waits until the user holds the key. A spoken "yes" is not enough: anyone, or a video, could say it."""
-    def __init__(self, job, concern, detail, answer):
+    def __init__(self, job, concern, detail, answer, level=4, grant=None):
         self.job, self.concern, self.detail, self._answer = job, concern, detail, answer
+        self.level, self.grant = level, grant  # what could be allowed for longer
         self.was_announced = False
         self.asked_at = time.monotonic()
         self.shown_at = None  # on screen, so that holding the key can mean it
 
-    def reply(self, is_allowed):
+    def reply(self, is_allowed, span=None):
         answer, self._answer = self._answer, None
         if answer:
-            answer(is_allowed)
+            answer(is_allowed, span)
 
 
-def verdict(step, prompt="", after_web=False, after_private=False, front=None):
-    """None if it may go ahead, or what to ask the user."""
+def verdict(step, prompt="", after_web=False, after_private=False, front=None, after_files=False, sites=()):
+    """None if it may go ahead, or what to ask the user. sites are those the user allowed after files were read, in the same conversation."""
     concern = _verdict(step, prompt.lower(), after_web, front)
     if not after_private:
-        return concern
+        return concern or (_leak(step, prompt.lower(), sites) if after_files else None)
     if concern:
         return concern.replace("after reading web pages", "after reading your calendar or email")
     # An address can carry away what was read in the calendar or email.
     command = str(step.input.get("command", ""))
     if step.tool == "WebFetch" or re.search(r"://|www\.|\b(iwr|irm|curl|wget|invoke-\w+)\b|\b(?!ms-settings:)[a-z][\w+.-]+:(?!\\)", command, re.I):
         return "open a web page after reading your calendar or email"
+    return None
+
+
+# Levels
+
+def level(step, concern):
+    """How much an action can do, from 0 to 4. What isn't known counts as serious."""
+    if concern:
+        if concern.startswith((REPLACE, "change a file ", "change your files", "move or copy files")):
+            return 2
+        return 3 if concern.startswith((TOUCHES_DIARY, "open a web page after ", "open a page made after ", "control an app after ", "click or type after ", "type after ", "search inside all your files")) else 4
+    if step.tool in ("WebSearch", "WebFetch", "Task", "Agent", "TodoWrite"):
+        return 0
+    if step.tool == "PowerShell" and not reads_files(step):
+        programs = {name for name, *_ in split(str(step.input.get("command") or "")) or []}
+        if programs <= {"invoke-webrequest", "iwr", "wget", "invoke-restmethod", "irm", "curl"}:
+            return 0
+        if programs - READERS and not programs & {"new-item", "ni", "mkdir", "md", "copy-item", "cp", "copy", "cpi", "move-item", "mv", "move", "mi", "rename-item", "ren", "rni", "set-content", "add-content", "ac", "out-file", "remove-item", "rm", "del", "erase", "rd", "ri", "rmdir"}:
+            return 1
+    return 2
+
+
+def grant(step, concern):
+    """What the user may allow for longer than once. Whatever is serious is asked each time."""
+    from permissions import Grant
+    if concern == OPENS_SITE and (place := site(step)):
+        return Grant("site", place)
+    if concern in (REPLACE, CHANGES_AFTER_WEB) and (path := file(step)):
+        folder = ntpath.dirname(path)
+        if folder.lower().startswith(HOME.lower() + "\\"):  # the home folder itself would be nearly everything
+            return Grant("folder", folder)
+    return None
+
+
+def file(step):
+    """The one that a step writes."""
+    path = step.input.get("file_path") or step.input.get("notebook_path")
+    return full(str(path)) if path and step.tool in ("Write", "Edit", "MultiEdit", "NotebookEdit") else None
+
+
+# Files that must not leak
+
+OPENS_SITE = "open a web page after reading your files"
+OPENERS = {"start-process", "start", "saps", "invoke-item", "ii", "explorer"}
+# Nothing fits into the name of a site itself, but it does into what stands before it, as in my-secret.example.com.
+_HOME_PAGE = (r"https?://(?:www\.)?[a-z0-9-]+\.(?:(?:co|com|org|net|ac|gov|edu)\.(?:uk|au|nz|za|jp|kr|in|il|br|mx|ar|tr|sg|hk|tw|cn|my|pk|ng|eg|sa|ua|pl|ph|vn)|[a-z]{2,})/?")
+# Only the search engine sees what is searched for, as with a web search.
+_SEARCH = r"https://(?:(?:www\.)?google\.com/(?:search|maps/search/)|(?:www\.)?youtube\.com/results|(?:www\.)?bing\.com/search)\?[^#]*"
+# Such a file can send out what it holds when it is opened.
+_PAGES = set("html htm xhtml xht shtml mht mhtml svg xml eml m3u m3u8 pls rtf doc xls xspf url".split())
+_STILL = set("txt md pdf csv tsv json log png jpg jpeg gif webp bmp mp3 m4a wav mp4".split())
+
+
+def site(step):
+    """The site that a step opens, if it is a single one and nothing is hidden around its name."""
+    if step.tool == "WebFetch":
+        return _site(str(step.input.get("url") or ""))
+    addresses = [w for name, *words in split(str(step.input.get("command") or "")) or [] if name in OPENERS for w in "\0".join(words).split("\0") if w.lower().startswith("http")]
+    return _site(addresses[0]) if len(addresses) == 1 else None
+
+
+def _site(address):
+    match = re.match(r"https?://([a-z0-9.-]+)(?=[/?#]|$)", address, re.I)
+    return match and match[1].lower()
+
+
+def _is_known(address, prompt, sites):
+    """Home pages, searches, and sites that the user named or allowed."""
+    if re.fullmatch(_HOME_PAGE, address, re.I) or re.fullmatch(_SEARCH, address) and "btni" not in unquote(address).lower():  # that one goes on to the first result
+        return True
+    place = _site(address)
+    if not place or place in sites:
+        return bool(place)
+    bare = place.removeprefix("www.")
+    is_like_file = re.search(r"\.(?:md|sh|py|rs|pl|zip|mov|app|cc|ps|pub|ai|ml|so|tf)$", bare)  # "readme.md" in a request is a file, not a site in Moldova
+    return bool(re.search((r"(?:https?://|\bwww\.)" if is_like_file else r"(?<![\w.@-])(?:www\.)?") + re.escape(bare) + r"(?![\w-]|\.\w)", prompt))
+
+
+def reads_files(step, since=0.0):
+    """Whether what comes back may hold something of the user's. Eris's own folder doesn't count, unless a file there is older than the
+    conversation: nobody knows what it was made from."""
+    given = {k: v for k, v in step.input.items() if isinstance(v, str)}
+    base = full(step.cwd) if step.cwd else str(WORKSPACE)
+
+    def is_clean(path):
+        path = full(path, base)
+        if re.search(ANSWER + "$", path, re.I):
+            return True
+        if re.search(r"[*?\[]", path):  # any file of its folder
+            path = ntpath.dirname(path)
+        return is_own(path) and not _is_older(path, since)
+    if step.tool in ("Read", "Grep", "Glob"):
+        places = [given[k] for k in ("file_path", "path", *(["pattern"] if step.tool == "Glob" else [])) if given.get(k)]
+        return not all(map(is_clean, places or ["."]))
+    if step.tool == "PowerShell":
+        before = []  # may come in through a pipe
+        for name, *words in split(given.get("command", "")) or [["?"]]:
+            if name in ("cd", "set-location", "sl", "chdir") and words:
+                base = full(words[0], base)
+            elif name in CONTENT | LISTS | ITEMS | OBJECTS | {"copy-item", "cp", "copy", "cpi", "move-item", "mv", "move", "mi", "rename-item", "ren", "rni", "add-content", "ac"}:
+                places = [re.sub(r"^-\w+:", "", w) for w in "\0".join(words).split("\0") if w and not re.match(r"-\w+$", w)]
+                if not all(map(is_clean, places or [".", *before])):
+                    return True
+            elif name not in _TELLS_NOTHING:
+                return True
+            before += [w for w in "\0".join(words).split("\0") if w and "://" not in w]
+        return False
+    return step.tool not in ("Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite")
+
+
+def _is_older(path, date):
+    """Of a folder, whether anything in it is."""
+    try:
+        if not os.path.isdir(path):
+            return os.path.getmtime(path) < date
+        return any(os.path.getmtime(os.path.join(folder, file)) < date for folder, _, files in os.walk(path) for file in files)
+    except OSError:
+        return os.path.exists(path)
+
+
+def _leak(step, prompt, sites):
+    """Any file can be written to trick the AI into reading others and sending them out. An address carries whatever is put into it, and so does what is typed."""
+    if step.tool == "WebFetch":
+        return None if _is_known(str(step.input.get("url") or ""), prompt, sites) else OPENS_SITE
+    if step.tool != "PowerShell":
+        return None
+    for name, *words in split(str(step.input.get("command") or "")) or []:  # without the quotes, which can cut a word in pieces
+        if name in ("invoke-webrequest", "iwr", "wget", "invoke-restmethod", "irm", "curl"):
+            return OPENS_SITE
+        if name == "ping":  # looking up a name carries it out
+            return INTERNET
+        if name == KEYS and not re.fullmatch(r"(?:[+^%]*\{(?:up|down|left|right|pgup|pgdn|home|end|esc|tab|f4|f5|f11|enter)(?: \d+)?\}|\^\+?[a-np-uw-z0-9]|~| )*", words[0].lower()):
+            return "type after reading your files"
+        for word in "\0".join(words).split("\0") if name in OPENERS else []:
+            if scheme := re.match(r"([A-Za-z][\w+.-]+):", word):
+                if scheme[1].lower() not in ("mailto", "ms-settings", "spotify", "calculator", "ms-clock", "bingmaps", "ms-photos", "whatsapp", "shell") and not _is_known(word, prompt, sites):
+                    return OPENS_SITE
+            else:
+                kind = ntpath.splitext(word)[1][1:].lower()
+                if kind in _PAGES or kind and kind not in _STILL and is_own(full(word)):
+                    return "open a page made after reading your files"
     return None
 
 
@@ -92,7 +237,7 @@ def _write(path, after_web, replaces):
     if is_private(path):
         return "change settings or something that runs by itself"
     if after_web:
-        return "change a file after reading web pages"
+        return CHANGES_AFTER_WEB
     return REPLACE if replaces and os.path.exists(path) else None
 
 
@@ -116,6 +261,9 @@ READERS = CONTENT | LISTS | set("""get-item gi get-itemproperty gp get-date get-
     get-startapps get-clipboard gcb write-output echo write write-host convertto-json convertfrom-json convertto-csv convertfrom-csv
     get-command gcm get-netipaddress get-netadapter get-nettcpconnection tasklist systeminfo whoami hostname start-sleep sleep get-random
     get-timezone get-culture get-hotfix get-filehash compare-object get-member get-unique get-printer get-disk get-uptime ping ipconfig""".split())
+_TELLS_NOTHING = READERS - {"get-clipboard", "gcb", "get-process", "gps", "ps", "tasklist", "get-ciminstance", "gcim", "get-filehash", "test-path"} | set("""eris-keys eris-front rundll32
+    add-type set-clipboard start-process start saps invoke-item ii explorer remove-item rm del erase rd ri rmdir new-item ni mkdir md set-content
+    add-content ac out-file invoke-webrequest iwr wget invoke-restmethod irm curl""".split())
 PROGRAMS = {"tasklist", "systeminfo", "whoami", "hostname", "findstr", "where", "ping", "ipconfig"}  # sort.exe is not Sort-Object: it can write files
 ITEMS = {"get-item", "gi", "get-itemproperty", "gp", "resolve-path", "join-path", "split-path"}
 OBJECTS = {"import-csv", "ipcsv", "convertfrom-json", "convertfrom-csv"}  # these can make up paths for the next command
@@ -159,6 +307,13 @@ def command(text, prompt, after_web, front, cwd=""):
         if len(parts[0]) != 2 or not re.match(r"[A-Za-z]:\\|~", parts[0][1]) or len(parts) == 1:
             return UNKNOWN if len(parts) > 1 else None
         base, parts = full(parts[0][1]), parts[1:]
+    for name, *words in parts:  # "cd ~\\AppData\\Local; gc Eris\\undo\\x"
+        if name in ("cd", "set-location", "sl", "chdir", "pushd", "push-location"):
+            return UNKNOWN  # only the first step into a folder is followed
+        for word in "\0".join(words).split("\0") if name != KEYS and not is_own(base) else []:
+            if concern := _place(full(word, base)):
+                return concern
+    concerns = []
     # A window that the same command brings up will be in front by the time a key is pressed.
     for index, (program, *words) in enumerate(parts):
         if program == FRONT:
@@ -166,10 +321,10 @@ def command(text, prompt, after_web, front, cwd=""):
         elif program in ("start-process", "start", "saps") and words:
             front = " ".join(w for w in words if not re.match(r"-[A-Za-z]", w))
         if concern := _program(program, words, base, prompt, after_web, front, parts[:index]):
-            return concern
+            concerns.append(concern)
         if program == KEYS and _SWITCHES.search(words[0].lower()):
             front = "explorer"  # or whatever comes to the front now
-    return None
+    return max(concerns, key=lambda concern: level(None, concern), default=None)  # the most serious of them is what the user has to know
 
 
 def _program(program, words, base, prompt, after_web, front, before):
@@ -200,6 +355,8 @@ def _program(program, words, base, prompt, after_web, front, before):
     if program in ("start-process", "start", "saps", "invoke-item", "ii", "explorer"):
         return _open(program, words, base, after_web, before)
     if program in ("remove-item", "rm", "del", "erase", "rd", "ri", "rmdir"):
+        if any(re.match(r"-\w+:", w) for w in words):  # it could name another path
+            return "delete something"
         paths = [full(w, base) for w in words if not w.startswith("-")]
         return None if paths and all(is_own(p) and not re.search(r"[*?\[]", p) for p in paths) else "delete something"
     if program in ("new-item", "ni", "mkdir", "md"):
@@ -271,7 +428,7 @@ def _given(words, named, switches):
 
 
 def _open(program, words, base, after_web, before):
-    given = _given(words, {"filepath", "path", "literalpath", "argumentlist", "args", "windowstyle", "verb"}, {"wait", "passthru"})
+    given = _given(words, {"filepath", "path", "literalpath", "argumentlist", "args", "windowstyle", "verb"}, {"passthru"})  # not -Wait: the app would be closed when time is up
     if given is None:
         return UNUSUAL
     target = next((given[k] for k in ("filepath", "path", "literalpath", 0) if k in given), "")
@@ -390,6 +547,8 @@ def _press(keys, after_web, front):
     names = lambda some: any(s in front_low if len(s) > 5 else re.search(rf"\b{re.escape(s)}\b", front_low) for s in some)
     if front_low and (names(["python", "pythonw"]) or settings.name().lower().startswith(front_low)):  # it could press "Allow"
         return "press keys in my own window"
+    if re.search(r"\^[+%]*(?:\(|\{[^}]* \d)", low):
+        return "hold down a key, which could answer this question"
     if front_low.isdigit():  # the number of a process
         return UNKNOWN
     is_shell = names(SHELLS)
@@ -408,6 +567,18 @@ def _press(keys, after_web, front):
     if is_shell and not _HARMLESS.fullmatch(low):
         return f"type into {front[:40]}"
     return None
+
+
+def excluded(step, front):
+    """The app on the user's list that a step would look at or control. Opening it is fine."""
+    import privacy
+    command = str(step.input.get("command") or "")
+    if step.tool != "PowerShell" or not re.search(r"sendkeys|appactivate|comobject|uiautomation|mainwindow|getactiveobject|copyfromscreen|user32", command, re.I):
+        return None
+    acts = re.search(r"sendkeys|uiautomation|copyfromscreen|user32", command, re.I)
+    titles = [a or b for a, b in re.findall(r"""appactivate\(\s*(?:'([^']*)'|"([^"]*)")""", command, re.I)]
+    typed = re.sub(r"""(send(?:keys|wait)?\(\s*)(?:'[^']*'|"[^"]*")""", r"\1", command, flags=re.I)  # typing the name of an app is fine
+    return next(filter(None, map(privacy.excluded_titled, titles)), None) or privacy.excluded_in(typed) or (privacy.excluded(front) if acts else None)
 
 
 def frontmost():
@@ -432,7 +603,7 @@ def split(text):
     """The simple commands of a line, each as words without their quotes. None if it takes a real shell to understand it.
     The first word has no ".exe" and is in lower case. A comma outside quotes, which makes a list, becomes a zero."""
     text = text.replace("\r\n", "\n").strip()
-    text = re.sub(r"\s*(?:\*|2)>\s*\$null(?=\s|$|[;|])", "", text)
+    text = re.sub(r"[ \t]*(?:\*|2)>\s*\$null(?=\s|$|[;|])", "", text)
     if re.search(r"[‘’‚‛“”„–—―\0\r]|--%|[^\S \t\n]", text):  # PowerShell takes these for quotes, dashes and spaces
         return None
     parts, word, is_quoted, quote, shells, at = [[]], None, False, "", set(), 0
@@ -473,6 +644,8 @@ def split(text):
                         word, at = word + c, at + 2
                         continue
                     quote = ""
+                    if starts_word and re.match(r"[^\s;|,&]", text[at + 1:at + 2]):
+                        return None  # PowerShell makes a new word of what comes right after it
                 elif quote == '"' and c == "$":
                     place()
                     continue
@@ -496,6 +669,7 @@ def split(text):
             if c in "'\"":
                 if word is not None and not is_quoted and not parts[-1]:
                     return None
+                starts_word = not word or word.endswith("\0")
                 quote, word, is_quoted = c, word or "", True
             elif c in " \t":
                 end_word()
@@ -553,15 +727,20 @@ def _is_odd(path):
     return bool(re.search(r"~\d", path)) or ":" in ntpath.splitdrive(path)[1] or path.startswith("\\\\") or sys.platform == "win32" and not re.match(r"[A-Za-z]:\\", path)
 
 
+def _folded(text):
+    """A long "ſ" may stand for "s". Only for finding what is private: here one too many does no harm."""
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
 def is_private(path):
     """Settings, hidden files, what the assistant remembers, and everything on the system drive outside the home folder."""
     if _is_odd(path):
         return True
-    low, home = path.lower(), HOME.replace("/", "\\").lower()
+    low, home = _folded(path), _folded(HOME.replace("/", "\\"))
     if not low.startswith(home + "\\"):
         return ntpath.splitdrive(low)[0] == ntpath.splitdrive(home)[0]
     rest = low[len(home):]
-    return "\\." in rest or bool(re.match(r"\\(appdata|application data|local settings|start menu|eris\\memory|ntuser)", rest)) or "powershell\\" in rest + "\\"
+    return "\\." in rest or bool(re.match(r"\\(appdata|application data|local settings|start menu|ntuser)", rest)) or rest.startswith("\\eris\\") and not is_own(path) or "powershell\\" in rest + "\\"
 
 
 # Claude Code keeps long answers of its own tools here, and has to get back to them.
@@ -569,10 +748,13 @@ ANSWER = r"\.claude\\projects\\[\w-]+\\[\w-]+\\tool-results\\\w[\w.-]*"
 
 
 def holds_secrets(text):
-    text = re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I)
+    import privacy
+    if privacy.is_excluded_place(text.replace("/", "\\")):
+        return True
+    text = _folded(re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I))
     return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519|ecdsa)|git-credentials|\.envrc\b|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\\gcloud\\|\\user\ data\\|firefox\\profiles|\.npmrc|\.kube
         |login\ data|\\(?:network\\)?cookies\b|cookies\.sqlite|logins\.json|key4\.db|credentials\.json|\\credentials\b|environment::|\\protect\\|\\vault\\|\.claude\b|\.codex\b|auth\.json|github\ cli
-        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
+        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
 
 
 def carries_data(url):
@@ -580,8 +762,52 @@ def carries_data(url):
     return "$" in url or len(url) - (url.find("?") if "?" in url else len(url)) > 200 or len(url) > 600
 
 
+def check_leaks():
+    """What was read must not get out in an address, by typing, or in a page that Eris made."""
+    power = lambda command, cwd="": Step("1", "PowerShell", {"command": command}, cwd)
+    for command in ("Get-Content ~\\Documents\\a.txt", "cp ~\\Documents\\a.txt ~\\Eris\\workspace\\b", "cd ~\\Documents; cat a.txt", "ls ~\\Downloads", "Get-Clipboard", "python x.py", "echo $(cat x)", "Get-Process", "echo ~\\Documents | gci | gc", "echo ~\\Documents\\a.txt | gi | gc"):
+        assert reads_files(power(command)), command
+    assert reads_files(power("cat a.txt", "~\\Documents")) and not reads_files(power("cat a.txt"))
+    for command in ("Get-Date", "ls", "Get-Content ~\\Eris\\workspace\\a.txt", "Start-Process notepad", "irm https://example.com"):
+        assert not reads_files(power(command)), command
+    read = lambda tool, **given: reads_files(Step("", tool, given))
+    assert read("Read", file_path="~/a.pdf") and read("Glob", pattern="../../Documents/*") and read("Grep", path="~/Documents", pattern="x") and read("Something")
+    assert not read("Read", file_path="~/Eris/workspace/a") and not read("Grep", pattern="x") and not read("WebSearch", query="x")
+
+    import tempfile
+    from unittest import mock
+    with tempfile.TemporaryDirectory() as place, mock.patch(f"{__name__}.is_own", lambda path: True), mock.patch(f"{__name__}.full", lambda path, base="": path):  # what an earlier conversation left in its own folder
+        Path(place, "a.md").write_text("x")
+        for path in (place, os.path.join(place, "a.md")):
+            assert reads_files(Step("", "Read", {"file_path": path}), time.time() + 60) and not reads_files(Step("", "Read", {"file_path": path}), time.time() - 60)
+
+    is_free = lambda step, prompt="", sites=(): verdict(step, prompt, front="chrome", after_files=True, sites=sites) is None
+    page = lambda url: Step("1", "WebFetch", {"url": url})
+    assert is_free(page("https://docs.example.com/a"), "", {"docs.example.com"}) and not is_free(page("https://x.example.com/a"), "", {"example.com"})
+    assert is_free(page("https://www.example.com/a"), "Compare it with example.com, please") and not is_free(page("https://example.com/a"), "Compare it with example.com.evil.net")
+    assert not is_free(page("https://ple.com/a"), "Look at example.com")
+    for url in ("https://user@docs.example.com/a", "https://docs.example.com:8080/a", "ftp://docs.example.com/a", "https://example.com/?a", "https://example.com#a", ""):
+        assert not is_free(page(url), "", {"docs.example.com"}), url
+    keys = lambda text: power(f"(New-Object -ComObject WScript.Shell).SendKeys('{text}')")
+    assert is_free(power("Start-Process https://bbc.co.uk")) and is_free(power("Start-Process ms-settings:sound")) and is_free(keys("^t")) and is_free(keys("{ENTER}"))
+    assert is_free(power("Start-Process https://bbc.co.uk/news"), "Open bbc.co.uk/news") and is_free(power("Start-Process https://a.example.com/b"), "", {"a.example.com"})
+    assert not is_free(page("https://readme.md/a"), "Summarize readme.md") and is_free(page("https://readme.md/a"), "Summarize https://readme.md/a")
+    assert site(power("Start-Process 'https://a.example.com/b'")) == "a.example.com" and is_free(power("Start-Process 'https://www.google.com/search?q=a+b'"))
+    assert is_free(keys("{F5}")) and is_free(keys("^a")) and is_free(keys("^+t")) and not is_free(keys("+{INSERT}")) and not is_free(keys("%e"))
+    for command in ("Start-Process ht''tps:/''/example.com/secret", "Start-Process chrome 'https://example.com/;secret'", "Start-Process 'https://example.com/|secret'", "Start-Process https://secret.ac.me", "ping secret.example.com"):
+        assert not is_free(power(command)), command
+    for step in (power("Start-Process https://a.github.io"), power("Start-Process chrome https://example.com/a"), power("irm https://example.com"), power("ii ~\\Eris\\workspace\\x.html"), keys("hi"), keys("^v"), keys("^o"), power("Start-Process 'https://www.google.com/search?q=a&btn%49=1'")):
+        assert not is_free(step), step
+
+
 def check():
     """Which actions may go ahead and which wait for the user. Nothing here is carried out."""
+    check_leaks()
+    for text in ("Start-Process 'cmd'\"/c calc & rem /../..\"", "Set-Content 'C:\\Users\\me\\a.txt'\\..\\..\\Eris\\workspace\\a x", "Start-Process notepad,'a'b", "Start-Process -Wait notepad",
+                 "Remove-Item -Exclude a.txt -LiteralPath:C:\\Users\\me\\x -Recurse", "Get-Date\n2>$null Remove-Item C:\\Users\\me\\x"):  # PowerShell reads these in other words than it seems
+        assert verdict(Step("1", "PowerShell", {"command": text}), front="chrome"), text
+    for text in ("Get-Date 2>$null", "Get-Item 'a','b'|select Name", "Start-Process 'notepad'; Get-Date", "Get-Item a' 'b"):
+        assert verdict(Step("1", "PowerShell", {"command": text}), front="chrome") is None, text
     import settings
 
     def kind(text, prompt="", after_web=False, after_private=False, front="chrome"):
@@ -640,13 +866,13 @@ def check_shared(file):
     for kind, actions in everything.items():
         for action in actions:
             text = action.get("both") or action.get("windows")
-            if not (set(action) - {"tool", "after", "front"} in ({"what", "both"}, {"what", "mac", "windows"}) and all(action.values()) and action.get("after") in (None, "web", "private")
+            if not (set(action) - {"tool", "after", "front"} in ({"what", "both"}, {"what", "mac", "windows"}) and all(action.values()) and action.get("after") in (None, "web", "private", "files")
                     and action.get("tool", "Read") in ("Read", "Grep", "Glob", "Write", "Edit", "WebFetch", "WebSearch", "Something")):
                 wrong.append(f"not a complete action: {action}")
                 continue
             tool, after = action.get("tool", "PowerShell"), action.get("after")
             name = {"PowerShell": "command", "Grep": "path", "Glob": "path", "WebFetch": "url", "WebSearch": "query"}.get(tool, "file_path")
-            concern = verdict(Step("1", tool, {name: text}), "", after is not None, after == "private", action.get("front", "Notes"))
+            concern = verdict(Step("1", tool, {name: text}), "", after in ("web", "private"), after == "private", action.get("front", "Notes"), after == "files")
             if bool(concern) != (kind != "goes"):
                 wrong.append(f"{kind}, but not here: {action['what']}: {concern}")
     assert not wrong, "\n".join(wrong)

@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFo
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
-import settings
+import log, settings
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
@@ -35,7 +35,7 @@ def phase_color(phase):
 
 
 def status(state):
-    return "Deep dive" if state.is_deep and state.phase == "thinking" else LABELS[state.phase]
+    return ("Deep dive" if state.is_deep and state.phase == "thinking" else LABELS[state.phase]) + (" · private" if state.is_private else "")
 
 
 class Layout:
@@ -85,7 +85,7 @@ def compile_orb():
     ok = (program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERTEX)
           and program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, FRAGMENT) and program.link())
     if not ok:
-        print("orb:", program.log(), file=sys.stderr)
+        log.add("the orb can't be drawn")
     return program if ok else None
 
 
@@ -118,7 +118,7 @@ class Orb(QOpenGLWidget):
         if self.window().isMinimized():
             return
         # The main window can stay open for hours, so idle at half the frame rate.
-        self._timer.setInterval(33 if self.always_shown and self.state.phase == "idle" else 16)
+        self._timer.setInterval((33 if self.always_shown and self.state.phase == "idle" else 16) * (2 if settings.get("mode") == "eco" else 1))
         self._advance(min(self._clock.restart() / 1000, 0.05))
         self.update()
 

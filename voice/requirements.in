@@ -1,0 +1,2 @@
+# What the app needs. requirements.txt is made from it: every package with its version and checksum. See the command there.
+kokoro-onnx==0.6.1

@@ -1,7 +1,7 @@
 """Everyday commands the app carries out itself, at once and without the AI. Whatever it isn't sure about is left to the AI."""
 import json, os, re, subprocess, sys, threading, time
 from datetime import datetime
-import wakeword
+import log, privacy, wakeword
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ONES = """one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen""".split()
@@ -151,10 +151,10 @@ def powershell(script, environment=None, timeout=60):
         done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=HIDDEN, timeout=timeout, env={**os.environ, **(environment or {})})
     except (OSError, subprocess.TimeoutExpired) as problem:
-        print("powershell:", problem, file=sys.stderr)
+        log.add("a script did not run", problem)
         return None
     if done.returncode:
-        print("powershell:", done.stderr.decode("utf-8", "replace")[-500:], file=sys.stderr)
+        log.add("a script failed", code=done.returncode)
         return None
     return done.stdout.decode("utf-8", "replace")
 
@@ -212,7 +212,7 @@ def run(command, timers):
         elif kind == "quit":
             return ("Done", False) if _quit(given[0]) else None
     except (OSError, KeyError) as problem:
-        print(f"{kind}:", problem, file=sys.stderr)
+        log.add("a quick command failed", problem)
         return None
     return "Done", False
 
@@ -260,10 +260,16 @@ class Timers:
     """shortcut: timers live in the app, so quitting it loses them; save them to disk if that ever hurts."""
     def __init__(self, on_ring):
         self.running, self._on_ring = [], on_ring  # (when it ends, seconds, name)
+        self._private = []  # those of a private session
 
     def start(self, seconds, label):
         name = f"{label or re.sub(r's(?= |$)', '', spoken(seconds))} timer"  # "5 minute timer"
         self.running.append((time.time() + seconds, seconds, name))
+        if privacy.is_on:
+            self._private.append(self.running[-1])
+
+    def end_private(self):
+        self.running, self._private = [t for t in self.running if t not in self._private], []
 
     def check(self):
         """Call this every second. It goes by the clock, also if the PC slept."""

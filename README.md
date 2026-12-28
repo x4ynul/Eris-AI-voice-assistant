@@ -27,7 +27,7 @@ You need a Mac with Apple silicon and macOS 15 or later. The installer downloads
 
 The Windows version can do what the Mac version can, but nobody has used it on a real PC yet, so expect rough edges. Please [report](https://github.com/x4ynul/Eris-AI-voice-assistant/issues) what breaks. Three things differ:
 
-- Windows has no box to run unknown commands in, so Eris asks for your OK more often.
+- Its box for unknown commands is new and stricter than the one on the Mac, so Eris asks for your OK more often.
 - Talking over it is off at first. Switch on **Talk over it** in the settings, under Listening, if you use headphones. With speakers it can hear itself.
 - Calendar and email come from the classic Outlook app. The new Outlook does not let other programs look in.
 
@@ -37,7 +37,23 @@ In PowerShell:
 irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
 ```
 
-You need 64-bit Windows 10 (1809) or later on an Intel or AMD processor. The installer downloads about 1 GB for the voice, speech recognition and Python, and adds Eris to the Start menu. It does not need administrator rights. Run the same command to update, or press **Update** at the top of the window when it appears. If something goes wrong, press **Copy diagnostics** under **Activity** and paste that into your report. If Eris does not start at all, attach `%LOCALAPPDATA%\Eris\eris.log`.
+You need 64-bit Windows 10 (1809) or later on an Intel or AMD processor. The installer downloads about 1 GB for the voice, speech recognition and Python, and adds Eris to the Start menu. It does not need administrator rights. Run the same command to update, or press **Update** at the top of the window when it appears. If something goes wrong, press **Copy diagnostics** under **Activity** and paste that into your report. If Eris does not start at all, attach `%LOCALAPPDATA%\Eris\log.jsonl`.
+
+### Updating, and going back
+
+An update is downloaded and checked first. The version you have stays as it is until the new one takes its place, and it is kept in case you want it back. To go back on a Mac:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash -s back
+```
+
+On Windows:
+
+```powershell
+$env:ERIS_BACK = 1; irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
+```
+
+Do it again to return to the newer version. Your settings, notes and conversations stay the same either way.
 
 ### First launch
 
@@ -52,7 +68,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Wake it by name | Switch on **Wake on "Eris"** at first launch or in the settings, then say any sentence with its name in it: "What's the weather like, Eris?" |
 | Wake it by keyboard | Hold either Option (⌥) key, or Ctrl on Windows, for two seconds, then talk |
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
-| Interrupt | Click the orb, press Escape in the command centre, or hold the key and say "be quiet". "Stop" ends everything, including background work. To end one task, say "cancel the research". With the wake word on, you can also talk over it (on Windows, switch on **Talk over it** first): say its name and your request, or just "stop". While it speaks, "stop" only ends the talking, and "stop everything" ends background work too. Other people who say "stop" or a name like Iris can interrupt it as well |
+| Interrupt | Press ⌃⌘⎋ (Ctrl+Alt+Esc on Windows) anywhere to stop everything. Or click the orb, press Escape in the command centre, or hold the key and say "be quiet". "Stop" ends everything, including background work. To end one task, say "cancel the research". With the wake word on, you can also talk over it (on Windows, switch on **Talk over it** first): say its name and your request, or just "stop". While it speaks, "stop" only ends the talking, and "stop everything" ends background work too. Other people who say "stop" or a name like Iris can interrupt it as well |
 | Show it something (Claude) | "Look at this", "what's on my screen?", "explain this error". It gets one picture of the window in front. After that, more actions in the same conversation need your OK |
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
@@ -61,6 +77,10 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Ask about your day (Claude) | "What's on tomorrow?", "When is my dentist appointment?", "Any new email from Anna?" Switch this on first, in the settings under **AI**. It changes nothing without your OK. It uses the calendars in Apple's Calendar app and the inbox in Apple's Mail app, so add a Google or Microsoft account there. On Windows it uses the classic Outlook app |
 | Go back to an earlier conversation | Press the list button above the conversation. You can search, reopen and delete saved conversations there |
 | See what it uses | Open the settings and choose **AI**. With a Claude plan you see how much of your 5-hour and weekly limits is used |
+| Keep nothing of a conversation | Press the crossed-out eye at the top of the command centre, or say "Start a private session". Say "End the private session" to leave it |
+| Keep an app out of it | Open the settings, choose **Privacy** and add the app under **Excluded apps** |
+| Change the voice | Open the settings and choose one of 54 under **Voice**. **Add voice…** takes a `.pt` or `.bin` voice made for Kokoro. Eris copies only the numbers in it and never runs anything from the file |
+| Save battery, or get more speed | Open the settings and choose a **Mode** under **Voice**. **Eco** does one thing at a time and frees memory soon. **Balanced** is the normal one. **Performance** allows six requests at once and keeps the voice loaded. All three ask for your OK in the same cases |
 | Start it with your computer | Switch on **Start at login** in the settings, under **Voice** |
 | See what it did | Press **Activity** at the top of the command centre. Take back notes and file edits there, or copy error details for a bug report |
 | Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". Quitting Eris loses its timers |
@@ -82,34 +102,41 @@ Each one is a separate command-line agent with its own login. Eris never sees yo
 
 Eris can run commands on your computer, so treat it like someone sitting at your keyboard.
 
-On a Mac, the app itself checks every action before it happens, whichever AI you use. On Windows this holds for Claude:
+The app itself checks every action before it happens, whichever AI you use:
 
 - Things known to be harmless, such as opening an app or changing the volume, just happen.
 - Things known to be risky, such as deleting, sending, installing or changing settings, wait for you. The orb turns red and shows the command. Hold ⌥, or Ctrl on Windows, to allow it, or press **Allow** in the command centre. Saying "yes" is not enough. After ten minutes without an answer, it is refused.
-- On a Mac, every other command runs in a box enforced by macOS. It can read most files, but it can write only in `~/Eris/workspace`, `~/Eris/reports` and temporary folders. It cannot use the internet, control other apps or open common places for passwords. If it needs more, you are asked.
-- Windows has no such box. There, every command the app does not fully understand waits for your OK.
+- Every action has a level, shown with the question and in **Activity**: 0 public information, 1 everyday (opening an app, volume), 2 files, 3 personal (calendar, email, what apps show), 4 serious (deleting, installing, sending, settings).
+- Two things can be allowed for longer, in the command centre: changing files in one folder, and opening one site after your files were read. Choose this conversation, 24 hours, or until you take it back. The list is in the settings under **Privacy**, each with a **Take back** button. Level 4 is asked every time. After reading your calendar or email, changing files is asked again too.
+- Once Eris has read your files or looked at a window, nothing may carry that out unseen: opening a page, typing into an app or showing a page it made waits for your OK. This holds until a new conversation begins, and in every saved one you reopen. Home pages, web searches, sites you name yourself and sites you already allowed in that conversation need no OK. Older files in Eris's own folder count as yours too. What it reads still goes to the AI you chose.
+- On a Mac, every other command runs in a box enforced by macOS. Nothing is allowed there unless it is on a list. It can read ordinary files, but not your `Library`, hidden folders or common places for passwords, apart from the folders of a few developer tools. It can write only in `~/Eris/workspace`, `~/Eris/reports` and temporary folders. It cannot use the internet, control or open other apps, use the clipboard or press keys. It can reach servers on your own Mac, so that a website you are building can be tried. If it needs more, you are asked.
+- A script for other Mac apps runs without asking only if every word in it is known to be harmless.
+- Each time it opens, Eris tries whether the box really holds. If it does not, for example after an update of the system, every command that needs it waits for your OK.
+- On Windows, commands the app does not fully understand wait for your OK, or run in a box of Windows' own (an AppContainer) if it holds on your PC. There they reach only Eris's own folders, Windows and installed programs, and no network. After Eris has read web pages, your files, calendar or email, they always wait for you. This box is new and has not been tried on a Windows PC yet.
 - Once a request has read web pages, more things wait for you, in case a page tries to give Eris orders.
 
-This is a strong net, not a perfect one. Eris can still click and type in most apps without asking, and can edit ordinary files; edits can be undone under **Activity** until you quit Eris. See [Guard.swift](Sources/Guard.swift) and [guard.py](windows/guard.py).
+This is a strong net, not a perfect one. Eris can still click and type in most apps without asking, and can edit ordinary files; edits can be undone under **Activity**, also after a restart. For that, what a file held before is kept on your computer, readable only by your user account, until the action leaves the list; 100 MB at most, oldest first. Files that look like they hold passwords or keys, files over 10 MB and private sessions are not kept: those can be undone only until you quit. See [Guard.swift](Sources/Guard.swift) and [guard.py](windows/guard.py).
 
-ChatGPT and local models run without tools of their own on a Mac. They can only ask the app to run a command or change a file, and the app refuses to start if Codex does not confirm that. Two differences remain:
+ChatGPT and local models run without tools of their own. They can only ask the app to run a command or change a file, and the app refuses to start if Codex does not confirm that. Two differences remain:
 
 - Claude also has its own automatic safety check for each action. ChatGPT and local models have only the app's.
 - Eris cannot check the web pages that ChatGPT opens while searching.
 
-On Windows, ChatGPT and local models are only told to ask first. That is an instruction to the AI, not a hard lock.
-
-- **Stop Everything** in the menu bar, or saying "stop everything", ends every request and the commands it is running on a Mac. What was already done stays done, and a command that deliberately detaches itself can go on inside its box.
-- **Activity** lists the last 300 actions and what you said to start them. The list stays on your computer, and you can clear it.
-- On Windows, ChatGPT or a local model can change files in your home folder without a check. Anything beyond that folder goes to Codex's reviewer.
-- Eris ignores your own Claude Code settings, including any rules that deny commands. On a Mac, Codex still reads your global `AGENTS.md`, your `model_instructions_file` and your own model providers.
-- The last 200 conversations are saved on your computer: in `~/Library/Application Support/Eris/conversations` on a Mac, readable only by your user account, and in `%LOCALAPPDATA%\Eris\conversations` on Windows. After two quiet hours, your next request starts a new one. Switch saving off with **Save conversations** in the settings; what is already saved stays until you delete it. When you reopen one, its last few messages go to your AI with your next request.
+- **⌃⌘⎋** (Control, Command, Escape), or **Ctrl+Alt+Esc** on Windows, stops everything, in whichever app you are. So does **Stop Everything** in the menu bar, or saying "stop everything". It ends every request and the commands it is running, and says no to anything that waits for your OK. What was already done stays done. On a Mac this includes commands that detached themselves; on Windows such a command can go on. A server you asked for ends too.
+- **Activity** lists the last 300 actions and what you said to start them. The list stays on your computer, and you can clear it. Passwords, keys and card numbers are hidden in it. That goes by how they look or by a word such as "password" before them, so a password alone in a sentence is not recognised.
+- A **private session** is a new conversation that Eris does not write down: not in the saved conversations, the notes, the activity, the usage or the log, and Claude Code keeps no copy either. It ends when you switch it off or quit, and so do its timers and the work it still has running. Files you ask for stay, and your AI's service still gets what you say.
+- **Excluded apps** are not looked at, read or controlled, even if you ask. Opening them still works. The check goes by the app's name and by which app is in front, so it is a strong net and not a wall.
+- Under **Privacy** you also choose how long conversations and activity are kept: a week, a month, 3 months or no limit, which is the normal setting. Deleting a conversation also deletes the copy that Claude Code keeps. For conversations from before version 1.2.3 Eris does not know which copy that is; Claude Code removes those itself, normally after 30 days.
+- Eris ignores your own Claude Code settings, including any rules that deny commands. Codex still reads your global `AGENTS.md`, your `model_instructions_file` and your own model providers.
+- The last 200 conversations are saved on your computer: in `~/Library/Application Support/Eris/conversations` on a Mac, readable only by your user account, and in `%LOCALAPPDATA%\Eris\conversations` on Windows. After two quiet hours, your next request starts a new one. Switch saving off with **Save conversations** in the settings under **Privacy**; what is already saved stays until you delete it. When you reopen one, its last few messages go to your AI with your next request.
+- For bug reports, Eris keeps a short log in `~/Library/Application Support/Eris/log.jsonl` on a Mac and `%LOCALAPPDATA%\Eris\log.jsonl` on Windows. It holds times, durations and kinds of problems, but no requests, answers, file names or passwords. It is not sent anywhere. **Copy diagnostics** adds its last lines, and the last error messages, which can name a file: read them before you share them.
 - With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. This works only with Claude. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web. It also saves nothing to its memory then, unless you ask it to.
 - What it remembers is stored as plain text files in `~/Eris/memory`. Notes that fit a request, and a list of note names, are sent to your AI. Turn this off with **Remember things** in the settings.
 - With the wake word on, the microphone stays on. Listening for the name happens only on your computer.
 - When you ask it to look at something, one picture of the front window goes to Claude. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. On a Mac, macOS asks for Screen Recording permission the first time.
-- What you ask is sent to the AI you chose, which may keep a record. Claude Code also saves conversations on your computer, and so does Codex on Windows.
+- What you ask is sent to the AI you chose, which may keep a record. Claude Code also saves conversations on your computer.
 - Eris checks only whether the talk key is held on its own. It never records what you type. See [HoldKey.swift](Sources/HoldKey.swift) and [holdkey.py](windows/holdkey.py).
+- The installers check each download against a checksum: the app against the one GitHub recorded when it was uploaded, and the voice and every Python package against those in this repository. That stops damaged or swapped files, but not someone who has taken over this GitHub account. Only signed releases would, and those need a paid certificate.
 - macOS remembers the microphone permission by Eris's name, not by a paid Apple certificate. Malicious software already on your Mac could copy that name to use the permission.
 - Looking for updates shows GitHub your internet address and that you use Eris, but nothing about your requests. Switch it off with **Look for updates** in the settings.
 - With Bluetooth headphones, an open microphone can lower the sound quality of your music.

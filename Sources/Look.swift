@@ -4,7 +4,7 @@ import ScreenCaptureKit
 /// "Look at this": one picture of the window in front, taken only when the user asks for it. It is never written to a file.
 enum Look {
     struct Picture { let data: Data, app: String }
-    enum Problem: Error { case notAllowed, noWindow, isPrivate(String), failed(String) }
+    enum Problem: Error { case notAllowed, noWindow, isPrivate(String), isExcluded(String), failed(String) }
 
     /// Only for whole sentences that clearly mean the screen, because the picture leaves this computer.
     /// "What does that mean?" is about the last answer, and "translate this text: …" brings its own text.
@@ -51,6 +51,7 @@ enum Look {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
         guard let front = choose(from: windows) else { throw Problem.noWindow }
         if isPrivate(front.app, front.title, NSRunningApplication(processIdentifier: front.owner)?.bundleIdentifier ?? "") { throw Problem.isPrivate(front.app) }
+        if let app = Excluded.name(ofApp: front.app, id: NSRunningApplication(processIdentifier: front.owner)?.bundleIdentifier) { throw Problem.isExcluded(app) }
         return Picture(data: try await picture(of: front.id), app: front.app)
     }
 

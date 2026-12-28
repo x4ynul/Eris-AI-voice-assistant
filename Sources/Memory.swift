@@ -31,7 +31,7 @@ struct Note: Identifiable, Equatable {
 /// The long-term memory: a folder of small Markdown files, one per note. The app finds the notes that fit a request
 /// by itself and sends only those, so remembering costs few tokens and no searching.
 enum Memory {
-    static var folder: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Eris/memory") }
+    static var folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Eris/memory")
 
     static let instructions = """
     You have a lasting memory of linked notes. Notes that fit a request arrive in square brackets. When the user tells \
@@ -102,7 +102,8 @@ enum Memory {
         return String(line.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(60))
     }
 
-    @discardableResult static func save(_ new: Note, replacing: Bool) -> URL {
+    /// Nil if it could not be saved. What was there before is still there then.
+    @discardableResult static func save(_ new: Note, replacing: Bool) -> URL? {
         var note = new
         if let old = find(new.name, in: all()) {
             note.name = old.name
@@ -117,16 +118,27 @@ enum Memory {
         return write(note)
     }
 
-    private static func write(_ note: Note) -> URL {
+    private static func write(_ note: Note) -> URL? {
         let file = note.file ?? newFile(for: note)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try? text(note).write(to: file, atomically: true, encoding: .utf8)
-        return file
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try text(note).write(to: file, atomically: true, encoding: .utf8)
+            return file
+        } catch {
+            Log.add("a note was not saved", error)
+            onFailure(notSaved("what I was going to remember", error))
+            return nil
+        }
     }
+    static var onFailure: (String) -> Void = { _ in }
 
     /// Into the Trash, in case it was a mistake.
     static func forget(_ name: String) {
-        if let file = find(name, in: all())?.file { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+        guard let note = find(name, in: all()), let file = note.file else { return }
+        do { try FileManager.default.trashItem(at: file, resultingItemURL: nil) } catch {
+            Log.add("a note was not removed", error)
+            onFailure("I couldn't forget “\(note.name)”. Its file is still in my notes folder.")
+        }
     }
 
     // MARK: What the AI reads
@@ -179,7 +191,7 @@ enum Memory {
     /// Carries out the memory tags in a reply, in order: a rename is a new note and then a removal. Returns whether there were any.
     static func absorb(_ reply: String) -> Bool {
         let tags = reply.matches(of: tag)
-        var saved: [URL: String] = [:]
+        var saved: [URL: String] = [:], hasFailed = false // then nothing is removed, because a rename is a new note and then a removal
         for tag in tags {
             if let words = tag.3 {
                 let name = clean(attribute("name", in: words))
@@ -188,8 +200,8 @@ enum Memory {
                     note.name = newName
                     let used = [newName.lowercased(), name.lowercased()]
                     note.also.removeAll { used.contains($0.lowercased()) }
-                    _ = write(note)
-                } else {
+                    if write(note) == nil { hasFailed = true }
+                } else if !hasFailed {
                     forget(name)
                 }
                 continue
@@ -200,7 +212,9 @@ enum Memory {
                             facts: String(body.replacing(#/<\/?(remember|forget)\b[^>]*>/#.ignoresCase(), with: "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(2000)))
             let isReplacing = attribute("replace", in: words).lowercased() == "yes"
             if note.name.isEmpty { continue }
-            if !note.facts.isEmpty { saved[save(note, replacing: isReplacing).standardizedFileURL] = note.name } else if isReplacing { forget(note.name) } // nothing left to say about it
+            if !note.facts.isEmpty {
+                if let file = save(note, replacing: isReplacing) { saved[file.standardizedFileURL] = note.name } else { hasFailed = true }
+            } else if isReplacing, !hasFailed { forget(note.name) } // nothing left to say about it
         }
         return !tags.isEmpty
     }

@@ -3,7 +3,7 @@ The app finds the notes that fit a request by itself and sends only those, so re
 import os, re, time, uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-import wakeword
+import log, wakeword
 
 INSTRUCTIONS = """\
 You have a lasting memory of linked notes. Notes that fit a request arrive in square brackets. When the user tells \
@@ -159,11 +159,14 @@ def _write(note):
             draft.write_text(as_text(note), "utf-8", newline="\n")
             os.replace(draft, file)
             return file
-        except OSError as error:
+        except (OSError, ValueError) as error:  # ValueError: half an emoji
             problem = error
             time.sleep(0.05)
-    print("memory:", problem)
-    draft.unlink(missing_ok=True)
+    log.add("a note was not saved", problem)
+    try:
+        draft.unlink(missing_ok=True)
+    except OSError:
+        pass  # still held; the next save of this note replaces it
 
 
 def forget(name):
@@ -251,7 +254,7 @@ def absorb(reply):
                 note.name = saved[note.file]
                 note.also = [word for word in note.also if word.lower() not in (note.id, name.lower())]
                 results.append(_write(note))
-            else:
+            elif all(results):  # if the new note was not saved, keep the old one
                 results.append(forget(name))
             continue
         facts = re.sub(r"</?(remember|forget)\b[^>]*>", "", body, flags=re.IGNORECASE).strip()[:2000]
@@ -264,7 +267,7 @@ def absorb(reply):
             file = save(Note(name, also, facts), is_replacing)
             saved[file] = name
             results.append(file)
-        elif is_replacing:
+        elif is_replacing and all(results):
             results.append(forget(name))  # nothing left to say about it
     return all(results) if results else None
 

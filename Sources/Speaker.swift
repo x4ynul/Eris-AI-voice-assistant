@@ -40,7 +40,7 @@ final class Speaker {
         }
     }
 
-    /// Starts the voice if it is not running. It takes half a gigabyte of memory or more, so it waits until someone talks, and leaves after ten quiet minutes.
+    /// Starts the voice if it is not running. It takes half a gigabyte of memory or more, so it waits until someone talks, and leaves again after a while.
     func warm() {
         lastSign = Date()
         if process?.isRunning != true { startVoice() }
@@ -114,7 +114,7 @@ final class Speaker {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             guard let self, self.process === p, p.isRunning else { return }
             let quiet = Date().timeIntervalSince(self.lastSign)
-            if quiet > (self.utterances > 0 && self.queue.isEmpty ? 20 : self.isSpeaking ? .infinity : 600) { kill(p.processIdentifier, SIGKILL) }
+            if quiet > (self.utterances > 0 && self.queue.isEmpty ? 20 : self.isSpeaking ? .infinity : Settings.silentMode ? 600 : Settings.mode.voiceRest) { kill(p.processIdentifier, SIGKILL) }
             if !self.queue.isEmpty, !self.engine.isRunning { self.playAgain() }
             self.watch(p)
         }

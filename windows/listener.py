@@ -2,16 +2,19 @@
 import queue, sys, threading, time
 from collections import deque
 import numpy as np
-import settings, wakeword
+import log, settings, wakeword
 
 RATE, BLOCK = 16000, 512
 SECONDS = BLOCK / RATE
+PROBLEM = "My speech recognition didn't load. Try again in a minute. If that doesn't help, run the installer again."
 
 
 class Listener:
     def __init__(self, post):
         self._post = post  # runs a function on the main thread
         self.on_text = self.on_level = self.on_wake = self.on_interrupt = lambda value: None
+        self.on_failure = lambda problem: None
+        self.on_retry = lambda: None  # it may work again
         self.saying = lambda: ""  # what the assistant itself is saying
         self._mode = "off"  # off, armed (recording a moment ahead), standby, interrupting (standing by while it talks) or active
         self._stream = None
@@ -19,7 +22,7 @@ class Listener:
         self._generation = 0
         self._work = queue.Queue()
         self._pending = 0
-        self._broken = False
+        self._retry_at = 0.0  # after a failure
         self._background = 0.01  # how loud the room usually is
         self._last_loud = self._last_block = time.monotonic()
         self._had_voice = 0.0
@@ -39,6 +42,10 @@ class Listener:
 
     # Main thread
 
+    @property
+    def _broken(self):
+        return time.monotonic() < self._retry_at or not (settings.folder / "speech" / "model.bin").exists()
+
     def arm(self):
         """Starts recording a moment before listening, because opening a microphone takes a while and people talk at once."""
         if self._mode == "off" and not self._broken and not self._open_microphone():
@@ -51,7 +58,7 @@ class Listener:
         before, had_voice = list(self._recent), self._had_voice
         if self._broken:
             self.stop()
-            return "My speech recognition didn't load. Run the installer again."
+            return PROBLEM
         if is_open:
             self._reset()
         else:
@@ -83,6 +90,9 @@ class Listener:
 
     def check(self):
         """Call this every few seconds: unplugging a microphone silently ends its stream."""
+        if self._retry_at > 0 and time.monotonic() >= self._retry_at:  # Whisper could not be loaded a minute ago
+            self._retry_at = 0
+            self.on_retry()
         if self._mode not in ("active", "standby", "interrupting") or self._completion or not self._is_stuck():
             return
         self._close_microphone()
@@ -130,6 +140,7 @@ class Listener:
         except (sd.PortAudioError, ValueError):
             return ("I can't open the microphone. Check that one is connected, and that Windows Settings, "
                     "Privacy and security, Microphone lets desktop apps use it.")
+        self._work.put(None)  # Whisper gets ready while the user is still talking
         return None
 
     def _close_microphone(self):
@@ -188,7 +199,7 @@ class Listener:
         self._work.put((self._generation, np.concatenate(self._audio), final))
 
     def _heard(self, generation, text, final):
-        self._pending -= 1
+        self._pending = max(0, self._pending - 1)  # it is 0 already if Whisper failed meanwhile
         if generation != self._generation:
             return
         if self._mode == "interrupting":
@@ -221,22 +232,39 @@ class Listener:
         completion(text)
 
     def _failed(self):
-        if self._completion:
-            self._deliver("")
+        """Whisper could not be loaded. A standing by microphone closes without a word, and tries again later."""
+        was_wanted = self._mode == "active"
+        self._pending, self._retry_at = 0, time.monotonic() + 60
+        self.stop()
+        if was_wanted:
+            self.on_failure(PROBLEM)
 
     # Worker thread
 
-    def _recognise(self):
-        try:
-            from faster_whisper import WhisperModel
-            model = WhisperModel(str(settings.folder / "speech"), device="cpu", compute_type="int8", local_files_only=True)
-        except Exception as error:
-            print("speech recognition:", error, file=sys.stderr)
-            self._broken = True
-            self._post(self._failed)
-            return
+    def _recognise(self, unused=None):
+        """Whisper is large, so it is loaded when a microphone opens, and leaves after a while without work if none is open."""
+        model, used = None, time.monotonic()
         while True:
-            generation, audio, final = self._work.get()
+            try:
+                work = self._work.get(timeout=(unused or 10) if model else None)
+            except queue.Empty:
+                if self._mode == "off" and time.monotonic() - used >= (unused or settings.mode()["speech"]):
+                    model = None
+                continue
+            used = time.monotonic()
+            if not model:
+                try:
+                    from faster_whisper import WhisperModel
+                    model = WhisperModel(str(settings.folder / "speech"), device="cpu", compute_type="int8", local_files_only=True)
+                except Exception as error:
+                    log.add("speech recognition did not load", error)
+                    while not self._work.empty():
+                        self._work.get()
+                    self._post(self._failed)
+                    continue
+            if not work:
+                continue
+            generation, audio, final = work
             text = ""
             if final or generation == self._generation:
                 try:
@@ -245,5 +273,60 @@ class Listener:
                                                    condition_on_previous_text=False, hotwords=f"{settings.name()}, {wakeword.silent_phrase()}")
                     text = " ".join(s.text.strip() for s in segments)
                 except Exception as error:
-                    print("speech recognition:", error, file=sys.stderr)
+                    log.add("speech was not recognised", error)
             self._post(lambda g=generation, t=text, f=final: self._heard(g, t, f))
+
+
+def check():
+    """Whisper is there when it is needed, and only then. Neither a microphone nor the real one is used."""
+    import types, weakref
+    from unittest import mock
+    models, is_full = [], False
+
+    class Fake:
+        def __init__(self, *_, **__):
+            if is_full:
+                raise MemoryError("only a test")
+            models.append(weakref.ref(self))
+
+        def transcribe(self, *_, **__):
+            return [types.SimpleNamespace(text=" hello ")], None
+
+    def until(is_true):
+        end = time.monotonic() + 5
+        while not is_true():
+            assert time.monotonic() < end, "Whisper did not load or leave in time"
+            time.sleep(0.01)
+    is_there = lambda: bool(models) and models[-1]() is not None
+    todo, heard, recognise = queue.Queue(), [], Listener._recognise
+    with mock.patch.dict(sys.modules, faster_whisper=types.SimpleNamespace(WhisperModel=Fake)), mock.patch.object(Listener, "_recognise", lambda self: None):
+        listener = Listener(todo.put)
+        listener._heard = lambda *what: heard.append(what)
+        threading.Thread(target=recognise, args=(listener, 0.05), daemon=True).start()
+        time.sleep(0.15)
+        assert not models, "Whisper loads before anyone talks"
+        listener._mode = "standby"
+        listener._work.put(None)
+        until(is_there)
+        time.sleep(0.2)
+        assert is_there(), "Whisper leaves while it waits for the name"
+        listener._mode = "off"
+        until(lambda: not is_there())
+        listener._work.put((listener._generation, np.zeros(RATE, "f4"), True))
+        todo.get(timeout=5)()
+        assert heard == [(listener._generation, "hello", True)] and len(models) == 2
+        # If it can't load, the user hears about it, and it can still work later.
+        until(lambda: not is_there())
+        is_full, listener._mode, listener._pending = True, "active", 1
+        listener.on_failure = heard.append
+        listener._work.put((listener._generation, np.zeros(RATE, "f4"), True))
+        todo.get(timeout=5)()
+        listener.on_retry = lambda: heard.append("again")
+        listener.check()
+        assert heard[-1] == PROBLEM and listener._mode == "off" and not listener.is_looking and listener._broken
+        listener._retry_at = time.monotonic()
+        listener.check(), listener.check()
+        assert heard[-1] == "again" and heard.count("again") == 1
+        is_full = False
+        listener._work.put(None)
+        until(is_there)

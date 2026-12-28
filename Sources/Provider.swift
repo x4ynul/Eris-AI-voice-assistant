@@ -95,7 +95,7 @@ enum Provider: String, CaseIterable {
 
     /// `isAllowed` is nil when the app has no objection, which leaves the decision to Claude's own safety check.
     /// `command` runs in place of the one it asked for.
-    static func answer(to id: String, isAllowed: Bool?, command: String? = nil, timeout: Int? = nil) -> Data {
+    static func answer(to id: String, isAllowed: Bool?, command: String? = nil, timeout: Int? = nil, reason: String = refusal) -> Data {
         if let command {
             var input: [String: Any] = ["command": command]
             if let timeout { input["timeout"] = timeout }
@@ -104,13 +104,15 @@ enum Provider: String, CaseIterable {
         }
         let decision: [String: Any]? = isAllowed.map {
             ["hookEventName": "PreToolUse", "permissionDecision": $0 ? "allow" : "deny",
-             "permissionDecisionReason": $0 ? "The user allowed this." : refusal] }
+             "permissionDecisionReason": $0 ? "The user allowed this." : reason] }
         return line(["type": "control_response", "response": ["subtype": "success", "request_id": id,
                                                               "response": decision.map { ["hookSpecificOutput": $0] } ?? [:]] as [String: Any]])
     }
     static let refusal = "The user did not allow this. Do not try it another way. Say briefly that you left it."
     private static func line(_ json: [String: Any]) -> Data { ((try? JSONSerialization.data(withJSONObject: json)) ?? Data()) + Data("\n".utf8) }
 
+    /// Claude Code then keeps no copy of the conversation, and can't resume it either.
+    static let unsaved = "--no-session-persistence"
     /// Goes after `arguments`. Codex always starts fresh; see `Codex`.
     func resuming(_ session: String?) -> [String] { self == .claude ? session.map { ["--resume", $0] } ?? [] : [] }
 
@@ -125,12 +127,12 @@ enum Provider: String, CaseIterable {
                 "--model", model, "--effort", effort,
                 // Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
                 "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-                "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep ? ",Task" : ""), // Task: helpers that work in parallel
+                "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep && Settings.mode != .eco ? ",Task" : ""), // Task: helpers that work in parallel
                 // Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
                 "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", Guard.reports.path,
                 // Snapshot off, or a new name would be ignored until the next conversation.
                 "--system-prompt", persona, "--system-prompt-snapshot", "off",
-            ]
+            ] + (Settings.keepsTalks ? [] : [Self.unsaved])
         case .chatgpt, .local:
             // Its own tools, and what the user added to Codex, are off: they would act without the app, and add tokens.
             let off = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "goals", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "image_generation", "tool_suggest", "skill_search"]

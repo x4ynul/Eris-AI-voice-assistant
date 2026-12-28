@@ -5,6 +5,7 @@ struct Talk: Codable, Identifiable {
     var id = UUID()
     var updated = Date()
     var entries: [Entry]
+    var sessions: [String]? // of Claude Code, which keeps copies of its own
     var title: String { (entries.first(where: \.fromUser) ?? entries.first)?.text ?? "" }
 
     func contains(_ words: String) -> Bool { entries.contains { $0.text.localizedStandardContains(words) } }
@@ -15,6 +16,9 @@ enum Talks {
     private static let limit = 200
     private static let writing = DispatchQueue(label: "conversations")
     static var onChange: () -> Void = {}
+    static var onDelete: ([String]) -> Void = { _ in }
+    static var onFailure: (Error) -> Void = { _ in }
+    private static var isFailing = false
     private(set) static var all: [Talk] = load() // the latest first
     private(set) static var current = UUID() // the file that what is on screen belongs to
     private(set) static var screen = UUID() // stays the same until another conversation is on screen
@@ -25,14 +29,14 @@ enum Talks {
     /// After a long break the next request starts a new conversation.
     static var isOld: Bool { !shown.isEmpty && Date().timeIntervalSince(lastEntry) > breakLength }
 
-    private static func file(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).json") }
+    private static func file(_ id: UUID, in folder: URL) -> URL { folder.appending(path: "\(id.uuidString).json") }
 
-    private static func files() -> [(id: UUID, url: URL)] {
+    private static func files(in folder: URL) -> [(id: UUID, url: URL)] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
             .compactMap { url in url.pathExtension == "json" ? UUID(uuidString: url.deletingPathExtension().lastPathComponent).map { ($0, url) } : nil }
     }
     static func load() -> [Talk] {
-        files().compactMap { id, url in (try? JSONDecoder().decode(Talk.self, from: Data(contentsOf: url))).flatMap { $0.id == id && !$0.entries.isEmpty ? $0 : nil } }
+        files(in: folder).compactMap { id, url in (try? JSONDecoder().decode(Talk.self, from: Data(contentsOf: url))).flatMap { $0.id == id && !$0.entries.isEmpty ? $0 : nil } }
             .sorted { $0.updated > $1.updated }
     }
 
@@ -40,15 +44,22 @@ enum Talks {
     static func keep(_ log: [Entry]) {
         guard log.map(\.id) != shown else { return }
         (shown, lastEntry) = (log.map(\.id), Date())
-        guard Settings.savesTalks else { return leaveOut() }
+        guard Settings.keepsTalks else { return leaveOut() }
         let entries = log.filter { !unsaved.contains($0.id) }
-        if entries.contains(where: \.fromUser) { save(Talk(id: current, entries: entries)) }
+        if entries.contains(where: \.fromUser) { save(Talk(id: current, entries: entries, sessions: all.first { $0.id == current }?.sessions)) }
     }
 
     /// An answer that came after another conversation was opened still goes where it was asked.
     static func add(_ entry: Entry, to id: UUID) {
         guard Settings.savesTalks, let talk = all.first(where: { $0.id == id }) else { return } // deleted meanwhile
-        save(Talk(id: id, entries: talk.entries + [entry]))
+        save(Talk(id: id, entries: talk.entries + [entry], sessions: talk.sessions))
+    }
+    /// What Claude Code calls it, so that its copy can go along. If the conversation is gone already, the copy goes now.
+    static func add(session: String, to id: UUID) {
+        guard var talk = all.first(where: { $0.id == id }) else { return ClaudeFiles.delete([session]) }
+        guard talk.sessions?.contains(session) != true else { return }
+        talk.sessions = (talk.sessions ?? []) + [session]
+        save(talk)
     }
 
     private static func save(_ talk: Talk) {
@@ -56,12 +67,22 @@ enum Talks {
         let old = all.dropFirst(limit)
         all = Array(all.prefix(limit))
         onChange()
+        let folder = folder // where it is now: a self-check changes it, and this runs later
         writing.async {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            guard let data = try? JSONEncoder().encode(talk) else { return }
-            try? data.write(to: file(talk.id), options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(talk.id).path)
-            old.forEach { try? FileManager.default.removeItem(at: file($0.id)) }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try JSONEncoder().encode(talk).write(to: file(talk.id, in: folder), options: .atomic)
+            } catch {
+                Log.add("a conversation was not saved", error)
+                return DispatchQueue.main.async { // once, until it works again: it is saved after every sentence
+                    if !isFailing { onFailure(error) }
+                    isFailing = true
+                }
+            }
+            DispatchQueue.main.async { isFailing = false }
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(talk.id, in: folder).path)
+            old.forEach { try? FileManager.default.removeItem(at: file($0.id, in: folder)) }
+            if !old.isEmpty { DispatchQueue.main.async { ClaudeFiles.delete(old.flatMap { $0.sessions ?? [] }) } }
         }
     }
 
@@ -83,12 +104,17 @@ enum Talks {
     /// The user chose to go on with what is on screen, however old it is.
     static func touch() { lastEntry = Date() }
 
-    static func delete(_ gone: [Talk]) {
-        let ids = Set(gone.map(\.id)), isAll = ids.count == all.count
+    /// `isAll` also removes damaged files.
+    static func delete(_ gone: [Talk], isAll: Bool = false) {
+        let ids = Set(gone.map(\.id))
         if ids.contains(current) { leaveOut() }
         all.removeAll { ids.contains($0.id) }
         onChange()
-        writing.async { (isAll ? files().map(\.url) : ids.map(file)).forEach { try? FileManager.default.removeItem(at: $0) } } // all: damaged ones too
+        let sessions = gone.flatMap { $0.sessions ?? [] }
+        ClaudeFiles.delete(sessions)
+        onDelete(sessions)
+        let folder = folder // as above. Otherwise the user's own could go
+        writing.async { (isAll ? files(in: folder).map(\.url) : ids.map { file($0, in: folder) }).forEach { try? FileManager.default.removeItem(at: $0) } }
     }
 
     static func finishWriting() { writing.sync {} }
@@ -105,7 +131,7 @@ struct TalkList: View {
         let words = search.trimmingCharacters(in: .whitespaces), talks = words.isEmpty ? state.talks : state.talks.filter { $0.contains(words) }
         VStack(alignment: .leading, spacing: 10) {
             if state.talks.isEmpty {
-                Text(Settings.savesTalks ? "Your conversations will be listed here." : "Saving conversations is switched off in the settings, under AI.")
+                Text(Settings.savesTalks ? "Your conversations will be listed here." : "Saving conversations is switched off in the settings, under Privacy.")
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 Spacer()
             } else {
@@ -120,7 +146,7 @@ struct TalkList: View {
             }
         }
         .confirmationDialog(doomed.count == 1 ? "Delete “\(doomed[0].title.prefix(60))”?" : "Delete all \(doomed.count) saved conversations?", isPresented: Binding { !doomed.isEmpty } set: { if !$0 { doomed = [] } }) {
-            Button("Delete", role: .destructive) { Talks.delete(doomed) }
+            Button("Delete", role: .destructive) { Talks.delete(doomed, isAll: doomed.count == state.talks.count) }
         } message: { Text("This can't be undone.") }
     }
 

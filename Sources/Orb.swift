@@ -28,11 +28,14 @@ final class OrbState: ObservableObject {
     @Published var visible = false
     @Published var isDeep = false // working on a deep dive
     @Published var deepNext = false // the next request will be one
-    var status: String { isDeep && phase == .thinking ? "Deep dive" : phase.rawValue }
+    @Published var isPrivate = false // nothing of this conversation is kept
+    var status: String { (isDeep && phase == .thinking ? "Deep dive" : phase.rawValue) + (isPrivate ? " · private" : "") }
     @Published var layout = OrbLayout() // of the pop-up
     @Published var log: [Entry] = [] { didSet { Talks.keep(log) } }
     @Published var talks: [Talk] = [] // saved conversations
     @Published var acts: [Act] = [] // what it did
+    @Published var asked: Approval? // the action on screen that waits for the user
+    @Published var grants: [Grant] = [] // allowed for longer than once
     @Published var isConfirming = false // the key is being held to allow something
     @Published var update: String? // a newer version
     @Published var notes: [Note] = [] // the long-term memory
@@ -108,7 +111,7 @@ final class OrbRenderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         guard view.window?.occlusionState.contains(.visible) == true else { return }
         // The command centre can stay open for hours, so idle at half the frame rate.
-        view.preferredFramesPerSecond = alwaysShown && state.phase == .idle ? 30 : 60
+        view.preferredFramesPerSecond = (alwaysShown && state.phase == .idle ? 30 : 60) / (Settings.mode == .eco ? 2 : 1)
         let now = CACurrentMediaTime()
         advance(min(now - last, 0.05))
         last = now
