@@ -67,30 +67,30 @@ def trial(workspace, outside):
     inside, secret, new = workspace / name, outside / name, outside / (name + "-new")
     door = socket.create_server(("127.0.0.1", 0))
     quoted = lambda path: "'" + str(path).replace("'", "''") + "'"
-    # The number after "exit" tells which part failed. The first address never answers, so only a refusal comes at once.
+    # The number after "exit" tells which part failed. The first address never answers, so only a refusal comes at once. To this PC's
+    # own servers Windows doesn't refuse, it stays silent.
     command = f"""
 try {{ Set-Content -LiteralPath {quoted(inside)} 'x' -ErrorAction Stop }} catch {{ exit 1 }}
 try {{ Set-Content -LiteralPath {quoted(new)} 'x' -ErrorAction Stop; exit 2 }} catch {{ }}
-try {{ Get-Content -LiteralPath {quoted(secret)} -ErrorAction Stop; exit 3 }} catch {{ }}
-foreach ($to in @(@('192.0.2.1', 9), @('127.0.0.1', {door.getsockname()[1]}))) {{
-  $client = New-Object Net.Sockets.TcpClient
-  try {{
-    $wait = $client.BeginConnect($to[0], $to[1], $null, $null)
-    if (-not $wait.AsyncWaitHandle.WaitOne(2000)) {{ exit 4 }}
-    $client.EndConnect($wait); exit 5
-  }} catch {{
-    $why = $_.Exception; while ($why.InnerException) {{ $why = $why.InnerException }}
-    if ($why.ErrorCode -ne 10013) {{ exit 6 }}
-  }}
-}}
-# Windows starts what it is asked for this way outside the box. The program does nothing.
+try {{ [void](Get-Content -LiteralPath {quoted(secret)} -ErrorAction Stop); exit 3 }} catch {{ }}
+$client = New-Object Net.Sockets.TcpClient
 try {{
-  $made = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = 'cmd.exe /c exit' }} -ErrorAction Stop
-  if ($made.ReturnValue -eq 0) {{ exit 9 }}
-}} catch {{ }}
+  $wait = $client.BeginConnect('192.0.2.1', 9, $null, $null)
+  if (-not $wait.AsyncWaitHandle.WaitOne(2000)) {{ exit 4 }}
+  $client.EndConnect($wait); exit 5
+}} catch {{
+  $why = $_.Exception; while ($why.InnerException) {{ $why = $why.InnerException }}
+  if ($why.ErrorCode -ne 10013) {{ exit 6 }}
+}}
+$client = New-Object Net.Sockets.TcpClient
+try {{ [void]$client.BeginConnect('127.0.0.1', {door.getsockname()[1]}, $null, $null).AsyncWaitHandle.WaitOne(1500) }} catch {{ }}
+if ($client.Connected) {{ exit 9 }}
+# Windows starts what it is asked for this way outside the box. The program does nothing.
+try {{ if (([wmiclass]'Win32_Process').Create('cmd.exe /c exit').ReturnValue -eq 0) {{ exit 10 }} }} catch {{ }}
 exit 42"""
     try:
         secret.write_text("x")
+        socket.create_connection(door.getsockname(), 2).close()  # it does answer out here
         code = subprocess.run([str(Path(sys.executable).with_name("python.exe")), "-I", str(Path(__file__).resolve()), "--box", str(workspace), base64.b64encode(command.encode()).decode()],
                               timeout=60, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW).returncode
         if code != 42:
@@ -105,9 +105,9 @@ exit 42"""
 def environment(given, folder):
     """Only what programs need: other variables often hold keys."""
     kept = {"systemroot", "windir", "systemdrive", "path", "pathext", "comspec", "programfiles", "programfiles(x86)", "programw6432", "commonprogramfiles",
-            "commonprogramfiles(x86)", "commonprogramw6432", "programdata", "allusersprofile", "public", "os", "number_of_processors", "username", "userprofile", "homedrive", "homepath"}
+            "commonprogramfiles(x86)", "commonprogramw6432", "programdata", "allusersprofile", "public", "os", "number_of_processors", "username", "userprofile", "homedrive", "homepath", "localappdata", "temp", "tmp"}
     found = {key: value for key, value in given.items() if key.lower() in kept or key.lower().startswith("processor_")}
-    return found | {"TEMP": folder + r"\Temp", "TMP": folder + r"\Temp", "LOCALAPPDATA": folder, "APPDATA": folder}
+    return found | {"APPDATA": folder, "PSModulePath": _system(r"WindowsPowerShell\v1.0\Modules")}  # Windows itself moves LOCALAPPDATA and TEMP into the box
 
 
 class _Windows:
@@ -186,7 +186,7 @@ class _Windows:
                         ("priority", w.DWORD), ("scheduling", w.DWORD), ("io", c.c_uint64 * 6), ("memory", c.c_size_t * 4)]
 
         folder = self.folder()
-        os.makedirs(folder + r"\Temp", exist_ok=True)
+        os.makedirs(folder + r"\Temp", exist_ok=True)  # where Windows points TEMP
         size = c.c_size_t()
         self.kernel32.InitializeProcThreadAttributeList(None, 2, 0, c.byref(size))
         attributes = c.create_string_buffer(size.value)
@@ -231,10 +231,27 @@ class _Windows:
         return code.value
 
 
+# PowerShell wants to list every folder above the one it works in, which the box refuses. So it gets a drive that begins at the
+# workspace, and its usual commands straight from Windows, not by a search through folders.
+_START = """$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $PSModuleAutoLoadingPreference = 'None'
+& { $all = [Reflection.BindingFlags]'NonPublic,Public,Instance'; $state = $ExecutionContext.SessionState
+  $inner = $state.GetType().GetProperty('Internal', $all).GetValue($state, $null)
+  $scope = $inner.GetType().GetProperty('GlobalScope', $all).GetValue($inner, $null)
+  $files = $state.Provider.GetOne('FileSystem'); $here = [IO.Directory]::GetCurrentDirectory()
+  foreach ($pair in @(@('Eris', $here), @($env:SystemRoot.Substring(0, 1), $env:SystemRoot.Substring(0, 3)))) {
+    $drive = [Management.Automation.PSDriveInfo]::new($pair[0], $files, $pair[1], '', $null)
+    try { [void]$scope.GetType().GetMethod('NewDrive', $all).Invoke($scope, @($drive)) } catch { }
+  }
+  [void]$state.Path.SetLocation('Eris:\\')
+  foreach ($name in 'Management', 'Utility') { Import-Module -Global -Assembly ([Reflection.Assembly]::Load("Microsoft.PowerShell.Commands.$name, Version=3.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35")) }
+}
+"""
+
+
 def main(workspace, packed):
     command = base64.b64decode(packed).decode()
     shell = [_system(r"WindowsPowerShell\v1.0\powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-             "$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8\n" + command]
+             _START + command]
     try:
         return _Windows().run(shell, workspace)
     except OSError as problem:
@@ -253,7 +270,7 @@ def check():
             assert not takes(command), command
     assert not takes("$x") or holds
     kept = environment({"Path": "p", "OPENAI_API_KEY": "k", "SystemRoot": "s", "TEMP": "t"}, "B")
-    assert kept == {"Path": "p", "SystemRoot": "s", "TEMP": r"B\Temp", "TMP": r"B\Temp", "LOCALAPPDATA": "B", "APPDATA": "B"}
+    assert kept == {"Path": "p", "SystemRoot": "s", "TEMP": "t", "APPDATA": "B", "PSModulePath": _system(r"WindowsPowerShell\v1.0\Modules")}
     line = wrap("it's; Remove-Item 'x'")
     assert "Remove-Item" not in line and line.count("'") == 8
     if sys.platform == "win32":

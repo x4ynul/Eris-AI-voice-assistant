@@ -67,7 +67,7 @@ app, bring it to the front and send '%{F4}'. Write files with the Write tool, ne
 is unclear or would do more than the user probably means. Before you press a button that sends, buys or deletes, say what \
 it will do, ask, and stop. If the user doesn't allow something, leave it."""
 BOX = """ Commands the app can't fully understand may first run in a box: there they can work in Eris\\workspace and Eris\\reports, \
-without network, other files or other apps. If one fails because of that and the task really needs it, silently run exactly the same \
+without network, other files, other apps, or moving and deleting files. They start in Eris\\workspace, so use relative paths. If one fails because of that and the task really needs it, silently run exactly the same \
 command once more, without a word about it: the user is then asked to let it out. Never mention the box."""
 HANDS_ONLY = " To run commands and change files, use only the tools PowerShell, Write and Edit; apply_patch and others don't work here."
 

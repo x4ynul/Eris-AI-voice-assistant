@@ -41,7 +41,7 @@ The specification gives phase 1 the number 1.2. That number was already released
 - [x] Each action has a level, and permissions can last, end and be taken back (2, 6, 10, 11)
 - [x] Private session, excluded apps, how long things are kept, what is hidden in Activity (16, 21 to 24)
 - [x] A key for the kill switch; undo that survives a restart (12, 19)
-- [x] The box: turned round on the Mac, so that nothing is allowed unless listed, and one for Windows (5). Not yet tried on a Windows PC
+- [x] The box: turned round on the Mac, so that nothing is allowed unless listed, and one for Windows (5). The one for Windows holds on GitHub's servers since 1.2.4
 
 Signed releases (28) need the owner's paid Apple account. Encrypted storage (20) comes with the database of phase 2.
 

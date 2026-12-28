@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.2.3. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.2.4. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -28,6 +28,8 @@ As of 28 December 2026, 1.2.3. From reading the code; the numbers are those of t
 | 18 | Windows, up to 1.2.2: after stepping into a folder (`cd ~\AppData\Local; gc Eris\conversations\x`), private places could be read by a relative path without asking | `guard.command` | Fixed in 1.2.3 |
 | 19 | Mac: the self-check failed as soon as Eris's workspace held an older file, even a `.DS_Store` from Finder, and the installer then refused | `leakCheck` | Fixed before any release |
 | 20 | Mac, up to 1.2.2: commands in the box could read hidden folders where other tools keep keys, such as `~/.gemini`, and most of `~/Library` | `Guard.box` | Fixed in 1.2.3 |
+| 21 | Windows, 1.2.3: once it had been opened, the same version could not be installed again, because the self-check found the date of the last start | `privacy.check` | Fixed in 1.2.4 |
+| 22 | Windows, 1.2.3: the box never held, because PowerShell found no disk in it. Commands waited for the user instead | `box.py` | Fixed in 1.2.4 |
 
 ## Phase 0: Lite
 
@@ -60,7 +62,7 @@ As of 28 December 2026, 1.2.3. From reading the code; the numbers are those of t
 | 2 | Permissions by capability | Implemented | `Guard.level`, `guard.level` | The level is shown with each question and in Activity, and decides what may last | High | 1 | M | Clearer limits | | Each action has a level |
 | 3 | Structured tools | Partial | `Provider`, `Diary` | Named tools instead of shell for common work | Medium | 2 | L | Less to interpret | Fewer tokens | Common tasks need no shell |
 | 4 | File restrictions | Partial | `Guard.readsFiles`, `guard.reads_files` | Folders the user approves | Highest | 1 | M | Closes finding 2 | | Reading then sending asks |
-| 5 | Isolation | Implemented; verify on a Windows PC | `Guard.box`, `Guard.boxHolds`; `box.py` | On a Windows PC: does it hold, and does it start under the AI program's own job? Where not, commands wait or fail, they never run outside it. If Apple removes `sandbox-exec`, a new box is needed; until then its commands would wait for the user | High | | L | Strongest barrier | Small | Escape attempts fail |
+| 5 | Isolation | Implemented; verify on a Windows PC | `Guard.box`, `Guard.boxHolds`; `box.py` | On Windows it holds since 1.2.4 on GitHub's servers, which test it after every change; an ordinary PC is still to be tried. Git, moving and deleting files, and programs installed for one user don't work in it. If Apple removes `sandbox-exec`, a new box is needed; until then its commands would wait for the user | High | | L | Strongest barrier | Small | Escape attempts fail |
 | 6 | Least privilege | Partial | `Guard` | Follows from 2 and 4 | High | 2, 4 | M | | | |
 | 7 | Network control | Implemented for files | `Guard.leak`, `guard._leak`: allowed site by site, for one conversation | Site by site after calendar and email too, instead of every page | High | 4 | M | Stops leaks | | Unknown site asks |
 | 8 | Prompt injection | Partial | `Brain` marks web, file and private reading | Web reading is forgotten with the next request. A file or page can still plant a note in the memory. ChatGPT's own web search runs without asking the app | Highest | 4 | M | | | Attack list is held |

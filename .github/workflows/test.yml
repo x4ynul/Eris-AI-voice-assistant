@@ -36,6 +36,8 @@ jobs:
           python-version: "3.13"
       - run: pip install -r windows/requirements.txt
       - run: python windows/eris.py --self-check
+      - name: The box for unknown commands holds
+        run: python -c "import sys, tempfile; from pathlib import Path; sys.path.insert(0, 'windows'); import box; p = Path(tempfile.mkdtemp(dir=Path.home())); (p / 'out').mkdir(); box.prepare(p / 'in'); sys.exit(box.trial(p / 'in', p / 'out'))"
       - name: Every part loads
         run: python -c "import sys; sys.path.insert(0, 'windows'); import audio, listener, memorymap, orb, panels, silent, speaker, window"
       - name: The installer has no syntax errors

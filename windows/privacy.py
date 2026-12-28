@@ -174,7 +174,7 @@ def check():
         activity.on_change = lambda: None
         try:
             # Deleting a conversation takes the copy of Claude Code along, and nothing else.
-            settings._values.update(saveTalks=True, keepDays=0, excludedApps=[])
+            settings._values.update(saveTalks=True, keepDays=0, excludedApps=[], seenAt=0)
             id, other, project = str(uuid.uuid4()), str(uuid.uuid4()), claude_folder / "C--a-b"
             (project / id / "tool-results").mkdir(parents=True)
             for name in (id, other):
