@@ -5,8 +5,8 @@ from datetime import date
 from pathlib import Path
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QWidget
-import activity, memory, portable, recall, settings
-from brainview import COLORS, BrainView
+import activity, memory, permissions, portable, recall, settings
+from brainview import COLORS, PERMISSION_COLOR, PERMISSIONS, BrainView, spot
 from panels import FAINT, confirmed, told
 from style import WARNING, Button, Elided, Glass, Segments, Switch, Words, accent, column, empty, heading, row, scrolling, text, white
 
@@ -77,7 +77,10 @@ class Editor(Glass):
 class MemoryView(QWidget):
     def __init__(self, app):
         super().__init__()
+        from window import GrantList
         self.app, self._shown, self._note, self._kind, self._shows_past = app, None, None, None, False
+        self._grants, self.allowed = [], GrantList(app)
+        self.allowed.setMaximumWidth(540)
         self.graph = BrainView(self._read, self._choose_kind)
         self.nothing = text("Nothing to remember yet\n\nTell me something worth keeping, like “my dog is called Rex” or “the tax files are in Documents”.",
                             "font-size: 14px; color: rgba(255,255,255,0.7);", wrap=True)
@@ -128,13 +131,13 @@ class MemoryView(QWidget):
         page.addWidget(self.tools)
         for one in (self.graph, self.past, self.nothing):
             page.addWidget(one, 1)
-        for one in (self.card, self.editor):
+        for one in (self.card, self.allowed, self.editor):
             middle = QHBoxLayout()
             middle.addStretch(1)
             middle.addWidget(one, 100)
             middle.addStretch(1)
             page.addLayout(middle)
-        for one in (self.card, self.past, self.tools):
+        for one in (self.card, self.allowed, self.past, self.tools):
             one.hide()
         self.first = Button("Add a memory", self._add, "+ Add a memory")
         self.bring = Button("Import…", self._import, "Import…")
@@ -147,15 +150,15 @@ class MemoryView(QWidget):
         self.app.refresh_notes()
 
     def _refresh(self):
-        notes = self.app.state.notes
-        if not self.isVisible() or self._shown == notes:
+        notes, grants = self.app.state.notes, permissions.valid()
+        if not self.isVisible() or self._shown == notes and self._grants == grants:
             return
-        self._shown = list(notes)
-        self.tools.setVisible(bool(notes))
-        self.nothing.setVisible(not notes)
-        self.bring.setVisible(not notes)
-        self.first.setVisible(not notes)
-        self.graph.show_notes(self._shown)
+        self._shown, self._grants, is_any = list(notes), grants, bool(notes or grants)
+        self.tools.setVisible(is_any)
+        self.nothing.setVisible(not is_any)
+        self.bring.setVisible(not is_any)
+        self.first.setVisible(not is_any)
+        self.graph.show_notes(self._shown, grants)
         count = {kind: sum(n.kind == kind for n in notes) for kind in memory.KINDS}
         if not count.get(self._kind):
             self._kind = None
@@ -164,10 +167,17 @@ class MemoryView(QWidget):
         for kind, title in memory.KINDS.items():
             if count[kind]:
                 self.kinds.addWidget(Button(f"{title}, {count[kind]} notes", lambda kind=kind: self._choose_kind(kind), f"{title} {count[kind]}", color=lambda kind=kind: COLORS[kind] if self._kind in (None, kind) else white(0.5)))
+        self.kinds.addWidget(Button(f"Permissions, {len(grants)}", self._show_permissions, f"Permissions {len(grants)}", color=lambda: PERMISSION_COLOR if not self._kind else white(0.5)))
         self.kinds.addStretch()
         self._filter()
         if self.editor.isHidden():  # otherwise what the user is writing would be gone
             self.graph.choose(self.graph.chosen if self.graph.chosen in self.graph.map.index else None)
+
+    def _show_permissions(self):
+        self._kind = None
+        self.views.buttons[0].setChecked(True)
+        self._switch(False)
+        self.graph.choose(None if self.graph.chosen == PERMISSIONS else PERMISSIONS)
 
     # Which notes are shown, and how
 
@@ -195,8 +205,8 @@ class MemoryView(QWidget):
 
     def _show_view(self, notes):
         """The map, or what was learned and what no longer holds, the latest first."""
-        self.graph.setVisible(bool(self._shown) and not self._shows_past)
-        self.past.setVisible(bool(self._shown) and self._shows_past)
+        self.graph.setVisible(bool(self._shown or self._grants) and not self._shows_past)
+        self.past.setVisible(bool(self._shown or self._grants) and self._shows_past)
         empty(self.past_inside)
         if not self._shows_past:
             return
@@ -230,6 +240,10 @@ class MemoryView(QWidget):
         self._note = note
         self.editor.hide()
         self.card.setVisible(bool(note))
+        one = next((grant for grant in self._grants if spot(grant) == self.graph.chosen), None)
+        self.allowed.setVisible(bool(one) or self.graph.chosen == PERMISSIONS)
+        self.allowed.only, self.allowed._seen = one, None
+        self.allowed._refresh()
         if not note:
             return
         self.name.setText("You" if note.id == "me" else note.name)
@@ -265,6 +279,7 @@ class MemoryView(QWidget):
 
     def _add(self):
         self.card.hide()
+        self.allowed.hide()
         self.editor.show_note(memory.Note(""))
         self._show_heard()
 

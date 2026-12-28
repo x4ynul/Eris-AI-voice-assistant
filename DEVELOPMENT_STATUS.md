@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.5.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.6.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -105,9 +105,12 @@ Each gets a full table when it begins. Until then: what is already there.
 - Known limits: the choice of model and specialists goes by English words. Services with only "Chat Completions" don't work. Costs are estimates from the prices the user enters. Answers by Apple's model need macOS 26 and Apple Intelligence; there is nothing like it on Windows.
 - Not tried yet: a real LM Studio, OpenRouter or Ollama with this version, reading text in a window on a real Windows PC, all of it on a personal Windows PC.
 
-**4 Forge.** Priority high, size L.
-- Partial: background tasks (20), several at once (21), reports (28), limits (29), consent (30).
-- Missing: everything about skills and workflows (1 to 15), a queue that survives quitting (16), splitting, order and priority (17 to 19), schedules, events, checkpoints, retries, recovery and verification (22 to 27). Timers are lost on quitting.
+**4 Forge.** Released as 1.6.0. Checked with stand-ins for the AI, on the Mac and with test programs for Windows.
+- Implemented: teaching by talking (1), the fixed form and its runner (2, 9), library, editor, versions, export and import, trying without doing (3 to 7), approval of the steps (8, 30), values, conditions, loops with limits, skills in skills (10 to 13), remembering from the activity list (14), suggestions (15), work that survives a restart (16, 24 to 28), big tasks in parts with order and priority (17 to 21), schedules (22), files and apps as a start (23), limits (29).
+- Decided against: recording the screen, and programs brought along by a skill. See decisions 22 to 26 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Known limits: sentences are understood in English; what the rules don't understand goes to the AI. Schedules run only while Eris is open. If it was closed for more than an hour past the time, the run is left out and listed under Activity. Only moving, copying and commands with their own way back can be undone. An event starts a skill at most 20 times an hour; files beyond that wait, also through a restart.
+- Tried once with the real Claude (Sonnet, without tools) and five requests: four became valid skills, three of them after the one correction that the AI makes by itself, and one led to a sensible question. None of them was run.
+- Not tried yet: a skill written by another real AI, a schedule or event over days, and all of it on a personal Windows PC.
 
 **5 Chronos.** Priority medium, size L.
 - Partial: activity (9), session (15) and task history (16), undo (18), limits by number (19).

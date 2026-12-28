@@ -15,18 +15,26 @@ enum Level: Int, Codable {
     }
 }
 
-/// Something the user allowed for longer than once: to change files in one folder, or to open one site after reading files. Nothing wider exists.
+/// Something the user allowed for longer than once: to change files in one folder, to open one site after reading files, to control one app after reading,
+/// or one command, word for word. Nothing wider exists.
 struct Grant: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case folder, site }
+    enum Kind: String, Codable { case folder, site, app, command }
     let kind: Kind
-    let place: String // where the folder really is, or the name of the site
+    let place: String // where the folder really is, the name of the site or app, or the command
     var since = Date()
     var until: Date? // nil if it stays until the user takes it back
     var isBrief = false // for this conversation. Never saved
 
     var id: String { "\(kind) \(place)" }
-    var name: String { kind == .site ? place : (place as NSString).lastPathComponent }
-    var title: String { kind == .site ? "Open \(place) after reading your files" : "Change files in \((place as NSString).abbreviatingWithTildeInPath)" }
+    var name: String { kind == .folder ? (place as NSString).lastPathComponent : place }
+    var title: String {
+        switch kind {
+        case .site: "Open \(place) after reading your files"
+        case .folder: "Change files in \((place as NSString).abbreviatingWithTildeInPath)"
+        case .app: "Control \(place) after reading pages or files"
+        case .command: "Run exactly: \(place)"
+        }
+    }
     var end: String {
         if isBrief { return "until this conversation ends" }
         return until.map { "until \($0.formatted(.dateTime.weekday().hour().minute()))" } ?? "until you take it back"
@@ -53,6 +61,8 @@ enum Grants {
     /// `isForgotten` if the conversation that asks is over: what was allowed for the present one is not for it.
     private static func usable(_ kind: Grant.Kind, _ isForgotten: Bool) -> [Grant] { all.filter { $0.kind == kind && !($0.isBrief && isForgotten) } }
     static func sites(isForgotten: Bool = false) -> Set<String> { Set(usable(.site, isForgotten).map(\.place)) }
+    static func allowsApp(_ name: String, isForgotten: Bool = false) -> Bool { usable(.app, isForgotten).contains { $0.place.lowercased() == name.lowercased() } }
+    static func allowsCommand(_ command: String, isForgotten: Bool = false) -> Bool { usable(.command, isForgotten).contains { $0.place == command } }
     static func allowsFile(_ path: String, isForgotten: Bool = false) -> Bool {
         usable(.folder, isForgotten).contains { path.lowercased().hasPrefix($0.place.lowercased() + "/") }
     }

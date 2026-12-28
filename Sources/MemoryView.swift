@@ -13,11 +13,13 @@ struct MemoryView: View {
     @State private var opened: Note? // as it was then
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
 
+    private var grants: [Grant] { state.grants.filter { $0.isValid() } }
+    private var showsPermission: Bool { chosen == BrainMap.permissions || grants.contains { BrainMap.spot($0) == chosen } }
     private var note: Note? { state.notes.first { $0.id == chosen } }
 
     var body: some View {
         VStack(spacing: 12) {
-            if state.notes.isEmpty {
+            if state.notes.isEmpty, grants.isEmpty {
                 Spacer()
                 Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34, weight: .light)).foregroundStyle(accent)
                 Text("Nothing to remember yet").font(.system(size: 19, weight: .light, design: .rounded))
@@ -30,9 +32,13 @@ struct MemoryView: View {
                 Spacer()
             } else {
                 tools
-                if showPast { past } else { BrainView(notes: state.notes, fitting: fitting, chosen: $chosen, kind: $kind) }
+                if showPast { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
             }
             if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
+            else if showsPermission {
+                ScrollView { GrantList(state: state, only: chosen == BrainMap.permissions ? nil : chosen) }.frame(maxHeight: 190).fixedSize(horizontal: false, vertical: true)
+                    .padding(14).frame(maxWidth: 540).glass(18).transition(.opacity.combined(with: .offset(y: 14)))
+            }
             else if let note { card(note).transition(.opacity.combined(with: .offset(y: 14))) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -42,8 +48,9 @@ struct MemoryView: View {
         .onChange(of: draft == nil) { state.isWritingNote = draft != nil }
         .onDisappear { state.isWritingNote = false }
         .onAppear { state.notes = Memory.all() }
+        .onChange(of: state.grants) { if note == nil, !showsPermission { chosen = nil } }
         .onChange(of: state.notes) {
-            if note == nil { chosen = nil }
+            if note == nil, !showsPermission { chosen = nil }
             if let one = kind, !state.notes.contains(where: { $0.kind == one }) { kind = nil }
         }
     }
@@ -80,6 +87,8 @@ struct MemoryView: View {
                     Chip(title: "\(one.title) \(state.notes.count { $0.kind == one })", color: kind == nil || kind == one ? one.color : .white.opacity(0.5)) { kind = kind == one ? nil : one }
                         .accessibilityAddTraits(kind == one ? .isSelected : [])
                 }
+                Chip(title: "Permissions \(grants.count)", color: kind == nil ? .init(red: 0.78, green: 0.92, blue: 0.96) : .white.opacity(0.5)) { (kind, chosen, showPast) = (nil, showsPermission ? nil : BrainMap.permissions, false) }
+                    .accessibilityAddTraits(showsPermission ? .isSelected : [])
             }
         }
         .padding(.top, 10).padding(.horizontal, 12)

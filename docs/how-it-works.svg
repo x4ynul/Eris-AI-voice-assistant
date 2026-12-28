@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-labelledby="t d">
+<title id="t">How Eris works</title><desc id="d">You speak or type. Everyday commands happen at once. Skills and requests to your AI pass a safety check: harmless actions happen, risky ones wait for your OK.</desc>
+<defs>
+<radialGradient id="bg" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#0d1c2e"/><stop offset=".55" stop-color="#070d17"/><stop offset="1" stop-color="#030508"/></radialGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity=".035"/></linearGradient>
+<radialGradient id="core"><stop offset="0" stop-color="#fff"/><stop offset=".28" stop-color="#b8f2ff"/><stop offset=".62" stop-color="#4fdcff" stop-opacity=".55"/><stop offset="1" stop-color="#4fdcff" stop-opacity="0"/></radialGradient>
+<filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;fill:#fff}.h{font-size:18px;font-weight:600}.p{font-size:15px;fill:#a9b7c4}.k{font-size:13px;font-weight:600;letter-spacing:3px}.m{text-anchor:middle}.turn{transform-box:fill-box;transform-origin:center;animation:turn 16s linear infinite}.back{animation-direction:reverse;animation-duration:23s}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.turn{animation:none}.dot{display:none}}</style>
+<rect width="1000" height="560" rx="24" fill="url(#bg)"/><rect x=".75" y=".75" width="998.5" height="558.5" rx="23.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
+<text x="115" y="44" class="k m" style="fill:#4fdcff">YOU</text>
+<text x="318" y="44" class="k m" style="fill:#4fdcff">ERIS</text>
+<text x="560" y="44" class="k m" style="fill:#4fdcff">WHO DOES IT</text>
+<text x="855" y="44" class="k m" style="fill:#4fdcff">WHAT HAPPENS</text>
+<path d="M205 152 C245 152 235 264 262 264" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="3.6s" begin="-0.1s" repeatCount="indefinite" path="M205 152 C245 152 235 264 262 264"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3.6s" begin="-0.1s" repeatCount="indefinite" path="M205 152 C245 152 235 264 262 264"/></circle></g>
+<rect x="25" y="112" width="180" height="80" rx="16" fill="#0a121d"/><rect x="25" y="112" width="180" height="80" rx="16" fill="url(#glass)" stroke="#fff" stroke-opacity="0.14"/>
+<text x="45" y="146" class="h">Say its name</text>
+<text x="45" y="171" class="p">“What’s on, Eris?”</text>
+<path d="M205 264 C245 264 235 264 262 264" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="3.6s" begin="-1.3s" repeatCount="indefinite" path="M205 264 C245 264 235 264 262 264"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3.6s" begin="-1.3s" repeatCount="indefinite" path="M205 264 C245 264 235 264 262 264"/></circle></g>
+<rect x="25" y="224" width="180" height="80" rx="16" fill="#0a121d"/><rect x="25" y="224" width="180" height="80" rx="16" fill="url(#glass)" stroke="#fff" stroke-opacity="0.14"/>
+<text x="45" y="258" class="h">Hold one key</text>
+<text x="45" y="283" class="p">Option, or Ctrl</text>
+<path d="M205 376 C245 376 235 264 262 264" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="3.6s" begin="-2.5s" repeatCount="indefinite" path="M205 376 C245 376 235 264 262 264"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3.6s" begin="-2.5s" repeatCount="indefinite" path="M205 376 C245 376 235 264 262 264"/></circle></g>
+<rect x="25" y="336" width="180" height="80" rx="16" fill="#0a121d"/><rect x="25" y="336" width="180" height="80" rx="16" fill="url(#glass)" stroke="#fff" stroke-opacity="0.14"/>
+<text x="45" y="370" class="h">Type</text>
+<text x="45" y="395" class="p">in its window</text>
+<path d="M374 264 C415 264 400 122 440 122" fill="none" stroke="#ffc75c" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#ffc75c" opacity=".5" filter="url(#glow)"><animateMotion dur="3s" begin="-0.1s" repeatCount="indefinite" path="M374 264 C415 264 400 122 440 122"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3s" begin="-0.1s" repeatCount="indefinite" path="M374 264 C415 264 400 122 440 122"/></circle></g>
+<path d="M374 264 L440 264" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="3s" begin="-1.1s" repeatCount="indefinite" path="M374 264 L440 264"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3s" begin="-1.1s" repeatCount="indefinite" path="M374 264 L440 264"/></circle></g>
+<path d="M374 264 C415 264 400 406 440 406" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="3s" begin="-2.1s" repeatCount="indefinite" path="M374 264 C415 264 400 406 440 406"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="3s" begin="-2.1s" repeatCount="indefinite" path="M374 264 C415 264 400 406 440 406"/></circle></g>
+<circle cx="318" cy="264" r="71.39999999999999" fill="url(#core)" opacity=".28"/><circle cx="318" cy="264" r="30.24" fill="url(#core)"/>
+<g transform="rotate(28 318 264)"><g class="turn"><ellipse cx="318" cy="264" rx="42" ry="15.12" fill="none" stroke="#d9f8ff" stroke-opacity="0.75" stroke-width="2.6" stroke-dasharray="63.0 9.24 29.4 6.72"/></g></g>
+<g transform="rotate(-40 318 264)"><g class="turn back"><ellipse cx="318" cy="264" rx="47.040000000000006" ry="21.0" fill="none" stroke="#d9f8ff" stroke-opacity="0.5700000000000001" stroke-width="1.9000000000000001" stroke-dasharray="63.0 9.24 29.4 6.72"/></g></g>
+<g transform="rotate(0 318 264)"><g class="turn"><ellipse cx="318" cy="264" rx="52.5" ry="52.5" fill="none" stroke="#d9f8ff" stroke-opacity="0.39" stroke-width="1.2000000000000002" stroke-dasharray="63.0 9.24 29.4 6.72"/></g></g>
+<rect x="440" y="72" width="240" height="100" rx="16" fill="#0a121d"/><rect x="440" y="72" width="240" height="100" rx="16" fill="url(#glass)" stroke="#ffc75c" stroke-opacity="0.55"/>
+<text x="460" y="106" class="h">Everyday command</text>
+<text x="460" y="130" class="p">Volume, apps, timers.</text>
+<text x="460" y="152" class="p">At once, without the AI</text>
+<rect x="440" y="214" width="240" height="100" rx="16" fill="#0a121d"/><rect x="440" y="214" width="240" height="100" rx="16" fill="url(#glass)" stroke="#4fdcff" stroke-opacity="0.55"/>
+<text x="460" y="248" class="h">Skill</text>
+<text x="460" y="272" class="p">Steps you have approved,</text>
+<text x="460" y="294" class="p">mostly without the AI</text>
+<rect x="440" y="356" width="240" height="100" rx="16" fill="#0a121d"/><rect x="440" y="356" width="240" height="100" rx="16" fill="url(#glass)" stroke="#4fdcff" stroke-opacity="0.55"/>
+<text x="460" y="390" class="h">Your AI</text>
+<text x="460" y="414" class="p">Claude, ChatGPT, a local</text>
+<text x="460" y="436" class="p">model or your own service</text>
+<rect x="225" y="440" width="170" height="82" rx="16" fill="#0a121d"/><rect x="225" y="440" width="170" height="82" rx="16" fill="url(#glass)" stroke="#ad85ff" stroke-opacity="0.55"/>
+<text x="245" y="474" class="h">Memory</text>
+<text x="245" y="499" class="p">only what fits</text>
+<path d="M395 481 C420 481 415 440 440 430" fill="none" stroke="#ad85ff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#ad85ff" opacity=".5" filter="url(#glow)"><animateMotion dur="2.6s" begin="-0.6s" repeatCount="indefinite" path="M395 481 C420 481 415 440 440 430"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2.6s" begin="-0.6s" repeatCount="indefinite" path="M395 481 C420 481 415 440 440 430"/></circle></g>
+<path d="M680 122 L735 122" fill="none" stroke="#ffc75c" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#ffc75c" opacity=".5" filter="url(#glow)"><animateMotion dur="2.4s" begin="-0.7s" repeatCount="indefinite" path="M680 122 L735 122"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2.4s" begin="-0.7s" repeatCount="indefinite" path="M680 122 L735 122"/></circle></g>
+<path d="M680 264 L735 264" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="2.4s" begin="-0.4s" repeatCount="indefinite" path="M680 264 L735 264"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2.4s" begin="-0.4s" repeatCount="indefinite" path="M680 264 L735 264"/></circle></g>
+<path d="M680 406 C715 406 700 285 735 280" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="2.4s" begin="-1.3s" repeatCount="indefinite" path="M680 406 C715 406 700 285 735 280"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2.4s" begin="-1.3s" repeatCount="indefinite" path="M680 406 C715 406 700 285 735 280"/></circle></g>
+<path d="M855 214 L855 172" fill="none" stroke="#4fdcff" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#4fdcff" opacity=".5" filter="url(#glow)"><animateMotion dur="2s" begin="-0.5s" repeatCount="indefinite" path="M855 214 L855 172"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2s" begin="-0.5s" repeatCount="indefinite" path="M855 214 L855 172"/></circle></g>
+<path d="M855 314 L855 356" fill="none" stroke="#ff5a72" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/><g class="dot"><circle r="6" fill="#ff5a72" opacity=".5" filter="url(#glow)"><animateMotion dur="2s" begin="-1.3s" repeatCount="indefinite" path="M855 314 L855 356"/></circle><circle r="2.6" fill="#fff"><animateMotion dur="2s" begin="-1.3s" repeatCount="indefinite" path="M855 314 L855 356"/></circle></g>
+<text x="868" y="199" class="p" style="fill:#4fdcff">harmless</text>
+<text x="868" y="341" class="p" style="fill:#ff5a72">risky</text>
+<rect x="735" y="72" width="240" height="100" rx="16" fill="#0a121d"/><rect x="735" y="72" width="240" height="100" rx="16" fill="url(#glass)" stroke="#4fdcff" stroke-opacity="0.55"/>
+<text x="755" y="106" class="h">Eris does it</text>
+<text x="755" y="130" class="p">and answers out loud</text>
+<text x="755" y="152" class="p">or as text</text>
+<rect x="735" y="214" width="240" height="100" rx="16" fill="#0a121d"/><rect x="735" y="214" width="240" height="100" rx="16" fill="url(#glass)" stroke="#fff" stroke-opacity="0.14"/>
+<text x="755" y="248" class="h">Safety check</text>
+<text x="755" y="272" class="p">The app checks each</text>
+<text x="755" y="294" class="p">action, whichever AI</text>
+<rect x="735" y="356" width="240" height="100" rx="16" fill="#0a121d"/><rect x="735" y="356" width="240" height="100" rx="16" fill="url(#glass)" stroke="#ff5a72" stroke-opacity="0.7"/>
+<text x="755" y="390" class="h">Eris asks you</text>
+<text x="755" y="414" class="p">Nothing happens until</text>
+<text x="755" y="436" class="p">you allow it</text>
+<text x="708" y="506" class="p m">Every action is listed under Activity. Notes and file edits can be taken back.</text>
+</svg>

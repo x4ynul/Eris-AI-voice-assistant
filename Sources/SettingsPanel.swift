@@ -261,13 +261,14 @@ struct SettingsPanel: View {
 /// What the user allowed for longer than once, each with a button to take it back.
 struct GrantList: View {
     @ObservedObject var state: OrbState
+    var only: String? // one of them, by its place in the memory map
     @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             Text("Allowed for longer").accessibilityAddTraits(.isHeader)
             TimelineView(.periodic(from: .now, by: 30)) { _ in // one may end meanwhile
-                let valid = state.grants.filter { $0.isValid() }
+                let valid = state.grants.filter { $0.isValid() && (only == nil || BrainMap.spot($0) == only) }
                 VStack(alignment: .leading, spacing: 11) {
                     ForEach(valid) { grant in
                         HStack(alignment: .top) {
@@ -284,7 +285,7 @@ struct GrantList: View {
                         }
                     }
                     Text(failed ? "This one is over for now, but could not be removed from the disk, so it may be back after a restart." : valid.isEmpty
-                        ? "Nothing. When \(Settings.assistantName) asks to change files in a folder or to open a site, this window offers to allow it for longer."
+                        ? "Nothing. When \(Settings.assistantName) asks to change files in a folder, open a site, control an app or run a command, this window offers to allow it for longer."
                         : "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time.")
                         .font(.system(size: 11)).foregroundStyle(failed ? warning : .white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
                 }

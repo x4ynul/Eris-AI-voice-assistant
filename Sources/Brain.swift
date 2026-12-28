@@ -6,7 +6,7 @@ final class Job: Identifiable {
     let prompt: String
     let isDeep: Bool
     let started = Date()
-    let inPrivate = PrivateSession.isOn // nothing of it may be kept
+    var inPrivate = PrivateSession.isOn // nothing of it may be kept
     fileprivate(set) var isQuiet = false // it did a simple command, so there is nothing to say
     fileprivate(set) var isBackground = false
     fileprivate(set) var isResumed = false // finished in the background, and the conversation continues from it
@@ -26,6 +26,7 @@ final class Job: Identifiable {
     fileprivate var unsaid: String? // after one of those, only the last words are an answer, not those about trying again
     fileprivate(set) var hasReadPrivate = false // the calendar or email, which must not leak out
     fileprivate(set) var hasReadSecret = false // a private note
+    fileprivate var hasReadOthers = false // what was filled in may come from anywhere
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
     fileprivate var hasReadWeb = false // pages may have been written to mislead it
     fileprivate var sources = Set<Source>() // what it has read that others may have written, now or earlier in the conversation
@@ -34,6 +35,14 @@ final class Job: Identifiable {
     fileprivate var isPassedOn = false // to another AI, which happens once
     /// The user talked over this reply: `isCut` while it still arrives, then `cut` holds it. It isn't said again.
     var isCut = false, cut: String?
+    fileprivate lazy var said = prompt // what counts as the user's own words when it is checked what a step may do
+    fileprivate var mistake: String? // in a skill it wrote. It gets one chance to put it right by itself
+    fileprivate(set) var wasCorrected = false
+    fileprivate var mayTeach = false // it was asked about a skill, so it may write one
+    fileprivate(set) var isSkill = false // it stands for a skill, and has no AI of its own
+    fileprivate(set) var parent: Job? // it works for this one
+    fileprivate(set) var wasLeftAlone = false // nobody answered in time
+    var onCancel: (() -> Void)?, onAct: (() -> Void)? // before it does more than look something up
     var screen: UUID?, talk: UUID? // where its answer belongs; no talk if it must not be saved
     var answer = "" // the last thing it said, spoken when a background job finishes
 
@@ -276,6 +285,7 @@ final class Brain {
     private(set) var foreground: Job?
     private(set) var background: [Job] = [] { didSet { onBackgroundChange() } }
     private(set) var approvals: [Approval] = [] { didSet { onApprovalsChange() } } // actions waiting for the user, oldest first
+    var asking: Approval? { approvals.first { !$0.isResting } }
     var onApprovalsChange: () -> Void = {}
     var onBackgroundChange: () -> Void = {}
     var onMemoryChange: () -> Void = {}
@@ -345,16 +355,16 @@ final class Brain {
 
     /// `recent` gives the conversation so far as that AI may see it, used when there is no session to continue. `isPrivate` if it holds something from the calendar or email.
     @discardableResult
-    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
+    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
         moveToBackground()
         let job = Job(prompt: prompt, isDeep: deep)
         foreground = job
-        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, onEvent: onEvent))
+        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, onEvent: onEvent))
         return job
     }
 
     private struct Request {
-        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, onEvent: (Job, BrainEvent) -> Void
+        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, advice: String?, onEvent: (Job, BrainEvent) -> Void
     }
 
     /// Also for a second try with another AI, perhaps while the user goes on with something else.
@@ -388,9 +398,13 @@ final class Brain {
             if !files.isEmpty { context.append("Files you wrote or changed in it: " + Set(files.suffix(6)).sorted().joined(separator: ", ")) }
         }
         if !job.isBackground { spoke = provider }
-        let running = background.filter { $0 !== job && !$0.isForgotten && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
+        let running = background.filter { $0 !== job && !$0.isForgotten && !$0.isSkill && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
         if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
         if let picture { context.append(picture.note(for: provider)) }
+        if let advice = request.advice {
+            context.append(advice)
+        }
+        job.mayTeach = request.advice != nil || !job.isBackground && teaches && session != nil
         if let role = Role(prompt), !deep { context.append(role.advice) }
         if !job.isBackground { role = Role(prompt) ?? (session == nil ? nil : role) }
         if Provider.asked(in: prompt) == provider { context.append("The user asks for you, \(provider.title), by name. So this is for you: give your own view, and run no other AI") }
@@ -403,7 +417,8 @@ final class Brain {
         job.isAboutPrivate = toldPrivate
         job.hasReadFiles = sawFiles
         job.sources = sources
-        link.onEvent = { [weak self, weak link] event in
+        if job.hasReadOthers { (job.hasReadFiles, job.hasReadWeb) = (true, true); job.sources.formUnion([.web, .files]) }
+        func listen() { link.onEvent = { [weak self, weak link] event in
             guard let self, let link else { return }
             switch event {
             case .session(let id):
@@ -412,6 +427,11 @@ final class Brain {
                 return
             case .text(let text):
                 if Settings.remembers, !job.inPrivate { self.remember(text, job) }
+                if job.mayTeach {
+                    let draft = Teach.draft(in: text)
+                    if !job.isBackground { self.teaches = draft == nil && text.contains("?") } // a question back, so the answer is about the skill too
+                    if let draft { job.mistake = self.onDraft(draft.json, draft.isOnce, job, !job.sources.isEmpty) }
+                } else if !job.isBackground { self.teaches = false }
                 job.isQuiet = text.range(of: "<quiet", options: .caseInsensitive) != nil
                 let visible = Memory.visible(text, isComplete: true).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !visible.isEmpty { job.answer = visible }
@@ -439,12 +459,18 @@ final class Brain {
             case .done(let error?) where job.trouble != nil && job.trouble != .unsafe && !job.hasActed && job.streamed.isEmpty && job.answer.isEmpty && !job.isPassedOn:
                 job.isPassedOn = true
                 return self.passOn(job, from: link.provider, error, request)
+            case .done(nil) where job.mistake != nil:
+                let problem = job.mistake ?? ""
+                (job.mistake, job.wasCorrected) = (nil, true)
+                listen()
+                return link.send("[The app didn't take the skill you wrote: \(problem) Write all of it again correctly, and nothing else.]")
             case .done(let error):
                 if error == nil { Health.worked(link.provider) }
                 return self.finish(job, error, onEvent)
             }
             onEvent(job, event)
-        }
+        } }
+        listen()
         var model: String?
         if provider == .claude, !deep, Settings.model(for: .claude) == "auto" {
             // Never down within a conversation: the other model would have to read all of it again.
@@ -453,6 +479,8 @@ final class Brain {
         }
         link.send(message, picture: provider.seesPictures ? picture : nil, model: model)
     }
+    private var teaches = false // the next request answers a question about a skill
+    var onDraft: (String, Bool, Job, Bool) -> String? = { _, _, _, _ in nil } // the JSON, whether it is for once, and whether others may have written what it was made from. Returns what is wrong with it, if the AI should correct it
     private var effort = Effort.easy
     private var role: Role?
     private var size = 0 // of this conversation, in tokens
@@ -555,6 +583,7 @@ final class Brain {
             return nil
         }
         if !step.id.isEmpty { job.asked[step.id] = job.asked[step.id] ?? Date() }
+        if !step.id.isEmpty, !["WebSearch", "WebFetch", "Read", "Grep", "Glob", "Task", "Agent", "TodoWrite"].contains(step.tool) { job.onAct?() }
         if !step.id.isEmpty, let budget = job.budget, job.spent > budget * (job.isDeep ? 4 : 1) {
             let approval = Approval(job: job, concern: "go on with this", detail: "It has used about \(job.spent / 1000)K tokens: \(job.prompt)", level: .everyday, grant: nil) { [weak link] isAllowed, _ in
                 guard let link else { return }
@@ -594,12 +623,14 @@ final class Brain {
             link.answer(step, isAllowed: nil, command: Lookup.printing(Memory.answer(to: command, isPrivate: job.inPrivate)))
             return nil
         }
-        var verdict = step.id.isEmpty ? .free : Guard.verdict(step, prompt: job.prompt, afterWeb: job.hasReadWeb, afterFiles: job.hasReadFiles, afterPrivate: job.hasReadPrivate, sites: Grants.sites(isForgotten: job.isForgotten))
+        var verdict = step.id.isEmpty ? .free : Guard.verdict(step, prompt: job.said, afterWeb: job.hasReadWeb, afterFiles: job.hasReadFiles, afterPrivate: job.hasReadPrivate, sites: Grants.sites(isForgotten: job.isForgotten))
         if verdict == .boxed, !Guard.boxHolds { verdict = .ask("run a command without the box, which doesn't hold on this version of macOS") }
         if verdict == .boxed, !job.boxed.insert(command).inserted { verdict = .ask("let a command work outside my own folder") }
         let level = Guard.level(step, verdict), grant = Guard.grant(step, verdict)
         var note = ""
         if grant?.kind == .folder, let file = Guard.file(step), Grants.allowsFile(file, isForgotten: job.isForgotten) { (verdict, note) = (.free, ", as you allowed for its folder") }
+        if grant?.kind == .app, let app = grant?.place, Grants.allowsApp(app, isForgotten: job.isForgotten) { (verdict, note) = (.free, ", as you allowed for \(app)") }
+        if grant?.kind == .command, Grants.allowsCommand(command, isForgotten: job.isForgotten) { (verdict, note) = (.free, ", as you allowed for this command") }
         guard case .ask(let concern) = verdict else {
             if ["WebSearch", "WebFetch"].contains(step.tool) || command.contains(#/c[\\'"]*u[\\'"]*r[\\'"]*l/#) { job.hasReadWeb = true; hasRead(.web, job) }
             if Guard.readsFiles(step, since: began) { hasReadFiles(job) }
@@ -648,7 +679,59 @@ final class Brain {
     private func wait(for approval: Approval, already: TimeInterval = 0) {
         approvals.append(approval)
         // Nobody is there. Claude waits 15 minutes for an answer and then goes ahead, so this has to come first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(1, min(600, 840 - already))) { [weak self] in self?.reply(false, to: approval) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(1, min(600, 840 - already))) { [weak self] in
+            guard let self, self.approvals.contains(where: { $0 === approval }) else { return }
+            approval.job.wasLeftAlone = true
+            self.reply(false, to: approval)
+        }
+        if approval.job.parent != nil { onAsk() } // nobody else tells the app
+    }
+
+    // MARK: Skills
+
+    static let away = "it needed your OK while you were away"
+    var onAsk: () -> Void = {}
+    /// Whether another request would be one too many. Skills themselves don't count, only what the AI does for them.
+    var isFull: Bool { (background + [foreground].compactMap { $0 }).filter { !$0.isCut && !$0.isSkill }.count >= Settings.mode.requests }
+    /// Shows a skill among the tasks, where it can be stopped like any other.
+    func add(_ job: Job, below parent: Job?) {
+        (job.isSkill, job.isBackground, job.isForgotten, job.parent) = (true, true, true, parent)
+        background.append(job)
+    }
+    func remove(_ job: Job) {
+        decline(for: job)
+        background.removeAll { $0 === job }
+    }
+    func decline(for job: Job) { approvals.filter { $0.job === job }.forEach { reply(false, to: $0) } }
+    /// Waits for the user without a limit, because nobody else waits.
+    func ask(_ approval: Approval) {
+        approvals.append(approval)
+        onAsk()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self, weak approval] in
+            guard let self, let approval, self.approvals.contains(where: { $0 === approval }) else { return }
+            approval.isResting = true
+            self.onApprovalsChange()
+        }
+    }
+    /// The user is here again, so what waits for them is shown again.
+    func wakeApprovals() { approvals.forEach { $0.isResting = false } }
+    /// A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules.
+    func work(on prompt: String, below parent: Job, hasReadOthers: Bool, done: @escaping (String, String?) -> Void) -> Job {
+        let job = Job(prompt: prompt, isDeep: false), provider = provider(for: prompt)
+        (job.isBackground, job.isForgotten, job.parent, job.inPrivate) = (true, true, parent, parent.inPrivate)
+        if hasReadOthers { (job.said, job.hasReadOthers) = ("", true) }
+        job.onCancel = { done("", "it was stopped") }
+        background.append(job)
+        if provider.needsInternet, isOffline() {
+            background.removeAll { $0 === job }
+            done("", "I can't reach the internet")
+            return job
+        }
+        begin(job, with: provider, Request(recent: { _ in "" }, isPrivate: false, picture: nil, advice: nil) { job, event in
+            guard case .done(let error) = event else { return }
+            done(job.answer, error ?? (job.wasLeftAlone ? Self.away : nil))
+        })
+        return job
     }
 
     /// Anyone can send a message or an invitation, also one meant to trick the AI.
@@ -718,6 +801,7 @@ final class Brain {
     func cancel(_ job: Job) {
         if foreground === job { foreground = nil }
         background.removeAll { $0 === job }
+        job.onCancel?()
         job.link?.terminate()
         approvals.filter { $0.job === job }.forEach { reply(false, to: $0) }
     }
@@ -727,7 +811,7 @@ final class Brain {
         session = nil
         notes = []
         (spoke, agreed, declined) = (nil, [], [])
-        toldPrivate = false
+        (toldPrivate, teaches) = (false, false)
         (sawWindow, sawPrivate, sawSecret, sawFiles, sources, began) = (false, false, false, false, [], Date()) // not sooner: a new session still gets the conversation so far
         background.forEach { $0.isForgotten = true }
         Grants.endConversation()

@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, codex, compare, diary, files, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, talks, updates, usage, voices, wakeword
+import activity, box, brainview, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,6 +126,8 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
+    for part in (skill, forge, triggers):
+        part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
         assert memory.visible(reply, is_complete=True) == "", reply
@@ -151,6 +153,7 @@ def self_check():
             guard.check()
             permissions.check()
         win.check()
+        worker.check()  # its rules know only Windows paths
     import listener, speaker
     for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker):
         part.check()
@@ -189,7 +192,7 @@ def answers(user):
 
 
 def main():
-    from PySide6.QtCore import QObject, QTimer, Qt, Signal
+    from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Qt, Signal
     from PySide6.QtGui import QIcon
     from PySide6.QtNetwork import QLocalServer, QLocalSocket, QNetworkInformation
     from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -215,6 +218,8 @@ def main():
             self.log = []  # talks.Entry
             self.tasks = []  # running in the background
             self.notes = []  # the long-term memory
+            self.skills = []  # forge.Kept
+            self.shows_skills = False  # the user asked to see them
             self.acts, self.talks = activity.acts, talks.everything
 
     def is_offline():
@@ -252,6 +257,10 @@ def main():
             self.was_interrupted = False  # the user started talking over an answer
             self.was_called = False  # by name, not with the key or in the course of a conversation
             self.is_silent = False
+            self.question = None  # (what to do with the answer, when it was asked)
+            later = lambda seconds, action: QTimer.singleShot(int(seconds * 1000), action) if seconds else self.post(action)  # without a delay it may come from another thread
+            self.worker, self.triggers = worker.Worker(self.brain, self.timers, later), triggers.Triggers(later)
+            self.folders = QFileSystemWatcher(self.state)
 
             once = lambda action: QTimer(self.state, singleShot=True, timeout=action)
             self.hide_timer, self.close_timer = once(self.hide), once(lambda: self.popup.hide())
@@ -316,6 +325,7 @@ def main():
                 lambda reason: reason == QSystemTrayIcon.ActivationReason.Trigger and self.open_window())
             self.tray.show()
             self.apply_silent(is_starting=True)
+            self._begin_skills()
             quick.installed()  # finds the apps ahead of the first request
             if sys.platform == "win32":
                 threading.Thread(target=quick.look_for_brightness, daemon=True).start()
@@ -328,6 +338,8 @@ def main():
             for part in (self.listener, self.brain, self.speaker, self.timers):
                 part.check()
             self._check_ai()
+            if self.is_skilled:
+                self.triggers.tick()
 
         def _check_ai(self):
             """Finds out whether the AI can answer before the user needs it."""
@@ -357,6 +369,215 @@ def main():
             self.keep_ready()
             self.update_standby()
 
+        # Skills
+
+        BY_USER = "You started it"
+        is_skilled = False  # whether what was going on before has been picked up
+
+        def _begin_skills(self):
+            forge.on_failure = lambda problem: self.post(lambda: self.tell(problem))
+
+            def changed():
+                self._set("skills", forge.everything())
+                self.triggers.refresh()
+            forge.on_change = changed
+
+            def asks():
+                if self.state.phase == "idle" or self.state.phase != "asking" and not self.brain.foreground and not self.speaker.is_speaking:
+                    self.ask_for_consent()
+            self.brain.on_ask, self.brain.on_draft = asks, self._drafted
+            self.worker.say, self.worker.finished = self.tell, self._skill_finished
+            self.worker.set_silent = self.set_silent
+            self.worker.on_end = lambda run, was_stopped: self.triggers.ended(run.skill.id, was_stopped)
+            self.triggers.start = lambda kept, values, reason: self.worker.start(kept.skill, values, reason)
+            self.triggers.is_running = lambda id: any(run.skill.id == id for run in self.worker.runs)
+            self.triggers.missed = self.tell
+            self.triggers.on_folders = self._watch
+            self.folders.directoryChanged.connect(lambda folder: self.triggers.look(skill.where(folder)))
+
+            def begin():  # the window and the voice come first
+                self.is_skilled = True
+                self._set("skills", forge.everything())
+                for news in self.timers.load():
+                    self.tell(news)
+                self.worker.resume()
+                self.triggers.refresh()
+                self.triggers.resume()
+            if "--ask" not in sys.argv:
+                QTimer.singleShot(3000, begin)
+
+        def _watch(self, folders):
+            now = set(self.folders.directories())
+            if gone := now - set(folders):
+                self.folders.removePaths(list(gone))
+            if new := set(folders) - now:
+                self.folders.addPaths(list(new))
+
+        def quit(self):
+            self.worker.is_quitting = True  # what is ended now goes on after the restart
+            self.brain.cancel_all()
+
+        def _skill_finished(self, run, problem):
+            if problem:
+                return self.tell(f"I stopped “{run.skill.name}”: {problem}.")
+            if run.is_resumed:
+                return self.tell(f"I was closed in the middle of “{run.skill.name}”, and have finished it now.")
+            if run.reason != self.BY_USER or run.has_spoken:
+                return
+            self._add(Entry(False, f"Done: {run.skill.name}."))
+            if (self.state.phase == "idle" or self.state.phase == "thinking" and not self.brain.foreground) and not self.is_listening:
+                self.show("idle", "Done")
+                self.settle(1200)
+
+        def _skill(self, words, typed=False):
+            """Something about skills that needs no AI, or needs it in a certain form."""
+            if self.question:
+                (go_on, at), self.question = self.question, None
+                said = wakeword.words(words)
+                if said in ("no", "nothing", "never mind", "nevermind", "cancel", "forget it", "leave it", "no thanks", "no thank you"):
+                    return self._reply(words, "All right, I left it.")
+                # Another request instead of an answer.
+                is_other = teach.is_taken(said) or teach.wish(words) or re.match(r"(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b", words, re.I)
+                if time.monotonic() - at < 120 and not is_other:
+                    go_on(words)
+                    return True
+            wish = teach.wish(words)
+            if not wish:
+                return False
+            kind, *given = wish
+            kept = forge.by_id(given[0]) if kind in ("run", "delete", "turn", "rehearse") else None
+            if kind == "run":
+                self.run_skill(kept, given[1], words, typed)
+            elif kind == "learn":
+                self._propose(given[0], words)
+            elif kind == "remember":
+                return self._remember(words, given[0], typed)
+            elif kind in ("design", "plan"):
+                around = f" {wakeword.words(words)} "
+                named = [one.skill for one in forge.everything() if f" {wakeword.words(one.skill.name)} " in around]
+                return self.ask(words, typed, advice=teach.instructions(kind, max(named, key=lambda one: len(one.name), default=None)))
+            elif kind == "show":
+                if not forge.everything():
+                    return self._reply(words, "I haven't learned any skills yet. Teach me one, like: when I say movie time, dim the screen and turn on silent mode.")
+                self._fall_silent()
+                self.stop()
+                self.open_window()
+                self._set("shows_skills", True)
+            elif kind == "delete":
+                self._fall_silent()
+
+                def answered(is_allowed, span):
+                    if is_allowed and forge.delete(kept.id):
+                        self.tell(f"“{kept.skill.name}” is gone.")
+                self._put(thinking.Job(words, False), f"delete the skill “{kept.skill.name}”", kept.skill.words, answered)
+                self.ask_for_consent()
+            elif kind == "turn":
+                forge.turn(kept.id, given[1])
+                return self._reply(words, f"“{kept.skill.name}” is {'on' if given[1] else 'off'}.")
+            else:
+                self._add(Entry(True, words), Entry(False, f"This is what “{kept.skill.name}” would do now:\n{worker.rehearsal(kept.skill)}"))
+                self._fall_silent()
+                self.report("Nothing was done. What it would do now is in the conversation.")
+            return True
+
+        def _reply(self, words, reply):
+            self._fall_silent()
+            self._add(Entry(True, words), Entry(False, reply))
+            self.report(reply)
+            return True
+
+        def _put(self, job, concern, detail, answered, level=2):
+            approval = guard.Approval(job, concern, detail, answered, level)
+            approval.is_about_note = True
+            self.brain.ask_user(approval)
+
+        def _remember(self, words, name, typed):
+            found = teach.lately()
+            if not found:
+                return self._reply(words, "I haven't done anything in the last hour that I could remember.")
+            heard, did = found
+            steps = teach.steps(heard)
+            if not steps:
+                return self.ask(words, typed, advice=teach.instructions("remember", did=did))
+
+            def named(said):
+                name = memory.clean(said)
+                self._propose(skill.Skill(skill.capital(name), steps, phrases=[] if teach.problem(name) else [name]), words)
+            if name:
+                named(name)
+                return True
+            self._reply(words, "What should I call it?")
+            self.question = named, time.monotonic()
+            self.keep_talking = not typed and not self.is_silent
+            return True
+
+        def run_skill(self, kept, values, heard, typed):
+            self._fall_silent()
+            name = kept.skill.name
+            if not kept.is_ready:
+                return self.report(f"“{name}” is switched off." if kept.is_approved else f"“{name}” isn't approved yet. Look at its steps under Skills in the command centre first.")
+            if missing := next((one for one in kept.skill.inputs if one.name not in values and one.value is None), None):
+                self.report(missing.question or f"Which {missing.name}?")
+                self.question = lambda said: self.run_skill(kept, {**values, missing.name: said.strip(" .!?")}, said, typed), time.monotonic()
+                self.keep_talking = not typed and not self.is_silent
+                return
+            self._add(Entry(True, heard))
+            self.show("thinking", name)
+            if problem := self.worker.start(kept.skill, values, self.BY_USER):
+                return self.report(problem)
+
+            def leave():  # a long one goes on in the background
+                if self.state.phase == "thinking" and not (self.brain.foreground or self.is_listening or self.speaker.is_speaking):
+                    self.settle(0)
+            QTimer.singleShot(2000, leave)
+
+        def _propose(self, new, heard, is_doubtful=False, job=None):
+            """Shows a new skill with all of its steps. It is saved if the user allows it, and not before."""
+            if not job:
+                self._fall_silent()
+                self._add(Entry(True, heard))
+            if privacy.is_on:
+                return self.report("This is a private session, so I can't keep a skill.")
+            if problem := new.problem or teach.clash(new):
+                self.brain.tell(f"The app didn't take the skill: {problem}")
+                return self.tell(f"I can't save that skill yet: {problem}")
+            old = forge.by_id(new.id)
+            is_same = old and old.skill.name == new.name
+            detail = (("This changes a skill you have.\n" if is_same else f"This replaces your skill “{old.skill.name}”.\n") if old else "") + (self.DOUBTFUL if is_doubtful else "") + new.words
+
+            def answered(is_allowed, span):
+                activity.add(heard, "Saved a skill" if is_allowed else "Held back: a new skill", new.name, is_held=not is_allowed, level=2)
+                if is_allowed and forge.save(new, "ai" if job else "you", is_approved=True):
+                    self.brain.tell(f"The user approved the skill “{new.name}”, and the app saved it")
+                    self.tell("Learned. " + (f"Say “{new.phrases[0]}” to start it." if new.phrases else f"It starts {new.starts[0]}." if new.starts else f"Say “run {new.name}” to start it."))
+            self._put(job or thinking.Job(heard, False), f"{'change' if is_same else 'save'} the skill “{new.name}”" if is_same or not old else f"replace the skill “{old.skill.name}” with “{new.name}”", detail, answered)
+            if not job:
+                self.ask_for_consent()
+        DOUBTFUL = "It was made after reading pages, files or messages, so look at it closely.\n"
+
+        def _drafted(self, text, is_once, job, is_doubtful):
+            """The AI wrote a skill, or split a task into parts."""
+            try:
+                new = skill.read(text)
+            except skill.Problem as problem:
+                if not job.was_corrected:
+                    return str(problem)
+                self.brain.tell(f"The app didn't take the skill you wrote: {problem} Write it again correctly if the user still wants it")
+                return self.tell(f"I made a mistake in that skill: {problem} Say “try again” and I'll correct it.")
+            if not is_once:
+                return self._propose(new, job.prompt, is_doubtful, job)
+
+            def answered(is_allowed, span):  # agreed to as a plan: whatever would need an OK still does
+                if is_allowed and (problem := self.worker.start(new, reason=job.prompt, is_approved=False)):
+                    self.tell(problem)
+            self._put(job, f"start these {len(new.steps)} parts", (self.DOUBTFUL if is_doubtful else "") + new.words, answered, level=1)
+
+        def _offer_skill(self, words):
+            """After the same request for the third time."""
+            if forge.is_habit(words):
+                QTimer.singleShot(1000, lambda: self.announcements.append(
+                    "By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill."))
+
         def begin(self):
             """The first-launch questions have been answered."""
             settings.put("onboarded", True)
@@ -374,10 +595,13 @@ def main():
             self.speaker.say(hello)
 
         def open_window(self):
+            self.brain.wake_approvals()
             self.popup.hide()  # one orb at a time
             self.window.showNormal()
             self.window.raise_()
             self.window.activateWindow()
+            if self.state.phase == "idle":
+                self.ask_for_consent()
 
         def _set(self, name, value):
             setattr(self.state, name, value)
@@ -392,7 +616,7 @@ def main():
             self._level(level)
 
         def _tasks_changed(self):
-            self._set("tasks", list(self.brain.background))
+            self._set("tasks", [job for job in self.brain.background if not job.parent])
 
         def refresh_notes(self):
             self._set("notes", memory.everything())
@@ -477,6 +701,7 @@ def main():
                 if not on:
                     activity.end_private()
                     activity.forget_errors()
+                self.triggers.refresh()
                 self.show("idle", "This is a private session. I'll keep nothing of it." if on else "The private session is over, and nothing of it was kept.")
                 self.settle(3000)
             self.private_action.setChecked(on)
@@ -510,9 +735,8 @@ def main():
 
         def ask_for_consent(self):
             """Shows the oldest action that needs consent. Returns False if there is none, or the user is busy talking."""
-            if self.is_listening or self.is_teaching or not self.brain.approvals:
+            if self.is_listening or self.is_teaching or not (approval := self.brain.asking):
                 return False
-            approval = self.brain.approvals[0]
             if approval.is_about_note and (self.rings or self.announcements):
                 return False  # the answer comes first
             if self.asked is not approval or self.state.phase != "asking":
@@ -536,11 +760,11 @@ def main():
 
         def _approvals_changed(self):
             """Answered, cancelled or too late: go on with what was happening."""
-            if self.is_stopping or self.state.phase != "asking" or self.brain.approvals and self.brain.approvals[0] is self.asked:
+            if self.is_stopping or self.state.phase != "asking" or self.brain.asking and self.brain.asking is self.asked:
                 return
             self._stop_confirming()
             self.speaker.stop()
-            if self.brain.foreground and not self.brain.approvals:
+            if self.brain.foreground and not self.brain.asking:
                 self.show("thinking", self.brain.foreground.prompt)
             else:
                 self.settle(0)
@@ -566,9 +790,9 @@ def main():
 
         def _refused(self, words):
             """"No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again."""
-            if not self.brain.approvals:
+            if not (approval := self.brain.asking):
                 return False
-            approval, said = self.brain.approvals[0], wakeword.remainder(words)
+            said = wakeword.remainder(words)
             if said in ("no", "nope", "no thanks", "no thank you", "don t", "dont", "do not", "no don t", "no dont", "don t do that", "don t do it", "leave it",
                         "not now", "deny"):
                 self.brain.reply(False, approval)
@@ -680,6 +904,7 @@ def main():
 
         def _warm(self):
             """Gets the AI and the voice ready while the user is still talking."""
+            self.brain.wake_approvals()
             self.brain.warm()
             if not self.is_silent:
                 self.speaker.warm()
@@ -721,11 +946,11 @@ def main():
             if self.was_called:
                 words = wakeword.corrected(words)
             activity.reached("transcript")
-            if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.approvals and not self.is_silent:
+            if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.asking and not self.is_silent:
                 self._answer_call()
             elif not words:
                 self.state.deep_next = False
-                if self.brain.approvals:
+                if self.brain.asking:
                     self.settle()
                 elif not self.announcements and not self.rings and self.brain.foreground:
                     self.show("thinking", self.brain.foreground.prompt)
@@ -734,12 +959,12 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words) or self._quick(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
                 self.settle(0)  # "Stop it, Tom" silences it, but was meant for someone else
-            elif self.was_called and not wakeword.is_in(words) and len(wakeword.words(words).split()) <= 2 and not self.brain.approvals and not self.is_silent:
+            elif self.was_called and not wakeword.is_in(words) and len(wakeword.words(words).split()) <= 2 and not self.brain.asking and not self.is_silent:
                 self._answer_call()  # it woke her, so it was the name, only spelled differently in the end
             elif self._look(words):
                 return
@@ -759,10 +984,11 @@ def main():
 
         def typed(self, words):
             """Returns False if the request was turned down."""
+            self.brain.wake_approvals()
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -779,6 +1005,8 @@ def main():
                     break
                 outcomes.append(outcome)
             self._fall_silent()
+            if len(commands) > 1:
+                self._offer_skill(words)
             is_spoken = any(spoken for _, spoken in outcomes)
             said = [caption for caption, spoken in outcomes if spoken or not is_spoken][-1]
             activity.reached("done", is_end=not is_spoken)
@@ -798,7 +1026,7 @@ def main():
             def leave():
                 if self.state.phase != "idle" or self.state.caption != said:
                     return
-                if self.brain.foreground and not self.brain.approvals:
+                if self.brain.foreground and not self.brain.asking:
                     self.show("thinking", self.brain.foreground.prompt)
                 else:
                     self.settle(0)
@@ -856,9 +1084,10 @@ def main():
             halt = wakeword.halt(words)
             if not halt:
                 return False
+            self.question = None
             job, (kind, which) = self.brain.foreground, halt
             # While it is talking, just "stop" is about the talking. Work in the background goes on, and the user is told.
-            is_hush = (kind == "everything" and self.was_interrupted and not self.brain.approvals
+            is_hush = (kind == "everything" and self.was_interrupted and not self.brain.asking
                        and not re.search(r"\b(everything|all|abort|kill)\b", words, re.I))
             if kind == "everything" and not is_hush:
                 self.stop_everything()
@@ -936,17 +1165,16 @@ def main():
                 self.listener.stop()
             self.keep_talking = False
 
-        def ask(self, words, typed=False, picture=None):
+        def ask(self, words, typed=False, picture=None, advice=None):
             """Returns False if the request was turned down."""
             self._fall_silent()
-            running = [job for job in (self.brain.foreground, *self.brain.background) if job and not job.is_cut]  # one that was talked over is over
-            if len(running) >= settings.mode()["requests"]:
+            if self.brain.is_full:
                 return self._refuse(words, typed, settings.mode()["refusal"])
             if ai.needs_internet(self.brain.provider_for(words)) and is_offline() and not self.brain.can_stay_here():
                 return self._refuse(words, typed, "I can't reach the internet right now.")
             if not self.is_silent:
                 self.speaker.warm()
-            if talks.is_old() and not (self.brain.foreground or self.brain.background or self.brain.approvals):
+            if talks.is_old() and not (self.brain.foreground or any(not job.is_skill for job in self.brain.background) or self.brain.asking):
                 self._clear_log()  # the old conversation stays in the list
             log = list(self.state.log)
             is_private = any(entry.is_private for entry in self.state.log)
@@ -954,7 +1182,9 @@ def main():
             deep = self.state.deep_next or thinking.asks_for_deep_dive(words)
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
-            job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture)
+            job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice)
+            if not advice and not picture:
+                self._offer_skill(words)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
             self._step_aside(job, 15000)
             return True
@@ -1004,7 +1234,7 @@ def main():
                 job.streamed, job.spoken = "", 0
             elif kind == "tool":
                 # Only long work shows its steps.
-                if not (job.is_background or self.is_listening or self.speaker.is_speaking or self.brain.approvals) and time.monotonic() - job.started > 8:
+                if not (job.is_background or self.is_listening or self.speaker.is_speaking or self.brain.asking) and time.monotonic() - job.started > 8:
                     self.show("thinking", value)
             elif kind == "trouble":
                 pass
@@ -1160,7 +1390,7 @@ def main():
             for timer in (self.charge_timer, self.fire_timer, self.quiet_timer):
                 timer.stop()
             self.is_listening = self.is_teaching = self.keep_talking = self.state.deep_next = False
-            self.dictated = None
+            self.question = self.dictated = None
             self.looking += 1
             self.announcements.clear()
             self.listener.stop()
@@ -1241,7 +1471,7 @@ def main():
     app = App()
     log.add("opened")
     server.newConnection.connect(lambda: (server.nextPendingConnection().close(), app.open_window()))
-    qt.aboutToQuit.connect(lambda: (app.brain.cancel_all(), settings.flush(), files.finish(), diary.clean_up(), log.add("closed")))
+    qt.aboutToQuit.connect(lambda: (app.quit(), settings.flush(), files.finish(), diary.clean_up(), log.add("closed")))
     diary.clean_up()  # after a crash
     if "--ask" in sys.argv[:-1]:
         app.start_listening()
@@ -1261,6 +1491,7 @@ if __name__ == "__main__":
         if shared.exists():
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
+            forge.check_shared(shared / "skills.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

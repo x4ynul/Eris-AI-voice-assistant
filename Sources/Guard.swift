@@ -22,6 +22,7 @@ final class Approval: Identifiable {
     /// A note that doesn't fit under the orb is only allowed in the command centre, where all of it can be read.
     var isLong: Bool { isAboutNote && detail.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2FF ? 2 : 1) } > 150 }
     var wasAnnounced = false
+    var isResting = false // nobody came, so it is off the screen until the user is back
     var shownAt: Date? // on screen, so that holding the key can mean it
     private var answer: ((Bool, Span?) -> Void)?
 
@@ -111,10 +112,26 @@ enum Guard {
     static func grant(_ step: Step, _ verdict: Verdict) -> Grant? {
         guard case .ask(let concern) = verdict, level(step, verdict) != .serious else { return nil }
         if concern == opensSite { return site(step).map { Grant(kind: .site, place: $0) } }
+        if step.tool == "Bash" {
+            let command = step.input["command"] ?? ""
+            if controlsApp.contains(concern) { return app(command).map { Grant(kind: .app, place: $0) } }
+            // Word for word, so it has to say all of what it does.
+            return level(step, verdict) == .files && command.count <= 300 && !command.contains(#/[*?\[$`\n]/#) && Memory.shown(command) == command ? Grant(kind: .command, place: command) : nil
+        }
         guard [replaces, changesAfterWeb].contains(concern), let file = file(step) else { return nil }
         let folder = (file as NSString).deletingLastPathComponent
         return folder.lowercased().hasPrefix(home.lowercased() + "/") ? Grant(kind: .folder, place: folder) : nil // the home folder itself would be nearly everything
     }
+    private static let controlsApp = ["control an app after reading web pages", "control an app after reading your files"]
+    /// The only app a script controls, if nothing else about it needs an OK. None that could send on what was read, such as a browser or a chat.
+    private static func app(_ command: String) -> String? {
+        guard verdict(Step(id: "1", tool: "Bash", input: ["command": command]), frontmost: "") == .free, !command.contains(#/https?:|\burl\b|javascript/#.ignoresCase()) else { return nil }
+        let named = Set(command.matches(of: #/\b(?:app|application|process)\s+"([^"]+)"/#.ignoresCase()).map { String($0.1) })
+        guard named.count == 1, let app = named.first, app.count <= 60, app.lowercased() != "system events", reach(app.lowercased()) == nil,
+              !app.contains(#/safari|chrome|firefox|brave|edge|opera|arc|browser|finder|mail|outlook/#.ignoresCase()) else { return nil }
+        return app
+    }
+
     /// The one that a step writes.
     static func file(_ step: Step) -> String? {
         guard ["Write", "Edit", "MultiEdit", "NotebookEdit"].contains(step.tool) else { return nil }
@@ -411,8 +428,8 @@ enum Guard {
             return afterWeb || paths.contains { isPrivate($0) || program.hasSuffix("touch") && exists($0) } ? .ask("change your files") : .free
         case "mv", "cp":
             if paths.allSatisfy(isOwn) { return nil }
-            if afterWeb { return .ask("move or copy files after reading web pages") }
             if paths.contains(where: { isPrivate($0) || holdsSecrets($0) }) { return .ask("move or copy settings or private files") }
+            if afterWeb { return .ask("move or copy files after reading web pages") }
             // What is in its own folder, it may delete.
             if program.hasSuffix("mv"), let target = paths.last, isOwn(target) { return .ask("move your files into my own folder") }
             // A pattern may only stand for files in a named folder, or it could mean a private place.
@@ -710,9 +727,11 @@ enum Guard {
     private static func isPrivate(_ path: String) -> Bool {
         let isOwn = isOwn(path), path = folded(path), home = folded(home)
         guard path.hasPrefix(home + "/") else { return !path.hasPrefix("/private/tmp/") && !path.hasPrefix("/tmp/") && !path.hasPrefix("/volumes/") }
-        let rest = path.dropFirst(home.count)
+        let rest = path.dropFirst(home.count) + "/" // the folder itself, too
         return rest.contains("/.") || rest.hasPrefix("/library/") || rest.hasPrefix("/applications/") || rest.hasPrefix("/eris/") && !isOwn
     }
+    /// The user's own files, where a skill may move things.
+    static func isOrdinary(_ path: String) -> Bool { !isPrivate(path) && !isSecret(path) && path.split(separator: "/").count > home.split(separator: "/").count }
     /// Going through these folders would also open what is private, without naming it. The whole disk is also under /System/Volumes.
     private static func leadsToSecrets(_ folder: String) -> Bool {
         let place = (folder == "/" ? "" : folded(folder)) + "/", home = folded(home) + "/"
@@ -727,7 +746,7 @@ enum Guard {
     }
     private static func holdsSecrets(_ text: String) -> Bool {
         // With Swift's own idea of a word, ".env.local" would be a single one.
-        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|\/eris\/memory\b|application support\/eris(?:\/conversations|\/activity|\/undo|\/memory|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
+        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|\/eris\/memory\b|application support\/eris(?:\/conversations|\/activity|\/undo|\/memory|\/forge|\/permissions|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
     }
     /// A long query can carry away what was read before.
     private static func carriesData(_ url: String) -> Bool { url.contains("$") || (url.firstIndex(of: "?").map { url[$0...].count } ?? 0) > 200 || url.count > 600 }

@@ -127,7 +127,9 @@ enum Activity {
     }
     static func finishWriting() { writing.sync {} }
 
+    static var isChecking = false // then nothing is written down
     static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, undo: Undo? = nil) {
+        let isPrivate = isPrivate || isChecking
         let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil)
         self.undo[act.id] = undo
         all.append(act)

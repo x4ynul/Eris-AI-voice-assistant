@@ -41,7 +41,7 @@ enum Settings {
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "readCalendar": false, "readMail": false, "findUpdates": true, "showChat": true, "showSettings": false,
+        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
     ]
     static let store: UserDefaults = {
@@ -83,6 +83,7 @@ enum Settings {
     static var savesTalks: Bool { store.bool(forKey: "saveTalks") }
     /// Whether what is said now may be saved.
     static var keepsTalks: Bool { savesTalks && !PrivateSession.isOn }
+    static var suggestsSkills: Bool { store.bool(forKey: "suggestSkills") }
     static var readsCalendar: Bool { store.bool(forKey: "readCalendar") }
     static var readsMail: Bool { store.bool(forKey: "readMail") }
     static var effort: String { string("effort") }

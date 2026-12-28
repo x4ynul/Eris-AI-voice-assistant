@@ -140,6 +140,11 @@ def draw_icon(p, name, area, color):
     elif name == "up":
         line((10, 16), (10, 4.5))
         line((5.5, 9), (10, 4.5), (14.5, 9))
+    elif name == "wand":
+        line((4, 16), (12.5, 7.5))
+        for x, y in ((15.5, 4.5), (8, 4), (16, 11)):
+            line((x - 1.7, y), (x + 1.7, y))
+            line((x, y - 1.7), (x, y + 1.7))
     elif name == "sparkle":
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(color)

@@ -2,7 +2,7 @@
 import os, queue, re, subprocess, sys, threading, time
 from datetime import datetime
 from pathlib import Path
-import activity, box, codex, diary, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, usage, wakeword
+import activity, box, codex, diary, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, usage, wakeword
 import provider as ai
 
 BREAK = 15 * 60  # an old conversation costs tokens on every turn, so start fresh after a break
@@ -128,6 +128,14 @@ class Job:
         self.is_cut, self.cut = False, None
         self.boxed, self.unsaid = set(), None  # commands that ran in the box, and what was said since: the last of it counts, not each try
         self.screen = self.talk = None  # where its answer belongs; no talk if it must not be saved
+        self.may_teach = False  # it was asked about a skill, so it may write one
+        self.mistake, self.was_corrected = None, False  # in a skill it wrote. It gets one chance to put it right by itself
+        self.is_skill = False  # it stands for a skill, and has no AI of its own
+        self.parent = None  # it works for this one
+        self.has_read_others = False  # what was filled in may come from anywhere
+        self.said = prompt  # what counts as the user's own words when it is checked what a step may do
+        self.was_left_alone = False  # nobody answered in time
+        self.on_cancel = self.on_act = lambda: None  # before it does more than look something up
 
 
 class Link:
@@ -313,6 +321,9 @@ class Link:
         handler(kind, value)
 
 
+AWAY = "it needed your OK while you were away"
+
+
 class Brain:
     def __init__(self, post):
         self._post = post  # runs a function on the main thread
@@ -328,6 +339,9 @@ class Brain:
         self._told_private = False  # the user said something private
         self._spoke = None  # the AI that answered last
         self.is_offline = lambda: False
+        self.on_draft = lambda json, is_once, job, is_doubtful: None  # a skill that the AI wrote. Returns what is wrong with it, if the AI should correct it. is_doubtful if others may have written what it was made from
+        self.on_ask = lambda: None  # something waits for the user that no request on screen tells about
+        self._teaches = False  # the next request answers a question about a skill
         self._size = 0  # of this conversation, in tokens
         self._role = None
         self._effort = routing.EASY  # the most this conversation has needed
@@ -480,24 +494,91 @@ class Brain:
         now = time.monotonic()
         # Nobody is there. Claude waits 15 minutes for an answer and then goes ahead, so this has to come first.
         for approval in [a for a in self.approvals if now - a.asked_at > a.patience]:
+            approval.job.was_left_alone = True
             self.reply(False, approval)
+        for approval in [a for a in self.approvals if a.patience == float("inf") and not a.is_resting and now - a.rests_from > 600]:
+            approval.is_resting = True
+            self.on_approvals_change()
         for job in filter(None, [self.foreground, *self.background]):
-            if not any(a.job is job and not a.is_about_note for a in self.approvals):
+            if job.link and not any(a.job is job and not a.is_about_note for a in self.approvals):
                 job.link.check()
         rest = settings.mode()["ai"]  # the conversation goes on in a new connection, until it is stale
         if self._link and not self.foreground and now - self._last_used > rest and now - self._link.last_output > rest:
             self._link.close()
             self._link = None
 
-    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None):
+    @property
+    def asking(self):
+        """What the user should see now."""
+        return next((a for a in self.approvals if not a.is_resting), None)
+
+    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
-        from the calendar or email. picture is (JPEG, app, its text or None)."""
+        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
-        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture)
+        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice)
         return job
 
-    def _begin(self, job, provider, recent, on_event, is_private, picture):
+    # Skills
+
+    @property
+    def is_full(self):
+        """Whether another request would be one too many. Skills themselves don't count, only what the AI does for them. One that was talked over is over."""
+        return sum(not (job.is_cut or job.is_skill) for job in (self.foreground, *self.background) if job) >= settings.mode()["requests"]
+
+    def add(self, job, parent):
+        """Shows a skill among the tasks, where it can be stopped like any other."""
+        job.is_skill = job.is_background = job.is_forgotten = True
+        job.parent = parent
+        self.background.append(job)
+        self.on_background_change()
+
+    def remove(self, job):
+        self.decline(job)
+        if job in self.background:
+            self.background.remove(job)
+            self.on_background_change()
+
+    def decline(self, job):
+        for approval in [a for a in self.approvals if a.job is job]:
+            self.reply(False, approval)
+
+    def ask_user(self, approval):
+        """Waits without a limit, because nobody else waits."""
+        approval.patience = float("inf")
+        self.approvals.append(approval)
+        self.on_approvals_change()
+        self.on_ask()
+
+    def wake_approvals(self):
+        """The user is here again, so what waits for them is shown again."""
+        for approval in self.approvals:
+            if approval.is_resting:
+                approval.is_resting, approval.was_announced, approval.rests_from = False, False, time.monotonic()
+
+    def work(self, prompt, parent, has_read_others, done):
+        """A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules. done gets the answer and what went wrong."""
+        job, provider = Job(prompt, False), self.provider_for(prompt)
+        job.is_background = job.is_forgotten = True
+        job.parent, job.in_private = parent, parent.in_private
+        job.on_cancel = lambda: done("", "it was stopped")
+        if ai.needs_internet(provider) and self.is_offline():
+            done("", "I can't reach the internet")
+            return job
+        if has_read_others:  # what was filled in may come from anywhere
+            job.said, job.has_read_others = "", True
+        self.background.append(job)
+
+        def on_event(job, kind, value):
+            if kind == "ask":
+                self.on_ask()
+            elif kind == "done":
+                done(job.answer, value or (AWAY if job.was_left_alone else None))
+        self._begin(job, provider, lambda provider: "", on_event, False, None)
+        return job
+
+    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None):
         """Also for a second try with another AI, perhaps while the user goes on with something else."""
         prompt, deep = job.prompt, job.is_deep
         if not job.in_private:
@@ -533,12 +614,16 @@ class Brain:
                 context.append("Files you wrote or changed in it: " + ", ".join(sorted(set(made[-6:]))))
         if not job.is_background:
             self._spoke = provider
-        if running := [j.prompt for j in self.background if j is not job and not j.is_forgotten and
+        if running := [j.prompt for j in self.background if j is not job and not j.is_forgotten and not j.is_skill and
                        (is_local or j.link.company == ai.company(provider) or not j.is_about_private)]:
             context.append("Still running in the background: " + "; ".join(running))
 
         if picture:
             context.append(look.note(picture, provider))
+
+        if advice:
+            context.append(advice)
+        job.may_teach = bool(advice) or not job.is_background and self._teaches and has_session
 
         if (role := routing.role(prompt)) and not deep:
             context.append(routing.ADVICE[role])
@@ -552,7 +637,10 @@ class Brain:
         job.has_read_web, job.has_read_private = self._saw_window or self._saw_private, self._saw_private
         job.has_read_files, job.has_read_outside, job.has_read_secret = self._saw_files, self._saw_outside, self._saw_secret
         job.sources = set(self._sources)
-        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture), on_event, picture)
+        if job.has_read_others:
+            job.has_read_web = job.has_read_files = job.has_read_outside = True
+            job.sources |= {"web", "files"}
+        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice), on_event, picture)
         link.on_event = lambda kind, value: self._receive(job, kind, value, on_event, pass_on)
         model = None
         if provider == "claude" and not deep and settings.get("claudeModel") == "auto":
@@ -603,6 +691,11 @@ class Brain:
                 value += problem
                 on_event(job, "delta", problem)
             job.is_quiet = "<quiet" in value.lower()
+            draft = teach.draft(value) if job.may_teach else None
+            if not job.is_background:
+                self._teaches = job.may_teach and not draft and "?" in value
+            if draft:
+                job.mistake = self.on_draft(*draft, job, bool(job.sources))
             value = memory.visible(value, is_complete=True).strip()
             job.answer = value or job.answer
             if job.boxed:
@@ -611,6 +704,10 @@ class Brain:
         elif kind == "delta" and job.boxed:
             return
         elif kind == "done":
+            if job.mistake and not value:
+                problem, job.mistake, job.was_corrected = job.mistake, None, True
+                link.on_event = lambda kind, value: self._receive(job, kind, value, on_event)
+                return link.send(f"[The app didn't take the skill you wrote: {problem} Write all of it again correctly, and nothing else.]")
             if not value:
                 health.worked(link.provider)
             elif pass_on and job.trouble not in (None, "unsafe") and not (job.has_acted or job.streamed or job.answer or job.was_passed_on):
@@ -655,6 +752,8 @@ class Brain:
 
     def _check(self, step, job, link):
         """Records an action, and holds it if it needs the user's consent."""
+        if step.id and step.tool not in ("WebSearch", "WebFetch", "Read", "Grep", "Glob", "Task", "Agent", "TodoWrite"):
+            job.on_act()
         if step.id and job.is_saving:
             return link.answer(step, False, reason=SAVING)
         already = time.monotonic() - job.asked.setdefault(step.id, time.monotonic()) if step.id else 0
@@ -690,11 +789,13 @@ class Brain:
             activity.add(job.prompt, "Read a note", command, level=2, is_private=job.in_private)
             return link.answer(step, None, diary.printing(memory.answer(command, job.in_private)))
         try:
-            concern = guard.verdict(step, job.prompt, job.has_read_web, job.has_read_private, after_files=job.has_read_files, sites=permissions.sites(job.is_forgotten)) if step.id else None
+            concern = guard.verdict(step, job.said, job.has_read_web, job.has_read_private, after_files=job.has_read_files, sites=permissions.sites(job.is_forgotten)) if step.id else None
             reads_files = guard.reads_files(step, self._began)
             level, grant, note = guard.level(step, concern), guard.grant(step, concern), ""
             if grant and grant.kind == "folder" and permissions.allows_file(guard.file(step), job.is_forgotten):
                 concern, note = None, ", as you allowed for its folder"
+            if grant and grant.kind in ("app", "command") and permissions.allows(grant, job.is_forgotten):
+                concern, note = None, f", as you allowed for {grant.place.title() if grant.kind == 'app' else 'this command'}"
             # What was read could be carried into the box, and Windows was not made to keep that in. Then the user decides, as without a box.
             has_read = job.has_read_web or job.has_read_outside or job.has_read_private
             is_boxed = concern == guard.UNKNOWN and step.tool == "PowerShell" and not has_read and command not in job.boxed and box.takes(command)
@@ -855,9 +956,10 @@ class Brain:
         if job in self.background:
             self.background.remove(job)
             self.on_background_change()
-        job.link.terminate()
-        for approval in [a for a in self.approvals if a.job is job]:
-            self.reply(False, approval)
+        job.on_cancel()
+        if job.link:
+            job.link.terminate()
+        self.decline(job)
 
     def new_conversation(self):
         if self.foreground:
@@ -868,14 +970,14 @@ class Brain:
         self._began = time.time()
         self._sources = set()
         permissions.end_conversation()
-        self._told_private = False
+        self._told_private = self._teaches = False
         self._saw_window = self._saw_private = self._saw_secret = self._saw_files = self._saw_outside = False  # not sooner: a new session still gets the conversation so far
         for job in self.background:
             job.is_forgotten = True
 
     def cancel_all(self):
         jobs = [job for job in (self.foreground, *self.background) if job]
-        links = [self._link, *(job.link for job in jobs)]
+        links = [self._link, *(job.link for job in jobs if job.link)]
         for job in jobs:
             self.cancel(job)
         if self._link:

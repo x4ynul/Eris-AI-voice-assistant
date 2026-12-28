@@ -68,6 +68,23 @@ def windows():
     return found
 
 
+class _Entry(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("process", wintypes.DWORD), ("heap", c_void_p), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                ("parent", wintypes.DWORD), ("priority", ctypes.c_long), ("flags", wintypes.DWORD), ("name", ctypes.c_wchar * 260)]
+
+
+def programs():
+    """All that run right now, such as {"chrome", "spotify"}, also those without a window."""
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snapshot, entry, found = kernel32.CreateToolhelp32Snapshot(2, 0), _Entry(size=ctypes.sizeof(_Entry)), set()  # TH32CS_SNAPPROCESS
+    more = kernel32.Process32FirstW(wintypes.HANDLE(snapshot), byref(entry))
+    while more:
+        found.add(ntpath.splitext(entry.name)[0].lower().replace(" ", ""))
+        more = kernel32.Process32NextW(wintypes.HANDLE(snapshot), byref(entry))
+    kernel32.CloseHandle(wintypes.HANDLE(snapshot))
+    return found
+
+
 def close(window):
     """Asks it to close, so it can still ask about unsaved work."""
     return bool(user32.PostMessageW(wintypes.HWND(window), 0x10, 0, 0))  # WM_CLOSE
@@ -174,6 +191,7 @@ class Speakers:
 def check():
     """On a real Windows PC. Changes nothing, and makes no sound."""
     assert isinstance(program_of(front_window()), str) and isinstance(windows(), list)
+    assert any(name.startswith("python") for name in programs())
     pixels, width, height = picture(0, 0, 40, 30)
     assert (len(pixels), width, height) == (4800, 40, 30)
     try:

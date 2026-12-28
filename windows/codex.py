@@ -227,6 +227,7 @@ def _shell(command):
 def _run(command, timeout, started):
     limit = min(max(timeout or 120_000, 1000), 600_000) / 1000
     try:
+        os.makedirs(guard.WORKSPACE, exist_ok=True)
         process = subprocess.Popen(_shell(command), cwd=guard.WORKSPACE, env={**os.environ, "PATH": ai.search_path()}, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=ai.HIDDEN)
     except (OSError, ValueError):

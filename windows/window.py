@@ -9,6 +9,7 @@ import activity, compare, health, memory, permissions, privacy, routing, service
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
+from skillsview import SkillsView
 from orb import PRESETS, Caption, Orb, phase_color, tint
 from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
                    painter_for, row, scrolling, sheet, text, white)
@@ -229,6 +230,7 @@ class GrantList(Card):
     def __init__(self, app):
         super().__init__()
         self.app, self._seen, self._failed = app, None, False
+        self.only = None  # one permission, instead of all
         self.column.addWidget(text("Allowed for longer"))
         self.lines = column(spacing=11)
         self.column.addLayout(self.lines)
@@ -239,7 +241,7 @@ class GrantList(Card):
         self._refresh()
 
     def _refresh(self):
-        grants = permissions.valid()
+        grants = [one for one in permissions.valid() if self.only in (None, one)]
         if grants == self._seen:
             return
         self._seen = grants
@@ -258,7 +260,7 @@ class GrantList(Card):
         self.hint.setText(
             "This one is over for now, but could not be removed from the disk, so it may be back after a restart." if self._failed else
             "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time." if grants else
-            f"Nothing. When {settings.name()} asks to change files in a folder or to open a site, this window offers to allow it for longer.")
+            f"Nothing. When {settings.name()} asks to change files in a folder, open a site, control an app or run a command, this window offers to allow it for longer.")
 
     def _take_back(self, grant):
         self._failed = not permissions.take_back(grant)
@@ -876,6 +878,8 @@ class Stage(QWidget):
         self.app, self._shown_tasks = app, None
         press = lambda: app.stop() if app.state.phase != "idle" else app.listen(hands_free=True)
         self.orb, self.memory, self.activity, self.bar = OrbArea(app, press), MemoryView(app), ActivityView(app), InputBar(app, press)
+        self.skills = SkillsView(app)
+        self.skills.hide()
         self.memory.hide()
         self.activity.hide()
         self.consent = QWidget()
@@ -915,6 +919,7 @@ class Stage(QWidget):
         lines.addWidget(self.orb, 1)
         lines.addWidget(self.memory, 1)
         lines.addWidget(self.activity, 1)
+        lines.addWidget(self.skills, 1)
         lines.addWidget(self.consent)
         lines.addLayout(self._centred(self.tasks))
         middle = QHBoxLayout()
@@ -930,8 +935,9 @@ class Stage(QWidget):
         line.addStretch(1)
         return line
 
-    def show_instead(self, memory, activity):
-        self.orb.setVisible(not memory and not activity)
+    def show_instead(self, memory, activity, skills):
+        self.orb.setVisible(not (memory or activity or skills))
+        self.skills.setVisible(skills)
         self.memory.setVisible(memory)
         self.activity.setVisible(activity)
 
@@ -1092,15 +1098,23 @@ class MainWindow(QMainWindow):
             self.private_button.setChecked(privacy.is_on)
             self.private_button.clicked.connect(app.set_private)
             self.activity_button, self.memory_button = toggle("Activity", "clock"), toggle("Memory", "graph")
-            show = lambda: self.stage.show_instead(self.memory_button.isChecked(), self.activity_button.isChecked())
-            for button, other in [(self.activity_button, self.memory_button), (self.memory_button, self.activity_button)]:
-                button.toggled.connect(lambda on, other=other: (on and other.setChecked(False), show()))
+            self.skills_button = toggle("Skills", "wand")
+            self.views = self.skills_button, self.activity_button, self.memory_button  # one at a time, in place of the orb
+
+            def show(on, chosen):
+                for other in self.views if on else ():
+                    if other is not chosen:
+                        other.setChecked(False)
+                app.state.shows_skills = self.skills_button.isChecked()
+                self.stage.show_instead(self.memory_button.isChecked(), self.activity_button.isChecked(), app.state.shows_skills)
+            for button in self.views:
+                button.toggled.connect(lambda on, button=button: show(on, button))
             self.update_button = Button("Update Eris", self._update, "Update…", hint="Opens PowerShell and installs it. Eris restarts.")
             self.problem_button = Button("Problem with the AI", self._solve, "Problem…", color=lambda: WARNING)
             header = QHBoxLayout()
             header.setSpacing(8)
             left_side = QWidget()
-            left_side.setFixedWidth(6 * 36 + 5 * 8)  # as wide as the buttons, so that the name sits in the middle
+            left_side.setFixedWidth(7 * 36 + 6 * 8)  # as wide as the buttons, so that the name sits in the middle
             QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
             left_side.layout().addWidget(self.problem_button, 0, Qt.AlignmentFlag.AlignLeft)
             left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
@@ -1108,6 +1122,7 @@ class MainWindow(QMainWindow):
             header.addWidget(self.title, 1)
             header.addWidget(self.private_button)
             header.addWidget(self.silent_button)
+            header.addWidget(self.skills_button)
             header.addWidget(self.activity_button)
             header.addWidget(self.memory_button)
             for name, icon, drawer, key in [("Conversation", "chat", left, "showChat"), ("Settings", "sliders", right, "showSettings")]:
@@ -1132,7 +1147,7 @@ class MainWindow(QMainWindow):
         self.rename()
 
     def _update(self):
-        if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends, and timers are lost.", "Update"):
+        if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends; skills go on afterwards.", "Update"):
             updates.install()
 
     def _solve(self):
@@ -1165,8 +1180,10 @@ class MainWindow(QMainWindow):
         if version and self.update_button.words != f"Update to {version}…":
             self.update_button.change(words=f"Update to {version}…")
         if self.app.state.phase != "idle" and not self.stage.memory.editor.isVisible():  # what is being written would be out of sight
-            for button in (self.memory_button, self.activity_button):
+            for button in self.views:
                 button.setChecked(False)
+        elif self.app.state.shows_skills:
+            self.skills_button.setChecked(True)
 
     def rename(self):
         self.setWindowTitle(settings.name())

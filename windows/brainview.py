@@ -22,6 +22,26 @@ class Point:
     place: tuple
     size: float
     strength: float = 1
+    grant: object = None
+
+    @property
+    def is_hub(self):
+        return not self.note and not self.grant
+
+    @property
+    def title(self):
+        if self.note:
+            return "You" if self.note.id == "me" else self.note.name
+        return self.grant.name if self.grant else memory.KINDS[self.kind] + "s" if self.kind else "Permissions"
+
+
+# What the user allowed for longer hangs here as well. It is only shown: no note can become a permission.
+PERMISSIONS = "\0permissions"
+PERMISSION_COLOR = QColor(199, 235, 245)
+
+
+def spot(grant):
+    return f"\0permission {grant.kind} {grant.place}"
 
 
 def edges(notes):
@@ -54,7 +74,7 @@ def _sides(way):
 
 
 class Map:
-    def __init__(self, notes=(), strength=lambda note: 1):
+    def __init__(self, notes=(), strength=lambda note: 1, grants=()):
         self.points, self.edges, self.index = [], [], {}  # an edge: from, to, and whether it is a link or a branch
         links, degree = edges(notes), {}
         for edge in links:
@@ -94,6 +114,13 @@ class Map:
             a, b = self.index[a], self.index[b]
             if self.points[a].parent != b and self.points[b].parent != a:
                 self.edges.append((a, b, True))
+        down = (0, -1, 0)
+        hub, (right, over) = self._add(PERMISSIONS, None, None, 0, mixed((down, 1.05)), 0.12), _sides(down)
+        for k, grant in enumerate(grants):
+            tilt, at = min(1.05, 0.3 * math.sqrt(len(grants))) * math.sqrt((k + 0.5) / len(grants)), k * TURN
+            out = mixed((down, math.cos(tilt)), (right, math.cos(at) * math.sin(tilt)), (over, math.sin(at) * math.sin(tilt)))
+            self._add(spot(grant), None, None, hub, mixed((out, 1.6)), 0.055)
+            self.points[-1].grant = grant
 
     def _add(self, id, note, kind, parent, *rest):
         self.index[id] = len(self.points)
@@ -240,8 +267,8 @@ class BrainView(QWidget):
 
     # What it shows
 
-    def show_notes(self, notes):
-        self.notes, self.map = notes, Map(notes, memory.strength)
+    def show_notes(self, notes, grants=()):
+        self.notes, self.map = notes, Map(notes, memory.strength, grants)
         self.camera.fit(self.map)
         self.update()
 
@@ -292,7 +319,7 @@ class BrainView(QWidget):
         return min(inside or beside)[1] if beside else None
 
     def _click(self, id):
-        kind = id[1:] if id and id[0] == "\0" else None
+        kind = id[1:] if id and id[0] == "\0" and id[1:] in memory.KINDS else None
         if not id:
             self.on_kind(None)
             self.choose(None)
@@ -405,9 +432,11 @@ class BrainView(QWidget):
                     light *= 1.15 if point.id in self.fitting else 0.13
                 elif chosen is not None and i != chosen and i not in lit:
                     light *= 0.35
-            elif point.kind and self.kind and point.kind != self.kind:
+            elif point.grant:
+                light *= 0.13 if self.fitting is not None else 0.35 if chosen is not None and i != chosen and i not in lit else 1
+            elif i and self.kind and point.kind != self.kind:
                 light *= 0.25
-            spots.append((width / 2 + x * focus, height / 2 + y * focus, depth, point.size * focus / max(0.3, depth), 1.3 if i == chosen else light, COLORS.get(point.kind, color)))
+            spots.append((width / 2 + x * focus, height / 2 + y * focus, depth, point.size * focus / max(0.3, depth), 1.3 if i == chosen else light, COLORS.get(point.kind) or (PERMISSION_COLOR if i else color)))
         self._rays(p, now, spots[0])
         for n, (a, b, is_link) in enumerate(self.map.edges):
             self._line(p, now, n, a, spots[a], spots[b], is_link, chosen is not None and chosen in (a, b))
@@ -473,12 +502,12 @@ class BrainView(QWidget):
     def _node(self, p, point, spot, is_chosen):
         x, y, _, size, light, color = spot
         r, frame = max(2, size) * (1.22 if self.hovered == point.id else 1), self._frame + self.map.index[point.id] % 4 * 18
-        self._plasma(p, x, y, r, color, light * (1 if is_chosen or not point.note else 0.4 + 0.6 * self._crowd), frame)
+        self._plasma(p, x, y, r, color, light * (1 if is_chosen or point.is_hub else 0.4 + 0.6 * self._crowd), frame)
         if is_chosen:  # a hub and the chosen note wear a sight that turns
             p.setPen(QPen(faded(color.lighter(150), 0.8), 1.3))
             for i in range(3):
                 p.drawArc(QRectF(x - r * 1.62, y - r * 1.62, r * 3.24, r * 3.24), round((i * 120 - self._now * 21) * 16), 78 * 16)
-        elif not point.note:
+        elif point.is_hub:
             pen = QPen(faded(color, min(1, light * 0.55)), 1)
             pen.setDashPattern([1, 5])
             pen.setDashOffset(self._now * 2)
@@ -610,16 +639,15 @@ class BrainView(QWidget):
         """The names that fit without covering each other: the chosen note first, then what it is linked to, the hubs, and the nearest."""
         points, core, font = self.map.points, spots[0], self.font()
         taken, shown = [QRectF(core[0] - core[3] * 0.8, core[1] - core[3] * 0.5, core[3] * 1.6, core[3])], 0
-        order = lambda i: -3 if i == chosen else -2.5 if points[i].id == self.hovered else -2 if i in lit else -1 if not points[i].note else spots[i][2]
+        order = lambda i: -3 if i == chosen else -2.5 if points[i].id == self.hovered else -2 if i in lit else -1 if points[i].is_hub else spots[i][2]
         for i in sorted(range(1, len(points)), key=order):
             point, (x, y, depth, size, light, _), is_top = points[i], spots[i], order(i) < -1.5
             if shown == 40 or not is_top and light < 0.3:
                 continue
-            note = point.note
-            name = ("You" if note.id == "me" else note.name) if note else memory.KINDS[point.kind] + "s"
+            note, name, is_hub = point.note, point.title, point.is_hub
             name = ("\U0001f512\ufe0e " if note and note.is_private else "") + (name[:23] + "…" if len(name) > 24 else name)
-            font.setPixelSize(int(min(13, max(10, 27 / max(0.3, depth) + 4))) if note else 13)
-            font.setWeight(font.Weight.DemiBold if not note or is_top else font.Weight.Normal)
+            font.setPixelSize(int(min(13, max(10, 27 / max(0.3, depth) + 4))) if not is_hub else 13)
+            font.setWeight(font.Weight.DemiBold if is_hub or is_top else font.Weight.Normal)
             p.setFont(font)
             wide, high = p.fontMetrics().horizontalAdvance(name) + 6, p.fontMetrics().height()
             at = QRectF(x - wide / 2, y + size + 4, wide, high)
@@ -627,7 +655,7 @@ class BrainView(QWidget):
                 continue
             taken.append(at)
             shown += 1
-            p.setPen(white(min(1, light * (0.85 if note else 0.95) + 0.1)))
+            p.setPen(white(min(1, light * (0.95 if is_hub else 0.85) + 0.1)))
             p.drawText(at, Qt.AlignmentFlag.AlignCenter, name)
 
 
@@ -635,7 +663,10 @@ def check():
     """Everything has a place of its own, and the camera sees what it flies to."""
     notes = [memory.Note(f"N{i}", facts=f"[[N{(i * 7 + 1) % 60}]]", created=i, kind=list(memory.KINDS)[i % 5], project="N2" if i % 6 == 0 else "") for i in range(60)]
     map, camera = Map(notes), Camera()
-    assert len(map.points) == len(map.index) == 66 and len(Map().points) == 6
+    assert len(map.points) == len(map.index) == 67 and len(Map().points) == 7
+    from permissions import Grant
+    allowed = Map(notes, grants=[Grant("site", f"{i}.com") for i in range(9)])
+    assert len(allowed.points) == 76 and all(p.parent == allowed.index[PERMISSIONS] and not p.note for p in allowed.points if p.grant)
     parent = lambda id: map.points[map.points[map.index[id]].parent].id
     assert parent("n6") == "n2" and parent("n7") == "\0project", (parent("n6"), parent("n7"))
     assert min(math.dist(a.place, b.place) for i, a in enumerate(map.points) for b in map.points[:i]) > 0.07

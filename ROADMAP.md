@@ -73,7 +73,7 @@ The numbers are the tasks in the specification.
 - [x] Search by meaning, if it clearly beats searching words (21, 22, 24): measured, and it doesn't, so it is not built ([decision 13](ARCHITECTURE.md#decisions))
 - [x] The memory window: see, correct and delete everything (11, 12, 28, 30, 32)
 - [x] Take it with you: export and import (29, 31)
-- [ ] The release
+- [x] The release
 
 ## Phase 3, step by step
 
@@ -86,4 +86,20 @@ The numbers are the tasks in the specification.
 - [x] A service of the user's own (6, 21)
 - [x] Use, cost and a comparison (19, 20, 22)
 - [x] Specialists (23). Several AIs together (24): only one asked by name, see [decision 21](ARCHITECTURE.md#decisions)
-- [ ] The release
+- [x] The release
+
+## Phase 4, step by step
+
+- [x] A safe base: a fixed form for skills, a runner, the same rules as everywhere, time limits, the stop key (2, 8, 9, 10, 20, 29)
+- [x] Teach it by talking: describe, see the steps, approve, run by name (1)
+- [x] "Remember how you did that", from the list of what she did; the screen is never recorded (14)
+- [x] The skills window: see, change, delete, try without doing, earlier versions (3 to 5, 7)
+- [x] Smarter skills: only if, for each, a skill in a skill, ask first (11 to 13, 30)
+- [x] Work that survives a restart: go on, try again a few times, check, report (16, 24 to 28)
+- [x] Schedules, and timers that survive a restart (22)
+- [x] When something happens: a file lands, an app opens or quits (23)
+- [x] Big tasks in parts, in the right order, the most important first (17 to 19, 21)
+- [x] Export and import: a stranger's skill does nothing before its steps were seen and approved (6)
+- [x] Suggestions, which can be switched off (15)
+- [x] Added on the way: allow controlling one app or one exact command for longer, and see all of that in the memory map
+- [x] The release

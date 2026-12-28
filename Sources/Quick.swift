@@ -225,23 +225,46 @@ enum Quick: Equatable {
     }
 }
 
-/// shortcut: timers live in the app, so quitting it loses them; save them to disk if that ever hurts.
 final class Timers {
-    private struct Running { let id = UUID(), end: Date, seconds: Int, name: String, inPrivate = PrivateSession.isOn }
+    private struct Running { var id = UUID(), end: Date, seconds: Int, name: String; var inPrivate = PrivateSession.isOn }
     private var running: [Running] = []
     var onRing: (String) -> Void = { _ in }
     var isEmpty: Bool { running.isEmpty }
+    var isKept = false // on the disk, so that they outlast the app. Not for private ones
     func endPrivate() { running.removeAll(where: \.inPrivate) }
 
     func start(_ seconds: Int, _ label: String) {
         // "5 minute timer"
         let timer = Running(end: Date() + Double(seconds), seconds: seconds, name: "\(label.isEmpty ? Self.spoken(seconds).replacing(#/s\b/#, with: "") : label) timer")
+        if isKept, !timer.inPrivate { Forge.write("the timer") { try $0.run("insert into timers values (?, ?, ?, ?)", timer.id.uuidString, timer.end.timeIntervalSince1970, Double(seconds), timer.name) } }
+        run(timer)
+    }
+    private func run(_ timer: Running) {
         running.append(timer)
-        DispatchQueue.main.asyncAfter(wallDeadline: .now() + Double(seconds)) { [weak self] in // by the clock, also if the Mac slept
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + max(0, timer.end.timeIntervalSinceNow)) { [weak self] in // by the clock, also if the Mac slept
             guard let self, self.running.contains(where: { $0.id == timer.id }) else { return }
             self.running.removeAll { $0.id == timer.id }
+            self.forget([timer])
             self.onRing(timer.name)
         }
+    }
+    private func forget(_ timers: [Running]) {
+        let ids = timers.filter { !$0.inPrivate }.map(\.id.uuidString)
+        if isKept, !ids.isEmpty { Forge.write("that the timer is over") { database in for id in ids { try database.run("delete from timers where id = ?", id) } } }
+    }
+
+    /// Those from before the app was closed. Returns the ones that ended meanwhile, as something to say.
+    func load(now: Date = Date()) -> [String] {
+        isKept = true
+        guard FileManager.default.fileExists(atPath: Forge.file.path), let rows = try? Forge.open().run("select id, ends, seconds, name from timers order by ends") else { return [] }
+        var over: [Running] = []
+        for row in rows {
+            guard let id = (row[0] as? String).flatMap(UUID.init), let end = row[1] as? Double, let seconds = row[2] as? Double, let name = row[3] as? String else { continue }
+            let timer = Running(id: id, end: Date(timeIntervalSince1970: end), seconds: Int(seconds), name: name, inPrivate: false)
+            if timer.end <= now { over.append(timer) } else { run(timer) }
+        }
+        forget(over)
+        return over.map { "Your \($0.name) was up at \($0.end.formatted(date: Calendar.current.isDate($0.end, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)), while I was closed." }
     }
 
     /// The timers meant by "pasta", "5 minute", or nothing for all of them.
@@ -258,6 +281,7 @@ final class Timers {
         if found.isEmpty { return Quick.Outcome(caption: missing(which), isSpoken: true) }
         if which != "all", found.count > 1 { return Quick.Outcome(caption: "Which one? Say “cancel the \(found[0].name)”, or “cancel all timers”. I have the \(names(found)).", isSpoken: true) }
         running.removeAll { timer in found.contains { $0.id == timer.id } }
+        forget(found)
         return Quick.Outcome(caption: "Cancelled the \(names(found))")
     }
 

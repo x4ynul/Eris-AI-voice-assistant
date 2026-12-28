@@ -48,8 +48,9 @@ class Approval:
         # A note that doesn't fit under the orb is only allowed in the main window, where all of it can be read.
         self.is_long = is_about_note and sum(2 if ord(c) > 0x2FF else 1 for c in detail) > 150
         self.was_announced = False
-        self.asked_at = time.monotonic()
-        self.patience = 600  # seconds
+        self.asked_at = self.rests_from = time.monotonic()
+        self.patience = 600  # seconds. A skill waits without a limit, because nobody else waits
+        self.is_resting = False  # nobody came, so it is off the screen until the user is back
         self.shown_at = None  # on screen, so that holding the key can mean it
 
     def reply(self, is_allowed, span=None):
@@ -100,7 +101,41 @@ def grant(step, concern):
         folder = ntpath.dirname(path)
         if folder.lower().startswith(HOME.lower() + "\\"):  # the home folder itself would be nearly everything
             return Grant("folder", folder)
+    if step.tool == "PowerShell":
+        command = str(step.input.get("command") or "")
+        if concern in _CONTROLS and (app := _app(command)):
+            return Grant("app", app)
+        # Word for word, so it has to say all of what it does, also where.
+        if (level(step, concern) == 2 and len(command) <= 300 and not re.search(r"[*?\[$`\n]", command) and not _is_hidden_in(command)
+                and (not step.cwd or full(step.cwd).lower() == full(".").lower())):
+            return Grant("command", command)
     return None
+
+
+_CONTROLS = ("control an app after reading web pages", "click or type after reading web pages", "type after reading your files")
+
+
+def _app(command):
+    """The only app that keys go to, if nothing else about them needs an OK. None that could send on what was read, such as a browser or a chat."""
+    if _verdict(Step("1", "PowerShell", {"command": command}), "", False, "") or re.search(r"https?:|\burl\b", command, re.I):
+        return None
+    parts = split(command) or []
+    titles = [words[0] for name, *words in parts if name == FRONT]
+    if len(titles) != 1 or next(name for name, *_ in parts if name in (FRONT, KEYS)) != FRONT or any(name in OPENERS for name, *_ in parts):
+        return None
+    if sys.platform == "win32":  # a title says little: it could be that of a web page
+        found = set(_programs(titles[0]))
+        if len(found) != 1:
+            return None
+        app = found.pop().lower()
+    else:
+        app = titles[0].lower()
+    never = [*SHELLS, *TALKS, *BROWSERS, "edge", "browser", "python"]
+    return None if not app.strip() or len(app) > 60 or any(one in app if len(one) > 3 else app == one for one in never) else app
+
+
+def _is_hidden_in(text):
+    return any(unicodedata.category(c) in ("Cf", "Cc") for c in text)
 
 
 def file(step):
@@ -510,10 +545,10 @@ def _move(program, words, base, after_web):
         return None
     if is_own(target) and program[0] == "m":  # from there it could be deleted without a question
         return "move your files into my own folder"
-    if after_web:
-        return "move or copy files after reading web pages"
     if is_private(source) or is_private(target):
         return "move or copy settings or private files"
+    if after_web:
+        return "move or copy files after reading web pages"
     if os.path.isdir(target):
         target = ntpath.join(target, ntpath.basename(source))
     return REPLACE if os.path.exists(target) else None
@@ -537,12 +572,18 @@ def _titled(title):
     """The program behind a window title as well, because a title says little about what runs in there."""
     if sys.platform != "win32" or title.strip().isdigit():  # the number of a process
         return title
-    import settings, win
-    low = title.lower()
-    found = [win.program_of(window) for window, _, name, *_ in win.windows() if low and (name.lower().startswith(low) or name.lower().endswith(low))]
+    import settings
+    low, found = title.lower(), _programs(title)
     if low.strip() and settings.name().lower().startswith(low.strip()):  # its own window, also when a web page has the same title
         found.append("python")
     return " ".join([*found, title])
+
+
+def _programs(title):
+    """Those whose window AppActivate could bring up with it."""
+    import win
+    low = title.lower()
+    return [win.program_of(window) for window, _, name, *_ in win.windows() if low and (name.lower().startswith(low) or name.lower().endswith(low))]
 
 
 def _press(keys, after_web, front):
@@ -743,8 +784,13 @@ def is_private(path):
     low, home = _folded(path), _folded(HOME.replace("/", "\\"))
     if not low.startswith(home + "\\"):
         return ntpath.splitdrive(low)[0] == ntpath.splitdrive(home)[0]
-    rest = low[len(home):]
-    return "\\." in rest or bool(re.match(r"\\(appdata|application data|local settings|start menu|ntuser)", rest)) or rest.startswith("\\eris\\") and not is_own(path) or "powershell\\" in rest + "\\"
+    rest = low[len(home):] + "\\"  # the folder itself, too
+    return "\\." in rest or bool(re.match(r"\\(appdata|application data|local settings|start menu|ntuser)", rest)) or rest.startswith("\\eris\\") and not is_own(path) or "powershell\\" in rest
+
+
+def is_ordinary(path):
+    """The user's own files, where a skill may move things."""
+    return not is_private(path) and not holds_secrets(path)
 
 
 # Claude Code keeps long answers of its own tools here, and has to get back to them.
@@ -758,7 +804,7 @@ def holds_secrets(text):
     text = _folded(re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I))
     return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519|ecdsa)|git-credentials|\.envrc\b|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\\gcloud\\|\\user\ data\\|firefox\\profiles|\.npmrc|\.kube
         |login\ data|\\(?:network\\)?cookies\b|cookies\.sqlite|logins\.json|key4\.db|credentials\.json|\\credentials\b|environment::|\\protect\\|\\vault\\|\.claude\b|\.codex\b|auth\.json|github\ cli
-        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo|memory)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
+        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo|memory|forge|permissions)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
 
 
 def carries_data(url):

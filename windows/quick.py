@@ -226,13 +226,19 @@ def run(command, timers):
     return "Done", False
 
 
-def _quit(app):
-    """Closes the windows of a program with that name. Office's programs have names of their own."""
-    import win
+def programs(app):
+    """The names its program may have. Office's programs have names of their own."""
+    app = wakeword.words(app)
     name = {"microsoft word": "winword", "microsoft excel": "excel", "microsoft powerpoint": "powerpnt", "visual studio code": "code",
-            "microsoft edge": "msedge", "calculator": "calculatorapp"}.get(app)
-    programs = {name} if name else {app.replace(" ", ""), app.split()[-1]}
-    mine = [w for w, process, *_ in win.windows() if process != os.getpid() and win.program_of(w).lower().replace(" ", "") in programs]
+            "microsoft edge": "msedge", "calculator": "calculatorapp", "google chrome": "chrome"}.get(app)
+    return {name} if name else {app.replace(" ", ""), *app.split()[-1:]}
+
+
+def _quit(app):
+    """Closes the windows of a program with that name."""
+    import win
+    names = programs(app)
+    mine = [w for w, process, *_ in win.windows() if process != os.getpid() and win.program_of(w).lower().replace(" ", "") in names]
     return bool([win.close(w) for w in mine])
 
 
@@ -266,9 +272,9 @@ def spoken(seconds):
 
 
 class Timers:
-    """shortcut: timers live in the app, so quitting it loses them; save them to disk if that ever hurts."""
     def __init__(self, on_ring):
         self.running, self._on_ring = [], on_ring  # (when it ends, seconds, name)
+        self._is_kept = False  # on the disk, so that they outlast the app. Not for private ones
         self._private = []  # those of a private session
 
     def start(self, seconds, label):
@@ -276,6 +282,23 @@ class Timers:
         self.running.append((time.time() + seconds, seconds, name))
         if privacy.is_on:
             self._private.append(self.running[-1])
+        else:
+            self._keep()
+
+    def _keep(self):
+        import forge
+        if self._is_kept:
+            forge.keep_timers([t for t in self.running if t not in self._private])
+
+    def load(self, now=None):
+        """Those from before the app was closed. Returns the ones that ended meanwhile, as something to say."""
+        import forge
+        now, saved = now or time.time(), forge.timers()
+        self.running, self._is_kept = [*self.running, *(t for t in saved if t[0] > now)], True
+        over = [t for t in saved if t[0] <= now]
+        if over:
+            self._keep()
+        return [f"Your {name} was up at {datetime.fromtimestamp(end):{'%H:%M' if now - end < 43200 else '%H:%M on %A'}}, while I was closed." for end, _, name in over]
 
     def end_private(self):
         self.running, self._private = [t for t in self.running if t not in self._private], []
@@ -284,6 +307,7 @@ class Timers:
         """Call this every second. It goes by the clock, also if the PC slept."""
         for timer in [t for t in self.running if t[0] <= time.time()]:
             self.running.remove(timer)
+            self._keep()
             self._on_ring(timer[2])
 
     def _find(self, which):
@@ -300,6 +324,7 @@ class Timers:
         if which != "all" and len(found) > 1:
             return f"Which one? Say “cancel the {found[0][2]}”, or “cancel all timers”. I have the {_names(found)}.", True
         self.running = [t for t in self.running if t not in found]
+        self._keep()
         return f"Cancelled the {_names(found)}", False
 
     def left(self, which):

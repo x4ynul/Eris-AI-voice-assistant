@@ -3,7 +3,10 @@ import SwiftUI
 
 /// Where everything is in the 3D memory: Eris in the middle, a hub for each kind around it, the notes around their hub, and what belongs to a project around that. The same as in windows/brainview.py.
 struct BrainMap {
-    struct Point { let id: String; let note: Note?; let kind: Kind?; let parent: Int?; let place: SIMD3<Double>; let size: Double; let strength: Double }
+    struct Point { let id: String; let note: Note?; let kind: Kind?; let parent: Int?; let place: SIMD3<Double>; let size: Double; let strength: Double; var grant: Grant?
+        var isHub: Bool { note == nil && grant == nil }
+        var title: String { note.map { $0.id == "me" ? "You" : $0.name } ?? grant?.name ?? kind.map { $0.title + "s" } ?? "Permissions" }
+    }
     struct Edge { let from, to: Int; let isLink: Bool } // or a branch, from a point to its parent
     var points: [Point] = []
     var edges: [Edge] = []
@@ -12,8 +15,13 @@ struct BrainMap {
     static let turn = 2.399963 // the golden angle, which spreads points evenly
     static func hub(_ kind: Kind) -> String { "\u{0}" + kind.rawValue } // no note can be called that
 
+    /// What the user allowed for longer hangs here as well. It is only shown: no note can become a permission.
+    static let permissions = "\u{0}permissions"
+    static func spot(_ grant: Grant) -> String { "\u{0}permission " + grant.id }
+    static let permissionLight = SIMD3<Float>(0.78, 0.92, 0.96)
+
     init() {}
-    init(_ notes: [Note], strength: (Note) -> Double = { _ in 1 }) {
+    init(_ notes: [Note], _ grants: [Grant] = [], strength: (Note) -> Double = { _ in 1 }) {
         func add(_ id: String, _ note: Note?, _ kind: Kind?, _ parent: Int?, _ place: SIMD3<Double>, _ size: Double, _ strength: Double = 1) {
             index[id] = points.count
             if let parent { edges.append(Edge(from: parent, to: points.count, isLink: false)) }
@@ -53,6 +61,14 @@ struct BrainMap {
         for (a, b) in links {
             guard let a = index[a], let b = index[b], points[a].parent != b, points[b].parent != a else { continue }
             edges.append(Edge(from: a, to: b, isLink: true))
+        }
+        let down = SIMD3(0.0, -1, 0), (right, over) = Self.sides(of: down)
+        add(Self.permissions, nil, nil, 0, down * 1.05, 0.12)
+        let hub = points.count - 1
+        for (k, grant) in grants.enumerated() {
+            let tilt = min(1.05, 0.3 * Double(grants.count).squareRoot()) * ((Double(k) + 0.5) / Double(grants.count)).squareRoot(), at = Double(k) * Self.turn
+            add(Self.spot(grant), nil, nil, hub, (down * cos(tilt) + (right * cos(at) + over * sin(at)) * sin(tilt)) * 1.6, 0.055)
+            points[points.count - 1].grant = grant
         }
     }
 
@@ -147,6 +163,7 @@ extension Kind {
 /// The memory in 3D. Drag to turn it, scroll or pinch to come closer, click a note to fly there.
 struct BrainView: NSViewRepresentable {
     let notes: [Note]
+    let grants: [Grant]
     let fitting: Set<String>? // what a search leaves over, or nil for all
     @Binding var chosen: String?
     @Binding var kind: Kind?
@@ -159,7 +176,7 @@ struct BrainView: NSViewRepresentable {
             if let hub = Kind.allCases.first(where: { BrainMap.hub($0) == id }) { (chosen, kind) = (nil, kind == hub ? nil : hub); return }
             chosen = chosen == id ? nil : id
         }
-        view.show(notes, BrainPicture(fitting: fitting, chosen: chosen, kind: kind), isStill: isStill)
+        view.show(notes, grants, BrainPicture(fitting: fitting, chosen: chosen, kind: kind), isStill: isStill)
     }
 }
 
@@ -192,9 +209,11 @@ struct BrainPicture {
             var light = fog * (0.65 + 0.35 * point.strength)
             if let note = point.note {
                 if let fitting { light *= fitting.contains(note.id) ? 1.15 : 0.13 } else if chosen != nil, chosen != note.id, !lit.contains(i) { light *= 0.35 }
-            } else if let own = point.kind, let kind, own != kind { light *= 0.25 }
+            } else if point.grant != nil {
+                if fitting != nil { light *= 0.13 } else if chosen != nil, chosen != point.id, !lit.contains(i) { light *= 0.35 }
+            } else if i > 0, let kind, point.kind != kind { light *= 0.25 }
             if point.id == chosen { light = 1.3 }
-            return Spot(at: CGPoint(x: middle.x + p.x * focus, y: middle.y + p.y * focus), depth: p.z, size: point.size * focus / max(0.3, p.z), light: light, color: point.kind?.light ?? accent)
+            return Spot(at: CGPoint(x: middle.x + p.x * focus, y: middle.y + p.y * focus), depth: p.z, size: point.size * focus / max(0.3, p.z), light: light, color: point.kind?.light ?? (i == 0 ? accent : BrainMap.permissionLight))
         }
         rays(from: spots[0])
         for (n, edge) in map.edges.enumerated() { line(n, edge, spots[edge.from], spots[edge.to]) }
@@ -227,7 +246,7 @@ struct BrainPicture {
     }
 
     private mutating func node(_ point: BrainMap.Point, _ spot: Spot, isHovered: Bool) {
-        let isChosen = point.id == chosen, r = max(2, spot.size) * (isHovered ? 1.22 : 1), rank = isChosen ? 2.0 : point.note == nil ? 1 : 0
+        let isChosen = point.id == chosen, r = max(2, spot.size) * (isHovered ? 1.22 : 1), rank = isChosen ? 2.0 : point.isHub ? 1 : 0
         cell(spot.at, r, spot.color, spot.light * (rank == 0 ? 0.4 + 0.6 * crowd : 1), rank: rank, seed: abs(point.place.x * 7.3 + point.place.y * 3.1 + point.place.z * 5.7).truncatingRemainder(dividingBy: 1) * 40)
     }
 
@@ -262,7 +281,7 @@ struct BrainPicture {
     private mutating func name(_ spots: [Spot], _ lit: Set<Int>, hovered: String?, measure: (Name) -> CGSize) {
         let core = spots[0]
         var taken = [CGRect(x: core.at.x - core.size * 0.8, y: core.at.y - core.size * 0.5, width: core.size * 1.6, height: core.size)]
-        func order(_ i: Int) -> Double { map.points[i].id == chosen ? -3 : map.points[i].id == hovered ? -2.5 : lit.contains(i) ? -2 : map.points[i].note == nil ? -1 : spots[i].depth }
+        func order(_ i: Int) -> Double { map.points[i].id == chosen ? -3 : map.points[i].id == hovered ? -2.5 : lit.contains(i) ? -2 : map.points[i].isHub ? -1 : spots[i].depth }
         if core.size > 15, core.light > 0.05 { // its own name, in the middle
             let own = Name(id: "", text: String(Settings.assistantName.uppercased().prefix(12)), isStrong: true, isPrivate: false, at: .zero, scale: 1, light: 1), area = measure(own), scale = min(20, core.size * 0.34) / 13
             names.append(Name(id: "", text: own.text, isStrong: true, isPrivate: false, at: CGPoint(x: core.at.x, y: core.at.y - area.height * scale / 2), scale: scale, light: min(1, core.light)))
@@ -270,9 +289,9 @@ struct BrainPicture {
         for i in spots.indices.dropFirst().sorted(by: { order($0) < order($1) }) where names.count < 40 {
             let point = map.points[i], spot = spots[i], isTop = order(i) < -1.5
             if !isTop, spot.light < 0.3 { continue }
-            let text = point.note.map { $0.id == "me" ? "You" : $0.name } ?? point.kind!.title + "s"
-            let one = Name(id: point.id, text: text.count > 24 ? text.prefix(23) + "…" : text, isStrong: point.note == nil || isTop, isPrivate: point.note?.isPrivate == true, at: CGPoint(x: spot.at.x, y: spot.at.y + spot.size + 4),
-                           scale: point.note == nil ? 0.96 : min(1, max(0.73, (27 / max(0.3, spot.depth) + 4) / 13)), light: min(1, spot.light * (point.note == nil ? 0.95 : 0.85) + 0.1))
+            let text = point.title
+            let one = Name(id: point.id, text: text.count > 24 ? text.prefix(23) + "…" : text, isStrong: point.isHub || isTop, isPrivate: point.note?.isPrivate == true, at: CGPoint(x: spot.at.x, y: spot.at.y + spot.size + 4),
+                           scale: point.isHub ? 0.96 : min(1, max(0.73, (27 / max(0.3, spot.depth) + 4) / 13)), light: min(1, spot.light * (point.isHub ? 0.95 : 0.85) + 0.1))
             let area = measure(one), at = CGRect(x: one.at.x - area.width * one.scale / 2, y: one.at.y, width: area.width * one.scale, height: area.height * one.scale)
             if point.id != chosen, taken.contains(where: at.insetBy(dx: -3, dy: -1).intersects) { continue }
             taken.append(at)
@@ -403,6 +422,7 @@ final class BrainStage: RestingView, MTKViewDelegate {
     var onClick: (String?) -> Void = { _ in }
     let camera = BrainCamera()
     private var notes: [Note]?, picture = BrainPicture(), isStill = false, wasDrawn = false
+    private var grants: [Grant] = []
     private var queue: MTLCommandQueue?
     var pipeline: MTLRenderPipelineState?
     private lazy var signs = device.flatMap(Self.signs)
@@ -450,14 +470,14 @@ final class BrainStage: RestingView, MTKViewDelegate {
         return texture
     }
 
-    func show(_ new: [Note], _ picture: BrainPicture, isStill: Bool) {
+    func show(_ new: [Note], _ allowed: [Grant], _ picture: BrainPicture, isStill: Bool) {
         let old = self.picture
         self.isStill = isStill
         self.picture = picture
         self.picture.map = old.map
-        if new != notes {
-            notes = new
-            self.picture.map = BrainMap(new, strength: Memory.strength)
+        if new != notes || allowed != grants {
+            (notes, grants) = (new, allowed)
+            self.picture.map = BrainMap(new, allowed, strength: Memory.strength)
             camera.fit(self.picture.map)
             images = images.filter { key, _ in labels[key] != nil }
         } else if old.chosen == picture.chosen, old.fitting == picture.fitting, old.kind == picture.kind { return }
@@ -639,8 +659,10 @@ final class BrainStage: RestingView, MTKViewDelegate {
 /// Everything has a place of its own, and the camera sees what it flies to.
 func brainCheck() {
     let notes = (0..<60).map { Note(name: "N\($0)", facts: "[[N\(($0 * 7 + 1) % 60)]]", created: Double($0), kind: Kind.allCases[$0 % 5], project: $0 % 6 == 0 ? "N2" : "") }
+    let allowed = BrainMap(notes, (0..<9).map { Grant(kind: .site, place: "\($0).com") })
+    precondition(allowed.points.count == 76 && allowed.points.filter { $0.grant != nil }.allSatisfy { $0.parent == allowed.index[BrainMap.permissions] && $0.note == nil })
     let map = BrainMap(notes)
-    precondition(map.points.count == 66 && map.index.count == 66 && map.points.dropFirst().allSatisfy { $0.parent != nil } && BrainMap([]).points.count == 6)
+    precondition(map.points.count == 67 && map.index.count == 67 && map.points.dropFirst().allSatisfy { $0.parent != nil } && BrainMap([]).points.count == 7)
     precondition(map.points[map.points[map.index["n6"]!].parent!].id == "n2" && map.points[map.points[map.index["n7"]!].parent!].id == BrainMap.hub(.project))
     for i in map.points.indices { for j in 0..<i { precondition(BrainMap.length(map.points[i].place - map.points[j].place) > 0.07, "\(map.points[i].id) and \(map.points[j].id)") } }
     let camera = BrainCamera()

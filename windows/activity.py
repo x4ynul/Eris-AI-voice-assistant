@@ -40,6 +40,7 @@ def _load():
 
 acts = _load()
 on_change = on_take_back = lambda: None
+is_checking = False  # then nothing is written down
 
 
 class Undo:
@@ -170,7 +171,7 @@ def _forget_undo(ids):
 
 def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_private=None):
     global acts
-    is_private = privacy.is_on if is_private is None else is_private
+    is_private = is_checking or (privacy.is_on if is_private is None else is_private)
     act = Act(privacy.hide(heard[:10000]), what, privacy.hide(detail[:10000])[:2000], is_held, level, is_private)
     if taking_back:
         _undo[act.id] = taking_back

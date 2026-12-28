@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.5.2). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.6.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -18,7 +18,7 @@ There is no server, no database and no account of our own. Eris talks to GitHub 
 ## One request
 
 1. [HoldKey](Sources/HoldKey.swift), the wake word in [Listener](Sources/Listener.swift) or the text box starts it. The agent and the voice load while the user is still talking.
-2. [main.swift](Sources/main.swift) first tries what needs no AI: silent mode, stopping, answering a question of consent, then [Quick](Sources/Quick.swift) for everyday commands.
+2. [main.swift](Sources/main.swift) first tries what needs no AI: silent mode, stopping, answering a question of consent, a [skill](Sources/Teach.swift), then [Quick](Sources/Quick.swift) for everyday commands.
 3. Otherwise [Brain](Sources/Brain.swift) adds the notes that fit from [Memory](Sources/Memory.swift) and sends the request to the agent through [Provider](Sources/Provider.swift).
 4. Before the agent acts, it asks the app. [Guard](Sources/Guard.swift) answers: go ahead, run it in a box that macOS enforces, or wait for the user. Every action lands in [Activity](Sources/Activity.swift).
 5. The reply streams back. [Speaker](Sources/Speaker.swift) says each sentence as soon as it is complete.
@@ -32,7 +32,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Core | `main.swift`, `Settings`, `Quick`, `Updates`, `Log`, `Checks` | `eris.py`, `settings.py`, `quick.py`, `updates.py`, `files.py`, `log.py`, `win.py` |
 | Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Database`, `MemoryView`, `BrainView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `memorymap.py`, `brainview.py`, `talks.py` |
 | Nexus | `Brain`, `Provider`, `Codex`, `Routing`, `Health`, `Handover`, `Service`, `Compare`, `Usage` | `brain.py`, `provider.py`, `codex.py`, `routing.py`, `health.py`, `service.py`, `compare.py`, `usage.py`; the handover is in `talks.py` |
-| Forge | Background jobs and timers only | The same |
+| Forge | `Skill` (the form), `Forge` (the library and what an approval covers), `Teach`, `Worker` (the runner), `Triggers`, `SkillsView`, `SkillCheck` | `skill.py`, `forge.py`, `teach.py`, `worker.py`, `triggers.py`, `skillsview.py` |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Talks` and undo in `Activity` | The same |
 | Vision | `Look` | `look.py` |
@@ -48,6 +48,7 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 |---|---|---|
 | Settings | `UserDefaults`, `app.eris.assistant` | `%LOCALAPPDATA%\Eris\settings.json` |
 | Memory (SQLite) | `~/Library/Application Support/Eris/memory.db` | `%LOCALAPPDATA%\Eris\memory.db` |
+| Skills with their last 20 versions, and work that is not finished (SQLite) | `~/Library/Application Support/Eris/forge.db` | `%LOCALAPPDATA%\Eris\forge.db` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |
@@ -59,7 +60,7 @@ All of it is plain text that only the user's account can reach. Only private not
 
 ## Differences between the platforms
 
-- **Two code bases.** The Mac app is Swift, the Windows app is Python. They share the voice and [phrases.json](tests/phrases.json), which holds both to the same understanding of speech. The safety rules are written twice as well, and [safety.json](tests/safety.json) holds both to the same answers.
+- **Two code bases.** The Mac app is Swift, the Windows app is Python. They share the voice and [phrases.json](tests/phrases.json), which holds both to the same understanding of speech. The safety rules are written twice as well, and [safety.json](tests/safety.json) holds both to the same answers. [skills.json](tests/skills.json) does the same for skills.
 - **The box.** macOS confines commands with `sandbox-exec`, Windows with an AppContainer ([box.py](windows/box.py)). Both are tried when the app opens; where they do not hold, commands wait for the user. The one on Windows is used only before anything of the user's or from the web was read.
 - **Speech.** macOS recognises speech itself. Windows runs Whisper.
 
@@ -74,7 +75,7 @@ All of it is plain text that only the user's account can reach. Only private not
 7. **Load on first use** (phase 0). The voice no longer starts with the app. Whoever talks waits no longer than before, because it loads while they speak.
 8. **The log takes only texts written in the program** (phase 0). Filtering secrets out of free text always misses one. So on the Mac the compiler refuses anything else (`StaticString`), and on Windows the self-check reads the code and refuses it. The price is less detail in bug reports.
 9. **A mode is a set of limits, not a second way of working** (phase 0). `Guard` does not know the modes, and the safety cases run in all three.
-10. **A permission is narrow, and only the user's hand gives it** (phase 1). It covers one folder or one site, never a kind of command. Nothing the AI runs may hold the key or press the button.
+10. **A permission is narrow, and only the user's hand gives it** (phase 1). It covers one folder, one site, controlling one app or one exact command, never a kind of command. What is serious stays out of it: an app or command that sends, pays, deletes or changes the system is asked each time. The memory map shows these permissions, but they are not notes, because the AI can write notes. Nothing the AI runs may hold the key or press the button.
 11. **The app decides where a note came from, not the AI** (phase 2). It goes by what the AI has read in the conversation. How sure a note is follows from its sources, so it is not stored: what the user said is sure, what a page or message said is not. What was read could plant a note, so then a note waits for an OK. The exception is one with only the user's words, in their order, from a request that states something and doesn't ask. Doubt goes along when a note is renamed or copied. A question too long for the pop-up can only be allowed in the window that shows all of it.
 12. **Private notes are sealed one by one** (phase 2). The app splits off sentences about health, money and the like, and what the user calls private. A sealed note is one encrypted text with nothing readable but its dates. On the Mac, AES-GCM with a key in the login keychain, which Apple's `security` keeps: a build without a paid certificate loses access to its own keychain items with every update. On Windows, DPAPI. An online AI gets a neutral name such as `private-3fa2c1`, and the note only with an OK, each time. Links and projects that name a private note are left out of the other notes it gets. What an AI writes after reading a private note becomes private as well, unless it only repeats the user. When a note becomes private, its earlier lines and undo files in the activity go.
 13. **Memory is searched by words, not by meaning** (phase 2). Measured with `tests/recall.json`: 24 notes, 24 questions that share a word with their note, 14 that don't. Searching words (SQLite FTS5) finds the right note among the first three for 24 of 24 and 2 of 14. Apple's `NLEmbedding` finds 20 and 6, `NLContextualEmbedding` 17 and 7, and both rate wrong notes as high as right ones, so they would send unfitting notes with ordinary requests. A better model is a download of its own and stays loaded. Instead, the AI writes other names for each note, gets the list of names at the start of a conversation, and can search with its own words through `eris-note`.
@@ -86,3 +87,8 @@ All of it is plain text that only the user's account can reach. Only private not
 19. **The user's own service goes through Codex** (phase 3), so it obeys the same rules, and Eris needs no second agent and no proxy such as LiteLLM. It must therefore speak "Responses"; those with only "Chat Completions" don't work. The key belongs to one address and reaches Codex as an environment variable, never as an argument that other programs could see.
 20. **Apple's model on the Mac only looks things up** (phase 3). It can't be trusted to say when it doesn't know. So the app decides which questions it gets, and drops an answer whose facts are not in the note.
 21. **Several AIs don't discuss with each other** (phase 3). It costs a multiple, and no test here has shown that the answers get better. The user can ask one by name for a second opinion instead.
+22. **A skill is data, not a program** (phase 4). It is JSON with nine kinds of step, all of which Eris can do anyway. An unknown word makes the whole skill invalid, because it could be a condition with a typing mistake. The AI that wrote it is told what is wrong and gets one chance to correct it before the user hears of it. Skills in the open `SKILL.md` form can be read, but only as instructions for the AI: scripts that come with them are left out.
+23. **Approving a skill allows what its steps say, not what they turn into** (phase 4). The approval belongs to the exact text of the skill, so any change needs a new one. `Guard` judges each step again when it runs. The approval covers only what was readable in the step; a command into which a value was filled, and whatever deletes, replaces or could replace, sends, pays, installs or changes settings, is asked each time.
+24. **What is unsure after a crash is not repeated** (phase 4). Each step is written down before it starts and after it ends. If Eris ended in between, a harmless step runs again; for any other it asks, because it may already have happened.
+25. **Nothing waits by asking the clock** (phase 4). On the Mac, one alarm is set for the next schedule, and macOS reports files and apps. Windows looks at the clock and the open apps in the tick that Eris has anyway, and lets the system report files.
+26. **Suggestions keep a fingerprint, not the request** (phase 4). A request made for the third time is recognised by a hash of its words.

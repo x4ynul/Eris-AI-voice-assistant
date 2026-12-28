@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var teachWork: DispatchWorkItem?
     private var isTeaching: Bool { teachWork != nil }
     private let timers = Timers()
+    private lazy var worker = Worker(brain, timers)
+    private let triggers = Triggers()
     private var rings: [String] = [] // timers that went off; unlike other news, "stop" doesn't drop them
     private var looking = 0 // changes when a picture that is still being taken is no longer wanted
     private var wasInterrupted = false // the user started talking over an answer
@@ -54,7 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 open: { [weak self] in self?.open($0) },
                 begin: { [weak self] in self?.begin() },
                 answer: { [weak self] in self?.answer($0, for: $1) },
-                setPrivate: { [weak self] in self?.setPrivate($0) })))
+                setPrivate: { [weak self] in self?.setPrivate($0) },
+                run: { [weak self] in self?.run($0, [:], heard: $0.skill.name, typed: true) })))
         window.center()
         window.setFrameAutosaveName("CommandCentre")
         return window
@@ -143,13 +146,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if $0 { self.openCentre() } else { _ = self.windowShouldClose(self.centre) }
         }
         timers.onRing = { [weak self] in self?.ring($0) }
-        brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background ?? [] }
+        beginSkills()
+        brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background.filter { $0.parent == nil } ?? [] }
         brain.onApprovalsChange = { [weak self] in
             // Answered, cancelled or too late: go on with what was happening.
-            guard let self, !self.isStopping, self.state.phase == .asking, self.brain.approvals.first !== self.asked else { return }
+            guard let self, !self.isStopping, self.state.phase == .asking, self.brain.asking !== self.asked else { return }
             self.state.isConfirming = false
             self.speaker.stop()
-            if let job = self.brain.foreground, self.brain.approvals.isEmpty { self.show(.thinking, job.prompt) } else { self.settle(after: 0) }
+            if let job = self.brain.foreground, self.brain.asking == nil { self.show(.thinking, job.prompt) } else { self.settle(after: 0) }
         }
         Activity.onChange = { [weak self] in self?.state.acts = Activity.all }
         Activity.onChange()
@@ -235,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        worker.isQuitting = true // what is ended now goes on after the restart
         brain.cancelAll()
         Hands.finishEnding()
         Talks.finishWriting()
@@ -250,11 +255,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func openCentre() {
+        brain.wakeApprovals()
         Health.recheck()
         NSApp.setActivationPolicy(.regular) // in the Dock and app switcher only while the window is open
         centre.makeKeyAndOrderFront(nil)
         centre.orderFrontRegardless() // asked for by voice, macOS may not let it come forward by itself
         NSApp.activate()
+        if state.phase == .idle { _ = askForConsent() }
     }
 
     /// Hides instead of closing: a Metal view never animates again once its window has closed.
@@ -313,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Activity.endPrivate()
             Diagnostics.forget()
         }
+        triggers.refresh()
         show(.idle, isWanted ? "This is a private session. I'll keep nothing of it." : "The private session is over, and nothing of it was kept.")
         settle(after: 3)
     }
@@ -413,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Shows the oldest action that needs consent. Returns false if there is none, or the user is busy talking.
     @discardableResult
     private func askForConsent() -> Bool { // shows both ends of a long command, so that nothing hides at the end
-        guard !isListening, !isTeaching, let approval = brain.approvals.first else { return false }
+        guard !isListening, !isTeaching, let approval = brain.asking else { return false }
         if approval.isAboutNote, !rings.isEmpty || !announcements.isEmpty { return false } // the answer comes first
         if asked !== approval || state.phase != .asking { approval.shownAt = Date() }
         asked = approval
@@ -482,6 +490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Gets the AI and the voice ready while the user is still talking.
     private func warm() {
+        brain.wakeApprovals()
         brain.warm()
         if !isSilent { speaker.warm() }
     }
@@ -522,19 +531,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
         Diagnostics.reached("transcript")
-        if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.approvals.isEmpty, !isSilent {
+        if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.asking == nil, !isSilent {
             answerCall()
         } else if text.isEmpty {
             state.deepNext = false
-            if !brain.approvals.isEmpty { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
+            if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || skill(text) || quick(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
             settle(after: 0) // "Stop it, Tom" silences it, but was meant for someone else
-        } else if wasCalled, !WakeWord.isIn(text), WakeWord.words(text).split(separator: " ").count <= 2, brain.approvals.isEmpty, !isSilent {
+        } else if wasCalled, !WakeWord.isIn(text), WakeWord.words(text).split(separator: " ").count <= 2, brain.asking == nil, !isSilent {
             answerCall() // it woke her, so it was the name, only spelled differently in the end
         } else if look(text) {
             return
@@ -562,12 +571,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func typed(_ text: String) -> Bool {
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
-        return silent(text) || privately(text) || halt(text) || refused(text) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        brain.wakeApprovals()
+        return silent(text) || privately(text) || halt(text) || refused(text) || skill(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
     private func refused(_ text: String) -> Bool {
-        guard let approval = brain.approvals.first else { return false }
+        guard let approval = brain.asking else { return false }
         let said = WakeWord.remainder(of: text)
         if ["no", "nope", "no thanks", "no thank you", "don t", "dont", "do not", "no don t", "no dont", "don t do that", "don t do it", "leave it", "not now", "deny"].contains(said) {
             brain.reply(false, to: approval)
@@ -595,6 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Diagnostics.reached("done", isEnd: !isSpoken)
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
         Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said)
+        if commands.count > 1 { offerSkill(after: text) }
         brain.tell("Meanwhile the app itself handled “\(text)”: \(said)")
         // The microphone would take a song for a request.
         let hasSound = commands.contains { [.play, .next, .previous].contains($0) || $0 != .pause && Quick.isPlaying }
@@ -606,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             show(.idle, said)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
                 guard let self, self.state.phase == .idle, self.state.caption == said else { return }
-                if let job = self.brain.foreground, self.brain.approvals.isEmpty { self.show(.thinking, job.prompt) } else { self.settle(after: 0) }
+                if let job = self.brain.foreground, self.brain.asking == nil { self.show(.thinking, job.prompt) } else { self.settle(after: 0) }
             }
         }
         return true
@@ -678,7 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func halt(_ text: String) -> Bool {
         guard let halt = Halt(text) else { return false }
         // While it is talking, just "stop" is about the talking. Work in the background goes on, and the user is told.
-        let isHush = halt == .everything && wasInterrupted && brain.approvals.isEmpty && text.firstMatch(of: #/\b(everything|all|abort|kill)\b/#.ignoresCase()) == nil
+        let isHush = halt == .everything && wasInterrupted && brain.asking == nil && text.firstMatch(of: #/\b(everything|all|abort|kill)\b/#.ignoresCase()) == nil
         if halt == .everything, !isHush {
             stopEverything()
             return true
@@ -695,6 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         keepTalking = false
         state.deepNext = false
+        question = nil
         if let job {
             let wasInBackground = job.isBackground
             brain.cancel(job)
@@ -751,6 +763,185 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         teachWork = nil
     }
 
+    // MARK: Skills
+
+    /// What she waits to hear before a skill can go on.
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill) }
+    private var question: (Question, at: Date)?
+
+    private func beginSkills() {
+        Forge.onFailure = { [weak self] in self?.tell($0) }
+        Forge.onChange = { [weak self] in
+            self?.state.skills = Forge.all()
+            self?.triggers.refresh()
+        }
+        brain.onAsk = { [weak self] in
+            guard let self, self.state.phase != .asking, self.state.phase == .idle || self.brain.foreground == nil && !self.speaker.isSpeaking else { return }
+            self.askForConsent()
+        }
+        brain.onDraft = { [weak self] in self?.drafted($0, isOnce: $1, $2, isDoubtful: $3) }
+        worker.say = { [weak self] in self?.tell($0) }
+        worker.setSilent = { Settings.store.set($0, forKey: "silentMode") }
+        worker.finished = { [weak self] in self?.finished($0, $1) }
+        triggers.start = { [weak self] in self?.worker.start($0.skill, values: $1, reason: $2) }
+        triggers.isRunning = { [weak self] id in self?.worker.runs.contains { $0.skill.id == id } == true }
+        worker.onEnd = { [weak self] in self?.triggers.ended($0.skill.id, wasStopped: $1) }
+        triggers.missed = { [weak self] in self?.tell($0) }
+        guard !CommandLine.arguments.contains("--ask") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // the window and the voice come first
+            guard let self else { return }
+            self.state.skills = Forge.all()
+            self.timers.load().forEach(self.tell)
+            self.worker.resume()
+            self.triggers.begin()
+        }
+    }
+
+    private func finished(_ run: Worker.Run, _ problem: String?) {
+        if let problem { return tell("I stopped “\(run.skill.name)”: \(problem).") }
+        if run.isResumed { return tell("I was closed in the middle of “\(run.skill.name)”, and have finished it now.") }
+        guard run.reason == Self.byUser, !run.hasSpoken else { return }
+        state.log.append(Entry(fromUser: false, text: "Done: \(run.skill.name)."))
+        guard state.phase == .idle || state.phase == .thinking && brain.foreground == nil, !isListening else { return }
+        show(.idle, "Done")
+        settle(after: 1.2)
+    }
+    private static let byUser = "You started it"
+
+    /// Something about skills that needs no AI, or needs it in a certain form.
+    private func skill(_ text: String, typed: Bool = false) -> Bool {
+        if let (waiting, at) = question {
+            question = nil
+            let words = WakeWord.words(text)
+            if ["no", "nothing", "never mind", "nevermind", "cancel", "forget it", "leave it", "no thanks", "no thank you"].contains(words) { return answer(text, "All right, I left it.") }
+            // Another request instead of an answer.
+            let isOther = Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase())
+            if -at.timeIntervalSinceNow < 120, !isOther {
+                switch waiting {
+                case .name(var skill):
+                    let name = Memory.clean(text)
+                    (skill.name, skill.id) = (name.capitalizedFirst, Skill.id(for: name))
+                    skill.phrases = Teach.problem(with: name) == nil ? [name] : []
+                    propose(skill, heard: text)
+                case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
+                }
+                return true
+            }
+        }
+        guard let wish = Teach.wish(in: text) else { return false }
+        switch wish {
+        case .run(let id, let values):
+            guard let kept = Forge.all().first(where: { $0.id == id }) else { return false }
+            run(kept, values, heard: text, typed: typed)
+        case .learn(let skill): propose(skill, heard: text)
+        case .remember(let name):
+            guard let (heard, did) = Teach.lately() else { return answer(text, "I haven't done anything in the last hour that I could remember.") }
+            guard let steps = Teach.steps(heard) else { return ask(text, typed: typed, advice: Teach.instructions(for: wish, did: did)) }
+            guard name.isEmpty else { propose(Skill(name: name.capitalizedFirst, phrases: Teach.problem(with: name) == nil ? [name] : [], steps: steps), heard: text); return true }
+            question = (.name(Skill(name: "New", steps: steps)), Date())
+            _ = answer(text, "What should I call it?")
+            keepTalking = !typed && !isSilent
+        case .design, .plan:
+            let words = " \(WakeWord.words(text)) ", now = Forge.all().map(\.skill).filter { words.contains(" \(WakeWord.words($0.name)) ") }.max { $0.name.count < $1.name.count }
+            return ask(text, typed: typed, advice: Teach.instructions(for: wish, now: now))
+        case .show:
+            guard !Forge.all().isEmpty else { return answer(text, "I haven't learned any skills yet. Teach me one, like: when I say movie time, dim the screen and turn on silent mode.") }
+            fallSilent()
+            stop()
+            openCentre()
+            state.showsSkills = true
+        case .delete(let id):
+            guard let kept = Forge.all().first(where: { $0.id == id }) else { return false }
+            fallSilent()
+            brain.ask(Approval(job: Job(prompt: text, isDeep: false), concern: "delete the skill “\(kept.skill.name)”", detail: kept.skill.words, level: .files, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+                if isAllowed { Forge.delete(id); self?.tell("“\(kept.skill.name)” is gone.") }
+            })
+            askForConsent()
+        case .turn(let id, let isOn):
+            guard let kept = Forge.all().first(where: { $0.id == id }) else { return false }
+            Forge.set(id, isOn: isOn)
+            return answer(text, "“\(kept.skill.name)” is \(isOn ? "on" : "off").")
+        case .rehearse(let id):
+            guard let kept = Forge.all().first(where: { $0.id == id }) else { return false }
+            state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: "This is what “\(kept.skill.name)” would do now:\n" + Worker.rehearsal(kept.skill))]
+            fallSilent()
+            report("Nothing was done. What it would do now is in the conversation.")
+        }
+        return true
+    }
+    private func answer(_ text: String, _ reply: String) -> Bool {
+        fallSilent()
+        state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: reply)]
+        report(reply)
+        return true
+    }
+
+    private func run(_ kept: Forge.Kept, _ values: [String: String], heard: String, typed: Bool) {
+        fallSilent()
+        guard kept.isReady else { return report(kept.isApproved ? "“\(kept.skill.name)” is switched off." : "“\(kept.skill.name)” isn't approved yet. Look at its steps under Skills in the command centre first.") }
+        if let input = kept.skill.inputs.first(where: { values[$0.name] == nil && $0.value == nil }) {
+            question = (.input(kept, values, input), Date())
+            report(input.question.isEmpty ? "Which \(input.name)?" : input.question)
+            keepTalking = !typed && !isSilent
+            return
+        }
+        state.log.append(Entry(fromUser: true, text: heard))
+        show(.thinking, kept.skill.name)
+        if let problem = worker.start(kept.skill, values: values, reason: Self.byUser) { return report(problem) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in // a long one goes on in the background
+            guard let self, self.state.phase == .thinking, self.brain.foreground == nil, !self.isListening, !self.speaker.isSpeaking else { return }
+            self.settle(after: 0)
+        }
+    }
+
+    /// Shows a new skill with all of its steps. It is saved if the user allows it, and not before.
+    private func propose(_ skill: Skill, heard: String, isDoubtful: Bool = false, for job: Job? = nil) {
+        if job == nil { fallSilent(); state.log.append(Entry(fromUser: true, text: heard)) }
+        if PrivateSession.isOn { return report("This is a private session, so I can't keep a skill.") }
+        if let problem = skill.problem ?? Teach.clash(skill) {
+            brain.tell("The app didn't take the skill: \(problem)")
+            return tell("I can't save that skill yet: \(problem)")
+        }
+        let old = Forge.all().first { $0.id == skill.id }
+        let detail = (old.map { $0.skill.name == skill.name ? "This changes a skill you have.\n" : "This replaces your skill “\($0.skill.name)”.\n" } ?? "") + (isDoubtful ? "It was made after reading pages, files or messages, so look at it closely.\n" : "") + skill.words
+        brain.ask(Approval(job: job ?? Job(prompt: heard, isDeep: false), concern: old.map { $0.skill.name == skill.name ? "change the skill “\(skill.name)”" : "replace the skill “\($0.skill.name)” with “\(skill.name)”" } ?? "save the skill “\(skill.name)”", detail: detail, level: .files, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+            Activity.add(heard, isAllowed ? "Saved a skill" : "Held back: a new skill", skill.name, isHeld: !isAllowed, level: .files)
+            guard isAllowed, Forge.save(skill, origin: job == nil ? "you" : "ai", isApproved: true) else { return }
+            self?.brain.tell("The user approved the skill “\(skill.name)”, and the app saved it")
+            self?.tell("Learned. \(skill.phrases.first.map { "Say “\($0)” to start it." } ?? skill.starts.first.map { "It starts \($0)." } ?? "Say “run \(skill.name)” to start it.")")
+        })
+        if job == nil { askForConsent() }
+    }
+
+    /// The AI wrote a skill, or split a task into parts.
+    private func drafted(_ json: String, isOnce: Bool, _ job: Job, isDoubtful: Bool) -> String? {
+        do {
+            let skill = try Skill(Data(json.utf8))
+            guard isOnce else {
+                propose(skill, heard: job.prompt, isDoubtful: isDoubtful, for: job)
+                return nil
+            }
+            brain.ask(Approval(job: job, concern: "start these \(skill.steps.count) parts", detail: (isDoubtful ? "It was made after reading pages, files or messages, so look at it closely.\n" : "") + skill.words, level: .everyday, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+                // Agreed to as a plan: whatever would need an OK still does.
+                if isAllowed, let problem = self?.worker.start(skill, reason: job.prompt, isApproved: false) { self?.tell(problem) }
+            })
+        } catch {
+            let problem = (error as? Skill.Problem)?.text ?? "it can't be read."
+            guard job.wasCorrected else { return problem }
+            brain.tell("The app didn't take the skill you wrote: \(problem) Write it again correctly if the user still wants it")
+            tell("I made a mistake in that skill: \(problem) Say “try again” and I'll correct it.")
+        }
+        return nil
+    }
+
+    /// After the same request for the third time.
+    private func offerSkill(after text: String) {
+        guard Forge.isHabit(text) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.announcements.append("By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill.")
+        }
+    }
+
     // MARK: Answering
 
     /// Stops speaking and listening, because something was typed.
@@ -771,10 +962,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Returns false if the request was turned down.
     @discardableResult
-    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true) -> Bool {
+    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil) -> Bool {
         fallSilent()
         if mayStay, picture == nil, answerHere(text, typed: typed) { return true }
-        if (brain.background + [brain.foreground].compactMap { $0 }).filter({ !$0.isCut }).count >= Settings.mode.requests { // one that was talked over is over
+        if brain.isFull { // one that was talked over is over
             return refuse(text, typed, Settings.mode.refusal)
         }
         if brain.provider(for: text).needsInternet, brain.isOffline(), !brain.canStayHere() {
@@ -788,9 +979,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
+        if advice == nil, picture == nil { offerSkill(after: text) }
         return true
     }
 
@@ -851,7 +1043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if unsaid.contains(where: \.isLetter) { announcements.append(unsaid) }
         case .tool(let detail):
             // Only long work shows its steps.
-            if !job.isBackground, !isListening, !speaker.isSpeaking, brain.approvals.isEmpty, Date().timeIntervalSince(job.started) > 8 { show(.thinking, detail) }
+            if !job.isBackground, !isListening, !speaker.isSpeaking, brain.asking == nil, Date().timeIntervalSince(job.started) > 8 { show(.thinking, detail) }
         case .ready, .step, .used, .plan: break
         case .ask: if state.phase != .asking, job === brain.foreground || state.phase == .idle { askForConsent() }
         case .done(let error):
@@ -1008,6 +1200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func newConversation() {
+        question = nil
         brain.declineNotes()
         stop()
         clearLog()
@@ -1022,7 +1215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// After hours without a word, the next request starts a new conversation. The old one stays in the list.
     private func beginAnewIfOld() {
-        if Talks.isOld, brain.foreground == nil, brain.background.isEmpty, brain.approvals.isEmpty { clearLog() }
+        if Talks.isOld, brain.foreground == nil, brain.background.allSatisfy(\.isSkill), brain.asking == nil { clearLog() }
     }
 
     /// Goes on with a saved conversation. The AI gets its last messages along with the next request.
@@ -1074,6 +1267,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try phraseCheck(CommandLine.arguments[i + 1] + "/phrases.json")
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
+        try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

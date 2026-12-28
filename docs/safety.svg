@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" role="img" aria-labelledby="t d">
+<title id="t">How Eris decides</title><desc id="d">Five levels of actions, from public information, which usually just happens, to serious ones such as deleting, which are asked every time.</desc>
+<defs>
+<radialGradient id="bg" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#0d1c2e"/><stop offset=".55" stop-color="#070d17"/><stop offset="1" stop-color="#030508"/></radialGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity=".035"/></linearGradient>
+<radialGradient id="core"><stop offset="0" stop-color="#fff"/><stop offset=".28" stop-color="#b8f2ff"/><stop offset=".62" stop-color="#4fdcff" stop-opacity=".55"/><stop offset="1" stop-color="#4fdcff" stop-opacity="0"/></radialGradient>
+<filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;fill:#fff}.h{font-size:18px;font-weight:600}.p{font-size:15px;fill:#a9b7c4}.k{font-size:13px;font-weight:600;letter-spacing:3px}.m{text-anchor:middle}.turn{transform-box:fill-box;transform-origin:center;animation:turn 16s linear infinite}.back{animation-direction:reverse;animation-duration:23s}@keyframes turn{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.turn{animation:none}.dot{display:none}}</style>
+<rect width="1000" height="400" rx="24" fill="url(#bg)"/><rect x=".75" y=".75" width="998.5" height="398.5" rx="23.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
+<rect x="35" y="128" width="178" height="110" rx="16" fill="#0a121d"/><rect x="35" y="128" width="178" height="110" rx="16" fill="url(#glass)" stroke="#4fdcff" stroke-opacity="0.6"/>
+<text x="55" y="170" class="k" style="fill:#4fdcff">0</text>
+<text x="73" y="170" class="h">Public</text>
+<text x="55" y="200" class="p">Weather,</text>
+<text x="55" y="222" class="p">web search</text>
+<rect x="223" y="110" width="178" height="128" rx="16" fill="#0a121d"/><rect x="223" y="110" width="178" height="128" rx="16" fill="url(#glass)" stroke="#4da8ff" stroke-opacity="0.6"/>
+<text x="243" y="152" class="k" style="fill:#4da8ff">1</text>
+<text x="261" y="152" class="h">Everyday</text>
+<text x="243" y="182" class="p">Open an app,</text>
+<text x="243" y="204" class="p">volume</text>
+<rect x="411" y="92" width="178" height="146" rx="16" fill="#0a121d"/><rect x="411" y="92" width="178" height="146" rx="16" fill="url(#glass)" stroke="#ffc75c" stroke-opacity="0.6"/>
+<text x="431" y="134" class="k" style="fill:#ffc75c">2</text>
+<text x="449" y="134" class="h">Files</text>
+<text x="431" y="164" class="p">Create, move,</text>
+<text x="431" y="186" class="p">edit</text>
+<rect x="599" y="74" width="178" height="164" rx="16" fill="#0a121d"/><rect x="599" y="74" width="178" height="164" rx="16" fill="url(#glass)" stroke="#ffb454" stroke-opacity="0.6"/>
+<text x="619" y="116" class="k" style="fill:#ffb454">3</text>
+<text x="637" y="116" class="h">Personal</text>
+<text x="619" y="146" class="p">Calendar, email,</text>
+<text x="619" y="168" class="p">what apps show</text>
+<rect x="787" y="56" width="178" height="182" rx="16" fill="#0a121d"/><rect x="787" y="56" width="178" height="182" rx="16" fill="url(#glass)" stroke="#ff5a72" stroke-opacity="0.6"/>
+<text x="807" y="98" class="k" style="fill:#ff5a72">4</text>
+<text x="825" y="98" class="h">Serious</text>
+<text x="807" y="128" class="p">Delete, send,</text>
+<text x="807" y="150" class="p">install, settings</text>
+<path d="M39 262 L397 262" stroke="#4fdcff" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<text x="218.0" y="298" class="h m">Usually just happens</text>
+<text x="218.0" y="324" class="p m">You see it under Activity</text>
+<path d="M415 262 L773 262" stroke="#ffb454" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<text x="594.0" y="298" class="h m">Checked each time</text>
+<text x="594.0" y="324" class="p m">Stricter once pages or files were read</text>
+<path d="M791 262 L961 262" stroke="#ff5a72" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<text x="876.0" y="298" class="h m">Always asks</text>
+<text x="876.0" y="324" class="p m">No lasting OK</text>
+<text x="500" y="370" class="p m">Stop everything at any time: ⌃⌘⎋ on a Mac, Ctrl+Alt+Esc on Windows</text>
+</svg>

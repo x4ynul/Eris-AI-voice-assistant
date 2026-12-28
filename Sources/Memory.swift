@@ -708,6 +708,7 @@ enum Memory {
 
     /// A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts.
     static func visible(_ reply: String, isComplete: Bool = false) -> String {
+        let reply = Teach.visible(reply)
         if isComplete, reply.contains(#/<quiet/#.ignoresCase()) { // some models put quotes or a full stop around it
             let rest = visible(reply.replacing(#/<quiet>[^<]*<\/quiet>|<quiet[^>\n]*>?/#.ignoresCase(), with: ""), isComplete: true)
             return rest.contains { $0.isLetter || $0.isNumber } ? rest : ""
@@ -718,7 +719,7 @@ enum Memory {
         // It may have stopped in the middle of the tag's name.
         if let start = text.lastIndex(of: "<") {
             let end = text[start...].lowercased()
-            if ["<remember", "<forget", "</remember>", "</forget>", "<quiet/>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
+            if ["<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill once>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
         }
         return text
     }

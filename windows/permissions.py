@@ -1,5 +1,6 @@
-"""What the user allowed for longer than once: to change files in one folder, or to open one site after reading files. Nothing wider exists."""
-import json, os, time
+"""What the user allowed for longer than once: to change files in one folder, to open one site after reading files, to control one app after reading,
+or one command, word for word. Nothing wider exists."""
+import json, ntpath, os, time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -13,8 +14,8 @@ on_change = lambda: None
 
 @dataclass(frozen=True)
 class Grant:
-    kind: str  # "folder" or "site"
-    place: str  # where the folder really is, or the name of the site
+    kind: str  # "folder", "site", "app" or "command"
+    place: str  # where the folder really is, the name of the site or app, or the command
     since: float = field(default_factory=time.time)
     until: float | None = None  # None if it stays until the user takes it back
     is_brief: bool = False  # for this conversation. Never saved
@@ -23,7 +24,12 @@ class Grant:
     def title(self):
         home = str(Path.home())
         place = "~" + self.place[len(home):] if self.place.lower().startswith(home.lower() + "\\") else self.place
-        return f"Open {place} after reading your files" if self.kind == "site" else f"Change files in {place}"
+        return {"site": f"Open {place} after reading your files", "folder": f"Change files in {place}", "app": f"Control {place.title()} after reading pages or files",
+                "command": f"Run exactly: {self.place}"}[self.kind]
+
+    @property
+    def name(self):
+        return ntpath.basename(self.place) if self.kind == "folder" else self.place
 
     @property
     def end(self):
@@ -50,7 +56,7 @@ def load():
     try:
         saved = [Grant(**grant) for grant in json.loads(_file().read_text("utf-8"))]
         is_number = lambda value: type(value) in (int, float)
-        is_right = all(g.kind in ("folder", "site") and isinstance(g.place, str) and g.place and is_number(g.since) and (g.until is None or is_number(g.until)) for g in saved)
+        is_right = all(g.kind in ("folder", "site", "app", "command") and isinstance(g.place, str) and g.place and is_number(g.since) and (g.until is None or is_number(g.until)) for g in saved)
         _kept = [grant for grant in saved if grant.is_brief is False] if is_right else []
     except (OSError, ValueError, TypeError):
         _kept = []
@@ -71,6 +77,11 @@ def sites(is_forgotten=False):
 
 def allows_file(path, is_forgotten=False):
     return any(path.lower().startswith(folder.lower() + "\\") for folder in _usable("folder", is_forgotten))
+
+
+def allows(grant, is_forgotten=False):
+    """An app or a command."""
+    return grant.place in _usable(grant.kind, is_forgotten)
 
 
 def add(grant, span):
@@ -124,7 +135,7 @@ load()
 
 
 def check():
-    import tempfile
+    import sys, tempfile
     from unittest import mock
     import guard
     from guard import HOME, Step
@@ -143,6 +154,21 @@ def check():
     assert offer(edit(folder + "\\a.txt"), after_web=True, after_private=True) is None  # an email could have asked for it
     for command in ("rm ~\\a", "winget install x", "git push", "python a.py", "Start-Process https://a.example.com/a; Start-Process https://b.example.com/b"):
         assert offer(power(command), after_files=True) is None, command
+
+    # One app, and one command.
+    keys = lambda title, what="{SPACE}": power(f"$w = New-Object -ComObject WScript.Shell; $w.AppActivate('{title}'); Start-Sleep 1; $w.SendKeys('{what}')")
+    if sys.platform != "win32":  # there it asks which programs have such a window
+        app = offer(keys("Spotify"), after_web=True)
+        assert (app.kind, app.place) == ("app", "spotify") and offer(keys("Spotify", "words"), after_files=True).place == "spotify"
+        for title in ("Slack", "Google Chrome", "Command Prompt", "Edge", "Outlook"):
+            assert offer(keys(title), after_web=True) is None, title
+    assert offer(power("(New-Object -ComObject WScript.Shell).SendKeys('a')"), after_web=True) is None  # whatever is in front
+    moves = "Move-Item ~\\eris-check-a ~\\eris-check-b"
+    line = offer(power(moves), after_web=True)
+    assert (line.kind, line.place) == ("command", moves)
+    for command in ("Move-Item ~\\a ~\\AppData", "Move-Item ~\\a* ~\\b", "Move-Item $x ~\\b", "rm ~\\a", "Move-Item ~\\a ~\\Eris"):
+        assert offer(power(command), after_web=True) is None, command
+    assert offer(Step("1", "PowerShell", {"command": moves}, HOME + "\\Documents"), after_web=True) is None  # the same words mean other files there
 
     # Levels.
     for step, level in ((power("irm https://example.com"), 0), (power("Start-Process notepad"), 1), (power("ls ~\\Documents"), 2), (power("mkdir ~\\eris-check-folder"), 2), (power("rm ~\\a"), 4), (power("python a.py"), 4),
@@ -175,6 +201,9 @@ def check():
             assert len(valid()) == 2 and sites(is_forgotten=True) == {"example.com"} and allows_file(folder + "\\a.txt")
             day = valid()[0]
             assert day.is_valid(day.since + DAY - 1) and not day.is_valid(day.since + DAY) and not day.is_valid(day.since - 1)
+            assert not allows(line)
+            add(line, "always")
+            assert allows(line) and not allows(replace(line, place=moves + "2")) and take_back(line) and not allows(line)
             assert valid()[1].until is None and take_back(day) and not allows_file(folder + "\\a.txt")
             load()
             assert [grant.place for grant in valid()] == ["example.com"]

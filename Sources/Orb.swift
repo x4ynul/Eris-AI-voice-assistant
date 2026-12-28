@@ -40,6 +40,8 @@ final class OrbState: ObservableObject {
     @Published var update: String? // a newer version
     @Published var problem: (title: String, command: String?)? // with the AI in use
     @Published var notes: [Note] = [] // the long-term memory
+    @Published var skills: [Forge.Kept] = []
+    @Published var showsSkills = false
     var isWritingNote = false // so the map stays, and what was written with it
     @Published var tasks: [Job] = [] // running in the background
     var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode

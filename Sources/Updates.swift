@@ -34,7 +34,7 @@ enum Updates {
     static func install() {
         let alert = NSAlert()
         alert.messageText = "Update now?"
-        alert.informativeText = "This opens Terminal and restarts \(Settings.assistantName). Work in the background ends, and timers are lost."
+        alert.informativeText = "This opens Terminal and restarts \(Settings.assistantName). Work in the background ends; skills go on afterwards."
         alert.addButton(withTitle: "Update")
         alert.addButton(withTitle: "Not Now")
         guard alert.runModal() == .alertFirstButtonReturn else { return }

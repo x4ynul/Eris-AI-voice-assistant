@@ -14,6 +14,7 @@ struct CentreActions {
     var begin: () -> Void = {}
     var answer: (Bool, Span?) -> Void = { _, _ in } // to an action that waits for consent
     var setPrivate: (Bool) -> Void = { _ in }
+    var run: (Forge.Kept) -> Void = { _ in }
 }
 
 /// The main window: the orb, with the conversation and the settings sliding in from the sides.
@@ -38,7 +39,7 @@ struct CommandCentre: View {
                     if showChat {
                         ConversationPanel(state: state, actions: actions).frame(width: 272).transition(slide(from: .leading))
                     }
-                    Stage(state: state, renderer: renderer, actions: actions, showMemory: showMemory, showActivity: showActivity).frame(minWidth: 340, maxWidth: .infinity)
+                    Stage(state: state, renderer: renderer, actions: actions, showMemory: showMemory, showActivity: showActivity, showSkills: state.showsSkills).frame(minWidth: 340, maxWidth: .infinity)
                     if showSettings {
                         SettingsPanel(state: state, actions: actions).frame(width: 308).transition(slide(from: .trailing))
                     }
@@ -47,9 +48,10 @@ struct CommandCentre: View {
                 .overlay(alignment: .top) { header }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
-                .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote { (showMemory, showActivity) = (false, false) } } // back to the orb for the answer
-                .onChange(of: showMemory) { if showMemory { showActivity = false } }
-                .onChange(of: showActivity) { if showActivity { showMemory = false } }
+                .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote { (showMemory, showActivity, state.showsSkills) = (false, false, false) } } // back to the orb for the answer
+                .onChange(of: showMemory) { if showMemory { (showActivity, state.showsSkills) = (false, false) } }
+                .onChange(of: state.showsSkills) { if state.showsSkills { (showMemory, showActivity) = (false, false) } }
+                .onChange(of: showActivity) { if showActivity { (showMemory, state.showsSkills) = (false, false) } }
                 .transition(.opacity)
             } else {
                 Onboarding(state: state, renderer: renderer, begin: actions.begin).padding(.top, 34).padding(.bottom, 14).transition(.opacity)
@@ -82,6 +84,7 @@ struct CommandCentre: View {
                    help: state.isPrivate ? "End the private session" : "Private session: a new conversation that leaves nothing on this Mac")
             toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")
             toggle("Activity", "clock.arrow.circlepath", $showActivity)
+            toggle("Skills", "wand.and.stars", $state.showsSkills)
             toggle("Memory", "point.3.connected.trianglepath.dotted", $showMemory)
             toggle("Conversation", "bubble.left.and.text.bubble.right", $showChat)
             toggle("Settings", "slider.horizontal.3", $showSettings)
@@ -115,6 +118,7 @@ private struct Stage: View {
     let actions: CentreActions
     let showMemory: Bool
     let showActivity: Bool
+    let showSkills: Bool
     @AppStorage("userName") private var userName = Settings.userName
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
@@ -126,6 +130,7 @@ private struct Stage: View {
         VStack(spacing: 0) {
             if showMemory { MemoryView(state: state, dictate: actions.dictate).transition(.opacity) }
             else if showActivity { ActivityView(state: state).transition(.opacity) }
+            else if showSkills { SkillsView(state: state, run: actions.run).transition(.opacity) }
             else { orb.transition(.opacity) }
             if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }
             tasks
@@ -133,6 +138,7 @@ private struct Stage: View {
         }
         .animation(.smooth(duration: 0.45), value: showMemory)
         .animation(.smooth(duration: 0.45), value: showActivity)
+        .animation(.smooth(duration: 0.45), value: showSkills)
         .animation(.glide, value: state.phase == .asking)
         .padding(.horizontal, 22)
     }

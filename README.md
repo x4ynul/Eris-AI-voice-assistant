@@ -10,8 +10,41 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 - **Your name for it.** It asks what you want to call it the first time it opens.
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
 - **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map, where you can search them and add your own by typing or speaking.
+- **Learns.** "When I say movie time, dim the screen, turn on silent mode and open Netflix." It shows you the steps, and after your OK it does them whenever you say so, at a set time, or when a file lands.
 - **Quick.** Everyday commands such as volume, play, pause, opening apps or the command centre, and timers usually happen at once, without the AI or the internet. When it isn't sure what you mean, the AI takes over.
 - **Multitasks.** Long jobs move to the background, and it tells you when they are done.
+
+## See how it works
+
+![You speak or type. Everyday commands happen at once. Skills and requests to your AI pass a safety check: harmless actions happen, risky ones wait for your OK](docs/how-it-works.svg)
+
+Eris picks the shortest way to get something done. A simple command like "volume up" needs no AI at all. A skill repeats steps you have approved. Everything else goes to the AI you chose, together with the few notes that fit. What a skill or your AI wants to do passes the same safety check first.
+
+### The memory map
+
+![The memory map in motion: it turns, flies to a note about a trip to Lisbon, shows what Eris knows and where it comes from, and flies on to the next](docs/memory-map.gif)
+
+*The Mac app's own interface, with invented notes.*
+
+Everything Eris remembers, drawn as a living network around its core. Each colour is a kind of note, and each line a link between two of them. Turn it, zoom in, or click a note to read, change or forget it. What you have allowed for longer hangs in the same map, so you can take it back there.
+
+### Memory
+
+![What you say becomes a linked note in a database on your computer. Later, only the notes that fit a request go to your AI, and private notes need your OK](docs/memory.svg)
+
+Tell Eris something once, and it keeps a short note, linked to what it already knows. The notes stay in a database on your computer. Your AI gets the ones that fit a request and a list of note names, not the whole memory. Private notes are encrypted, and an AI on the internet has to wait for your OK to read one.
+
+### Skills
+
+![Eris at the top with three example skills: Movie time starts when you say so, File new PDFs when a file lands, and Morning briefing at a set time. Each runs its steps from top to bottom](docs/skills.svg)
+
+Explain something once in your own words, or do it together and say "remember how you did that". Eris turns it into a skill: a list of plain steps that starts when you say so, at a set time, or when a file lands or an app opens. You see every step before you approve it. The three skills in the picture are examples.
+
+### Safety
+
+![Five levels of actions. Public and everyday ones usually just happen, files and personal ones are checked each time, and serious ones such as deleting or sending always ask](docs/safety.svg)
+
+An assistant that can act needs limits that hold. The app checks every action itself, whichever AI you use, and the serious ones wait for you every time. The details are under [Safety and privacy](#safety-and-privacy).
 
 ## Install
 
@@ -74,6 +107,9 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
 | Get its best work | Say "deep dive" in the request, or press **Deep dive** beside the text box before you ask. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |
 | Have it remember | Just say it: "my dog is called Rex", "the tax files are in Documents". See, search, change and delete notes under **Memory** at the top of the command centre. **Changes** shows what it learned and when |
+| Teach it something | "When I say movie time, dim the screen and turn on silent mode", "every weekday at 8, tell me the weather". Or do something with it first, then say "remember how you did that". It shows the steps and saves them after your OK |
+| Run, see or change a skill | Say its phrase or "run movie time". **Skills** at the top of the command centre lists them all. **Try** shows what one would do now, without doing it; the three dots hold earlier versions and **Export…** |
+| Get a big task done | "This is a big task: …" The AI splits it into parts, you see them, and after your OK they run in the right order. If you quit, it goes on the next time Eris opens |
 | Keep something private | "Keep this between us: …" or "privately, remember that …". Eris also recognises much about health, money and the like by itself |
 | Take the memory along | **Memory**, then the button with the three dots: **Export…** and, on the other computer, **Import…**. The file works on Mac and Windows |
 | Ask about your day (Claude) | "What's on tomorrow?", "When is my dentist appointment?", "Any new email from Anna?" Switch this on first, in the settings under **AI**. It changes nothing without your OK. It uses the calendars in Apple's Calendar app and the inbox in Apple's Mail app, so add a Google or Microsoft account there. On Windows it uses the classic Outlook app |
@@ -85,7 +121,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Save battery, or get more speed | Open the settings and choose a **Mode** under **Voice**. **Eco** does one thing at a time and frees memory soon. **Balanced** is the normal one. **Performance** allows six requests at once and keeps the voice loaded. All three ask for your OK in the same cases |
 | Start it with your computer | Switch on **Start at login** in the settings, under **Voice** |
 | See what it did | Press **Activity** at the top of the command centre. Take back notes and file edits there, or copy error details for a bug report |
-| Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". Quitting Eris loses its timers |
+| Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". It survives quitting |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
 
 If it does not react to its name, press **Teach…** in the settings, under Listening, and say the name once.
@@ -120,7 +156,7 @@ The app itself checks every action before it happens, whichever AI you use:
 - Things known to be harmless, such as opening an app or changing the volume, just happen.
 - Things known to be risky, such as deleting, sending, installing or changing settings, wait for you. The orb turns red and shows the command. Hold ⌥, or Ctrl on Windows, to allow it, or press **Allow** in the command centre. Saying "yes" is not enough. After ten minutes without an answer, it is refused.
 - Every action has a level, shown with the question and in **Activity**: 0 public information, 1 everyday (opening an app, volume), 2 files, 3 personal (calendar, email, what apps show), 4 serious (deleting, installing, sending, settings).
-- Two things can be allowed for longer, in the command centre: changing files in one folder, and opening one site after your files were read. Choose this conversation, 24 hours, or until you take it back. The list is in the settings under **Privacy**, each with a **Take back** button. Level 4 is asked every time. After reading your calendar or email, changing files is asked again too.
+- Four things can be allowed for longer, in the command centre: changing files in one folder, opening one site after your files were read, controlling one app after pages or files were read, and running one exact command. Choose this conversation, 24 hours, or until you take it back. The list is in the settings under **Privacy** and in the map under **Memory**, each with a **Take back** button. Level 4 is asked every time. After reading your calendar or email, changing files is asked again too.
 - Once Eris has read your files or looked at a window, nothing may carry that out unseen: opening a page, typing into an app or showing a page it made waits for your OK. This holds until a new conversation begins, and in every saved one you reopen. Home pages, web searches, sites you name yourself and sites you already allowed in that conversation need no OK. Older files in Eris's own folder count as yours too. What it reads still goes to the AI you chose.
 - On a Mac, every other command runs in a box enforced by macOS. Nothing is allowed there unless it is on a list. It can read ordinary files, but not your `Library`, hidden folders or common places for passwords, apart from the folders of a few developer tools. It can write only in `~/Eris/workspace`, `~/Eris/reports` and temporary folders. It cannot use the internet, control or open other apps, use the clipboard or press keys. It can reach servers on your own Mac, so that a website you are building can be tried. If it needs more, you are asked.
 - A script for other Mac apps runs without asking only if every word in it is known to be harmless.
@@ -138,6 +174,7 @@ ChatGPT and local models run without tools of their own. They can only ask the a
 - **⌃⌘⎋** (Control, Command, Escape), or **Ctrl+Alt+Esc** on Windows, stops everything, in whichever app you are. So does **Stop Everything** in the menu bar, or saying "stop everything". It ends every request and the commands it is running, and says no to anything that waits for your OK. What was already done stays done. On a Mac this includes commands that detached themselves; on Windows such a command can go on. A server you asked for ends too.
 - **Activity** lists the last 300 actions and what you said to start them. The list stays on your computer, and you can clear it. Passwords, keys and card numbers are hidden in it. That goes by how they look or by a word such as "password" before them, so a password alone in a sentence is not recognised.
 - A **private session** is a new conversation that Eris does not write down: not in the saved conversations, the notes, the activity, the usage or the log, and Claude Code keeps no copy either. It ends when you switch it off or quit, and so do its timers and the work it still has running. Files you ask for stay, and your AI's service still gets what you say.
+- A **skill** can only do what Eris can do anyway, and cannot give itself permissions. Approving it allows the steps you saw. Deleting, replacing files, sending, paying, installing and changing settings are still asked each time, and so is a command into which something was filled. If a skill changes, it needs your approval again. An imported one does nothing until you have approved it. If a skill needs your OK while you are away, it waits. A private session starts no skill by itself and saves none. For **Suggest skills**, Eris keeps a fingerprint of the words of your requests; switch it off in the **Skills** window. Skills are stored unencrypted in `forge.db`, beside the memory.
 - **Excluded apps** are not looked at, read or controlled, even if you ask. Opening them still works. The check goes by the app's name and by which app is in front, so it is a strong net and not a wall.
 - Under **Privacy** you also choose how long conversations and activity are kept: a week, a month, 3 months or no limit, which is the normal setting. Deleting a conversation also deletes the copy that Claude Code keeps. For conversations from before version 1.2.3 Eris does not know which copy that is; Claude Code removes those itself, normally after 30 days.
 - Eris ignores your own Claude Code settings, including any rules that deny commands. Codex still reads your global `AGENTS.md`, your `model_instructions_file` and your own model providers.

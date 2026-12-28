@@ -245,6 +245,9 @@ func selfCheck() {
     privateNoteCheck()
     tidyCheck()
     portableCheck()
+    scheduleCheck()
+    forgeCheck()
+    workerCheck()
     brainCheck()
     storageCheck()
     modeCheck()
@@ -909,6 +912,12 @@ func permissionCheck() {
     precondition(file?.kind == .folder && file?.place == folder && site?.kind == .site && site?.place == "example.com")
     for path in [home + "/a.txt", home + "/.zshrc", home + "/Library/a.txt", folder + "/.git/hooks/a", "/etc/hosts", "/Volumes/Disk/a.txt"] { precondition(grant(write(path), web: true) == nil, path) }
     precondition(grant(write(folder + "/a.txt"), isPrivate: true) == nil) // an email could have asked for it
+    // One app, or one command word for word, and nothing that could send, delete or stand for something else.
+    let play = "osascript -e 'tell application \"Spotify\" to set shuffling to true'", tidy = "mv ~/Projects/a ~/Projects/b ~/Projects/old"
+    precondition(grant(bash(play), web: true)?.id == "app Spotify" && grant(bash(tidy))?.id == "command \(tidy)")
+    precondition(grant(bash(play), isPrivate: true) == nil && grant(bash("osascript -e 'tell application \"Spotify\" to set shuffling to true' -e 'tell application \"Notes\" to activate'"), web: true) == nil)
+    for command in ["osascript -e 'tell application \"Mail\" to activate'", "osascript -e 'tell application \"Safari\" to open location \"https://a.com\"'", "osascript -e 'tell application \"Finder\" to delete file \"a\"'", "osascript -e 'do shell script \"rm a\"'",
+                    "mv ~/Projects/*.pdf ~/Projects/old", "mv \"$A\" ~/Projects/b ~/Projects/old", "mv ~/Projects/a ~/Projects/b ~/Projects/old; rm ~/a", "mv ~/Projects/a ~/Projects/b ~/Library"] { precondition(grant(bash(command), web: true) == nil, command) }
     for command in ["rm ~/a", "brew install x", "osascript -e 'tell application \"Messages\" to send \"a\"'", "git push", "cp a ~/Documents/*", "open https://example.com/a https://example.org/b"] { precondition(grant(bash(command), web: true, files: true) == nil, command) }
 
     // How long, and taking it back.
