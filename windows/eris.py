@@ -1,6 +1,7 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
 import re, sys, tempfile, threading, time
 from pathlib import Path
+from unittest import mock
 import brain as thinking
 import activity, diary, files, guard, look, memory, quick, settings, talks, updates, usage, wakeword
 from brain import Brain
@@ -130,7 +131,10 @@ def self_check():
     assert hold.update(True, False) is None  # still held after typing: wait for a fresh press
     if sys.platform == "win32":  # it reads real paths, and asks Windows itself
         import win
-        guard.check()
+        # Not the windows that happen to be open, but web pages with awkward titles.
+        pages = [(1, 0, f"{settings.name()} - page", 0, 0), (2, 0, "1234 - page", 0, 0)]
+        with mock.patch("win.windows", return_value=pages), mock.patch("win.program_of", return_value="chrome"):
+            guard.check()
         win.check()
     for part in (quick, look, diary, usage, updates, talks):
         part.check()

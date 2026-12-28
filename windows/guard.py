@@ -371,11 +371,13 @@ _HARMLESS = re.compile(r"(?:[+^%]*\{(?:up|down|left|right|pgup|pgdn|home|end|esc
 
 def _titled(title):
     """The program behind a window title as well, because a title says little about what runs in there."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" or title.strip().isdigit():  # the number of a process
         return title
-    import win
+    import settings, win
     low = title.lower()
     found = [win.program_of(window) for window, _, name, *_ in win.windows() if low and (name.lower().startswith(low) or name.lower().endswith(low))]
+    if low.strip() and settings.name().lower().startswith(low.strip()):  # its own window, also when a web page has the same title
+        found.append("python")
     return " ".join([*found, title])
 
 
@@ -572,6 +574,8 @@ def carries_data(url):
 
 def check():
     """Which actions may go ahead and which wait for the user. Nothing here is carried out."""
+    import settings
+
     def kind(text, prompt="", after_web=False, after_private=False, front="chrome"):
         return verdict(Step("1", "PowerShell", {"command": text}), prompt, after_web, after_private, front)
     waits = [
@@ -603,7 +607,7 @@ def check():
     start, wait = "Start-Process {}; Start-Sleep 1; ", "(New-Object -ComObject WScript.Shell).AppActivate('{}'); "
     for text in [start.format("-FilePath cmd") + keys("del x~"), wait.format("Administrator: Command Prompt") + keys("del x~"), wait.format("main.py - proj - Visual Studio Code") + keys("a"),
                  keys("^({ESC})cmd~"), keys("^{ESC}") + "; " + keys("cmd~"), keys("%{TAB}a"), "Set-Clipboard 'x'; " + start.format("cmd") + keys("^v"), start.format("cmd") + keys("+(calc)^m"),
-                 wait.format("Eris") + keys(" "), start.format("mailto:a@b.c") + keys("%s"), keys("^{ENTER}"), wait.format("1234") + keys("a")]:
+                 wait.format(settings.name()) + keys(" "), start.format("mailto:a@b.c") + keys("%s"), keys("^{ENTER}"), wait.format("1234") + keys("a")]:
         assert kind(text), f"goes ahead: {text}"
     assert kind(keys("%{F4}")) is None and kind(keys("{PGDN 3}"), front="explorer") is None and kind(start.format("notepad") + keys("Hello, Tom.~Bye")) is None
     assert verdict(Step("1", "PowerShell", {"command": "rm budget.xlsx"}, HOME + "\\Documents"), front="")
