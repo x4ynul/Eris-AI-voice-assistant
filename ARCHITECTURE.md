@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.2.4 and the unreleased phases 2 and 3). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.5.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 

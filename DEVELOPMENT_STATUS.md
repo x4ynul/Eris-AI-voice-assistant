@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.2.4 and the unreleased phases 2 and 3. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 28 December 2026, 1.5.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -19,7 +19,7 @@ As of 28 December 2026, 1.2.4 and the unreleased phases 2 and 3. From reading th
 | 9 | Until 1.2.1, the Mac's rules could be got round: a file named like a harmless command, links, short paths, moving files into Eris's own folder, and reading keys, browser data or the whole home folder | `Guard` | Fixed in 1.2.2 |
 | 10 | Mac, 1.1.0 to 1.2.2: an `osascript` command over several lines could carry any shell command past the approval and the box | `Guard.hereScript` | Fixed in 1.2.3 |
 | 11 | Windows, up to 1.2.2: text right after a closing quote, `-Name:value` with `Remove-Item` and a redirection at the start of a line could hide what a command really does | `guard.py` | Fixed in 1.2.3 |
-| 12 | On the Mac, ChatGPT and local models may take two steps at once, so one could change what the other was judged by. Windows takes them one at a time | `Link` in `Brain.swift` | Fixed in phase 3, not released yet |
+| 12 | On the Mac, ChatGPT and local models may take two steps at once, so one could change what the other was judged by. Windows takes them one at a time | `Link` in `Brain.swift` | Fixed in 1.5.0 |
 | 13 | Mac, up to 1.2.2: a command in the box could still press keys and buttons in other apps, because it has Eris's Accessibility permission. It could also hold ⌥, or press “Allow”, and so answer Eris's own question | `Guard.box`, `HoldKey`, `CommandCentre` | Fixed in 1.2.3 |
 | 14 | Mac, up to 1.2.2: an AppleScript with two spaces, with a quote inside a comment or a name, or in a JavaScript file could run any shell command past the approval and the box. So could a shell command with an accent on a quote or a line end of Windows. Other apps could also open or write files for a script | `Guard.hidesSigns`, `Guard.script` | Fixed in 1.2.3 |
 | 15 | Mac, up to 1.2.2: with a letter that the disk takes for another ("ſ" for "s"), places with passwords and keys could be read without asking | `Guard.isSecret` | Fixed in 1.2.3 |
@@ -93,13 +93,13 @@ As of 28 December 2026, 1.2.4 and the unreleased phases 2 and 3. From reading th
 
 Each gets a full table when it begins. Until then: what is already there.
 
-**2 Brain.** Built, not released yet. Windows was checked with test programs only, not on a personal PC.
+**2 Brain.** Released in 1.5.0. Windows was checked with test programs only, not on a personal PC.
 - Implemented: the database and moving to it (1, 2), short-term and long-term memory (3, 4), facts, preferences, projects, how-tos and events with dates (5 to 10), links and projects (11, 12), source and confidence (13, 14), contradictions (15), tidying (16, 17), fading and ranking (18, 19), search by words (20), choosing what to send (23), sensitive, private and encrypted notes (25 to 27), changing and deleting (28), export and import with the identity (29, 31), the map and what changed when (30, 32).
 - Decided against for now: search by meaning (21, 22, 24). See decision 13 in [ARCHITECTURE.md](ARCHITECTURE.md).
 - Known limits: contradictions are noticed only within one note and for common sentences such as "lives in". The lists of words are English. Text in Japanese or Chinese is found by names only. Old note files and saved conversations are not encrypted. Another program under the same account can ask for the key.
 - With 1000 notes, choosing what to send takes about 40 ms (Windows code, measured on a Mac); with 2000 notes, 180 ms on the Mac.
 
-**3 Nexus.** Built, not released yet. Checked with stand-ins for the AIs and for the service; Claude and ChatGPT were also tried for real in parts.
+**3 Nexus.** Released in 1.5.0. Checked with stand-ins for the AIs and for the service; Claude and ChatGPT were also tried for real in parts.
 - Implemented: one interface and what each AI can do (1, 2), adapters for Claude, Codex and Ollama (3 to 5), a service of the user's own (6, 21), conversations that move between AIs (7), identity (8), choice of model (9, 25), backup (10), private things stay here (11, 12), token limits and summaries (13 to 15), streaming (16), problems noticed early with the way out (17, 18), usage, cost and comparison (19, 20, 22), specialists (23).
 - Decided against for now: several AIs on one question (24). See decision 21 in [ARCHITECTURE.md](ARCHITECTURE.md).
 - Known limits: the choice of model and specialists goes by English words. Services with only "Chat Completions" don't work. Costs are estimates from the prices the user enters. Answers by Apple's model need macOS 26 and Apple Intelligence; there is nothing like it on Windows.
