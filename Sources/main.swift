@@ -771,6 +771,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func beginSkills() {
         Forge.onFailure = { [weak self] in self?.tell($0) }
+        Chronos.onFailure = { [weak self] in self?.tell($0) }
         Forge.onChange = { [weak self] in
             self?.state.skills = Forge.all()
             self?.triggers.refresh()
@@ -1267,6 +1268,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try phraseCheck(CommandLine.arguments[i + 1] + "/phrases.json")
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
+        chronosCheck()
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
