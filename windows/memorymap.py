@@ -13,7 +13,7 @@ from style import WARNING, Button, Elided, Glass, Segments, Switch, Words, accen
 
 class Editor(Glass):
     """Changes a note by hand."""
-    def __init__(self, on_save, on_cancel):
+    def __init__(self, on_save, on_cancel, on_speak):
         super().__init__(18)
         self.note = None
         self.setMaximumWidth(540)
@@ -36,7 +36,11 @@ class Editor(Glass):
             top.addWidget(one)
         inside.addLayout(top)
         inside.addWidget(self.facts)
-        inside.addLayout(row("Private", self.private, Button("Cancel", on_cancel, "Cancel", color=lambda: white(0.7)), Button("Save", on_save, "Save")))
+        self.heard = text("", "", wrap=True)
+        self.heard.hide()
+        inside.addWidget(self.heard)
+        self.speak = Button("Speak", on_speak, "Speak", hint="Say what to remember. It goes into the text, and is kept once you press Save.")
+        inside.addLayout(row("Private", self.private, self.speak, Button("Cancel", on_cancel, "Cancel", color=lambda: white(0.7)), Button("Save", on_save, "Save")))
         self.hide()
 
     @staticmethod
@@ -54,6 +58,7 @@ class Editor(Glass):
     def show_note(self, note):
         self.note = note
         self.name.setText(note.name)
+        self.name.setPlaceholderText("Name" if note.key else "Name (optional)")
         self.name.setEnabled(note.id != "me")
         self.project.setText(note.project)
         self.at.setText(note.date or "")
@@ -87,6 +92,7 @@ class MemoryView(QWidget):
         self.words.returnPressed.connect(self._first)
         self.views = Segments("Memory view", [(False, "Map"), (True, "Changes")], False, self._switch)
         self.views.setFixedWidth(150)
+        self.add = Button("Add a memory", self._add, "+ Add", hint="Add a memory by typing or speaking")
         self.more = Button("More", self._menu, "•••", hint="Export, import or forget everything")
         self.tools, self.kinds = QWidget(), QHBoxLayout()
         lines, top = column(self.tools, 8, (12, 10, 12, 0)), QHBoxLayout()
@@ -94,7 +100,7 @@ class MemoryView(QWidget):
             line.setSpacing(8)
             lines.addLayout(line)
         top.addStretch()
-        for one in (self.words, self.views, self.more):
+        for one in (self.words, self.views, self.add, self.more):
             top.addWidget(one)
         top.addStretch()
         self.past_lines = QWidget()
@@ -117,7 +123,7 @@ class MemoryView(QWidget):
             inside.addWidget(one)
         self.same, self.join = Elided("", FAINT), Button("Make one note", self._join, "Make one note")
         inside.addLayout(row(self.same, self.join))
-        self.editor = Editor(self._save, self._close_editor)
+        self.editor = Editor(self._save, self._close_editor, self._speak)
         page = column(self, 12, (0, 0, 0, 14))
         page.addWidget(self.tools)
         for one in (self.graph, self.past, self.nothing):
@@ -130,9 +136,12 @@ class MemoryView(QWidget):
             page.addLayout(middle)
         for one in (self.card, self.past, self.tools):
             one.hide()
+        self.first = Button("Add a memory", self._add, "+ Add a memory")
         self.bring = Button("Import…", self._import, "Import…")
-        page.addWidget(self.bring, 0, Qt.AlignmentFlag.AlignHCenter)
+        for one in (self.first, self.bring):
+            page.addWidget(one, 0, Qt.AlignmentFlag.AlignHCenter)
         app.state.changed.connect(self._refresh)
+        app.state.changed.connect(self._show_heard)
 
     def showEvent(self, event):
         self.app.refresh_notes()
@@ -145,6 +154,7 @@ class MemoryView(QWidget):
         self.tools.setVisible(bool(notes))
         self.nothing.setVisible(not notes)
         self.bring.setVisible(not notes)
+        self.first.setVisible(not notes)
         self.graph.show_notes(self._shown)
         count = {kind: sum(n.kind == kind for n in notes) for kind in memory.KINDS}
         if not count.get(self._kind):
@@ -251,6 +261,29 @@ class MemoryView(QWidget):
     def _edit(self):
         self.card.hide()
         self.editor.show_note(self._note)
+        self._show_heard()
+
+    def _add(self):
+        self.card.hide()
+        self.editor.show_note(memory.Note(""))
+        self._show_heard()
+
+    def _speak(self):
+        note = self.editor.note
+
+        def said(words):
+            if self.editor.note is note and not self.editor.isHidden():  # not closed, and not another note by now
+                self.editor.facts.setPlainText("\n".join(filter(None, [self.editor.facts.toPlainText(), words])))
+        self.app.dictate(said)
+
+    def _show_heard(self):
+        """The orb is not in sight here."""
+        if self.editor.isHidden():
+            return
+        state = self.app.state
+        self.editor.speak.setEnabled(state.phase != "listening")
+        self.editor.heard.setVisible(state.phase in ("listening", "speaking"))
+        self.editor.heard.setText(state.caption or "Listening…")
 
     def _close_editor(self):
         self.editor.hide()
@@ -258,12 +291,15 @@ class MemoryView(QWidget):
 
     def _save(self):
         new, old, problems = self.editor.changed(), self.editor.note, []
-        activity.change_notes(f"Change {old.name}", lambda: problems.append(memory.edit(new, old) if new.facts else None if memory.remove(old) else "I couldn't change that note."))
+        if not old.key and not new.facts:
+            return told(self, "There is nothing to remember yet", "Type or say it first.")
+        activity.change_notes(f"Change {old.name}" if old.key else "Added by hand", lambda: problems.append(memory.edit(new, old) if new.facts else None if memory.remove(old) else "I couldn't change that note."))
         if problem := problems[0] if problems else "I can't open my notes at the moment.":
-            return told(self, "I didn't change the note", problem)
+            return told(self, "I didn't save the note", problem)
         self.editor.hide()
         self.app.refresh_notes()
-        self.graph.choose(next((n.id for n in self.app.state.notes if n.key == old.key), None))
+        notes = self.app.state.notes
+        self.graph.choose(next((n.id for n in notes if n.key == old.key), None) if old.key else max(notes, key=lambda n: n.created or 0).id)
 
     def _join(self):
         twin, note = self._twin, self._note

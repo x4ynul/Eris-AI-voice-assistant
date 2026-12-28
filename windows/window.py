@@ -1164,7 +1164,7 @@ class MainWindow(QMainWindow):
         self.update_button.setVisible(bool(version) and not problem)  # there is room for one
         if version and self.update_button.words != f"Update to {version}…":
             self.update_button.change(words=f"Update to {version}…")
-        if self.app.state.phase != "idle":
+        if self.app.state.phase != "idle" and not self.stage.memory.editor.isVisible():  # what is being written would be out of sight
             for button in (self.memory_button, self.activity_button):
                 button.setChecked(False)
 

@@ -394,11 +394,16 @@ def edit(note, seen):
     """What the user changed by hand, with what they saw before. Returns why it was not saved, or None."""
     notes = everything()
     old = next((n for n in notes if n.key == note.key), None)
-    if not old:
+    if _is_failing:
+        return "I can't open my notes at the moment."
+    is_new = note.key is None
+    if not old and not is_new:
         return "That note is gone, so I couldn't change it."
-    if old != seen:
+    if old and old != seen:
         return "That note has changed since you opened it. Copy what you wrote, press Cancel and open it again."
-    note = replace(note, name=clean(note.name), sources=["user"] if note.facts != old.facts else old.sources)
+    note = replace(note, name=clean(note.name), sources=["user"] if not old or note.facts != old.facts else old.sources)
+    if is_new and not note.name:
+        note.name = clean(" ".join(note.facts.split()[:5]))
     if not note.name:
         return "The note needs a name."
     if any(n.id == note.id and n.key != note.key for n in notes):
@@ -994,6 +999,8 @@ def _check_tidy(place):
         dog = _held("My dog")
         for change, problem in ((dict(date="01/04/2027"), "date"), (dict(name=" "), "name")):
             assert problem in edit(replace(dog, **change), dog)
+        assert edit(Note("", facts="The spare key is under the blue pot"), Note("")) is None and _held("The spare key is under").sources == ["user"]
+        assert "already" in edit(Note("my DOG", facts="Runs."), Note("")) and "needs a name" in edit(Note(""), Note(""))
         assert "changed" in edit(dog, replace(dog, facts="x")) and edit(replace(dog, facts="Sleeps.", kind="how-to", is_private=True), dog) is None and (_held("My dog").sources, _held("My dog").kind, _held("My dog").is_private) == (["user"], "how-to", True)
     with _empty(Path(place, "first")):
         # What comes along with the first request, and what has faded.

@@ -7,6 +7,7 @@ struct CentreActions {
     var preview: () -> Void = {}
     var previewOrb: () -> Void = {}
     var teach: () -> Void = {}
+    var dictate: (@escaping (String) -> Void) -> Void = { _ in } // gives what the user says next, instead of asking it
     var cancel: (Job) -> Void = { _ in }
     var newConversation: () -> Void = {}
     var open: (Talk) -> Void = { _ in }
@@ -46,7 +47,7 @@ struct CommandCentre: View {
                 .overlay(alignment: .top) { header }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
-                .onChange(of: state.phase) { if state.phase != .idle { (showMemory, showActivity) = (false, false) } } // back to the orb for the answer
+                .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote { (showMemory, showActivity) = (false, false) } } // back to the orb for the answer
                 .onChange(of: showMemory) { if showMemory { showActivity = false } }
                 .onChange(of: showActivity) { if showActivity { showMemory = false } }
                 .transition(.opacity)
@@ -123,7 +124,7 @@ private struct Stage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showMemory { MemoryView(state: state).transition(.opacity) }
+            if showMemory { MemoryView(state: state, dictate: actions.dictate).transition(.opacity) }
             else if showActivity { ActivityView(state: state).transition(.opacity) }
             else { orb.transition(.opacity) }
             if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }

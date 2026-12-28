@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.5.1). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.5.2). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 

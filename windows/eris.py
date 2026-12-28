@@ -241,6 +241,7 @@ def main():
             self.timers = quick.Timers(self._ring)
             quick.show_centre = lambda is_open: self.open_window() if is_open else self.window.hide()
             self.is_listening = self.is_teaching = self.hands_free = self.keep_talking = self.opened_by_charge = False
+            self.dictated = None
             self.last_answer = ""
             self.announcements = []  # answers that arrived while the user was talking or being answered
             self.rings = []  # timers that went off; unlike other news, "stop" doesn't drop them
@@ -615,8 +616,17 @@ def main():
             else:
                 self.update_standby()  # closes a microphone that was opened ahead
 
+        def dictate(self, done):
+            """The next words are for whoever asked, such as a new note, and not a request."""
+            if self.is_listening or self.is_teaching or self.listener.is_finishing:
+                return
+            self.listen(hands_free=True)
+            if self.is_listening:
+                self.dictated = done
+
         def listen(self, hands_free):
             self.opened_by_charge = False
+            self.dictated = None
             self.quiet_timer.stop()
             self.is_teaching = False
             self.was_interrupted = self.speaker.is_speaking
@@ -636,6 +646,7 @@ def main():
         def _cannot_hear(self, problem):
             self.quiet_timer.stop()
             self.is_listening = self.is_teaching = False
+            self.dictated = None
             self.report(problem)
 
         def _hearing(self, words):
@@ -698,6 +709,15 @@ def main():
             self.listener.finish(self._heard)
 
         def _heard(self, words):
+            if self.dictated:
+                done, self.dictated, self.keep_talking = self.dictated, None, False
+                if words:
+                    done(words)
+                if self.brain.foreground and not self.brain.approvals:
+                    self.show("thinking", self.brain.foreground.prompt)
+                else:
+                    self.settle(0)
+                return
             if self.was_called:
                 words = wakeword.corrected(words)
             activity.reached("transcript")
@@ -909,6 +929,7 @@ def main():
         def _fall_silent(self):
             """Stops speaking and listening, because something was typed."""
             self.looking += 1
+            self.dictated = None
             self._cut_short()
             if self.is_listening or self.is_teaching:
                 self.is_listening = self.is_teaching = False
@@ -1139,6 +1160,7 @@ def main():
             for timer in (self.charge_timer, self.fire_timer, self.quiet_timer):
                 timer.stop()
             self.is_listening = self.is_teaching = self.keep_talking = self.state.deep_next = False
+            self.dictated = None
             self.looking += 1
             self.announcements.clear()
             self.listener.stop()

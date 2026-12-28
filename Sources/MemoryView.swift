@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// Everything it remembers, in 3D around Eris. Click a note to read it and see what it is linked to.
 struct MemoryView: View {
     @ObservedObject var state: OrbState
+    let dictate: (@escaping (String) -> Void) -> Void
     @State private var chosen: String?
     @State private var words = "" // to search for
     @State private var kind: Kind?
@@ -22,19 +23,24 @@ struct MemoryView: View {
                 Text("Nothing to remember yet").font(.system(size: 19, weight: .light, design: .rounded))
                 Text("Tell me something worth keeping, like “my dog is called Rex” or “the tax files are in Documents”.")
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 320)
-                Chip(title: "Import…", action: bringIn)
+                HStack(spacing: 8) {
+                    Chip(title: "Add a memory", symbol: "plus", action: addOne)
+                    Chip(title: "Import…", action: bringIn)
+                }
                 Spacer()
             } else {
                 tools
                 if showPast { past } else { BrainView(notes: state.notes, fitting: fitting, chosen: $chosen, kind: $kind) }
-                if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
-                else if let note { card(note).transition(.opacity.combined(with: .offset(y: 14))) }
             }
+            if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
+            else if let note { card(note).transition(.opacity.combined(with: .offset(y: 14))) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 14)
         .animation(.glide, value: chosen)
         .onChange(of: chosen) { draft = nil }
+        .onChange(of: draft == nil) { state.isWritingNote = draft != nil }
+        .onDisappear { state.isWritingNote = false }
         .onAppear { state.notes = Memory.all() }
         .onChange(of: state.notes) {
             if note == nil { chosen = nil }
@@ -51,12 +57,15 @@ struct MemoryView: View {
         return Set(notes.filter { ([$0.name, $0.facts, $0.project] + $0.also).contains { $0.localizedStandardContains(words) } }.map(\.id)).union(Memory.search(words, among: notes).map(\.id))
     }
 
+    private func addOne() { (draft, opened) = (Note(name: ""), Note(name: "")) }
+
     private var tools: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 SoftField("Search the memory", "Search", $words).frame(maxWidth: 200)
                     .onSubmit { if let first = state.notes.first(where: { fitting?.contains($0.id) == true }) { chosen = first.id } }
                 Segments(title: "Memory view", options: [("Map", false), ("Changes", true)], selection: $showPast).frame(width: 150)
+                Chip(title: "Add", symbol: "plus", action: addOne).help("Add a memory by typing or speaking")
                 Menu {
                     Button("Export…", action: takeAlong)
                     Button("Import…", action: bringIn)
@@ -216,7 +225,7 @@ private extension MemoryView {
         let now = Binding { draft ?? note } set: { draft = $0 }
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                SoftField("Name", "Name", now.name).disabled(note.id == "me").frame(maxWidth: 180)
+                SoftField("Name", note.key == nil ? "Name (optional)" : "Name", now.name).disabled(note.id == "me").frame(maxWidth: 180)
                 Picker("Kind", selection: now.kind) { ForEach(Kind.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().frame(width: 110)
                 if now.wrappedValue.kind == .event {
                     SoftField("Date, year first", "2027-03-01", Binding { now.wrappedValue.date ?? "" } set: { now.wrappedValue.date = $0.isEmpty ? nil : $0 }).frame(width: 96)
@@ -224,18 +233,30 @@ private extension MemoryView {
             }
             TextEditor(text: now.facts).font(.system(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 96)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("What I know")
+            if state.phase == .listening || state.phase == .speaking { // the orb is not in sight here
+                Text(state.caption.isEmpty ? "Listening…" : state.caption).font(.system(size: 12)).foregroundStyle(accent).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack(spacing: 8) {
                 Toggle("Private", isOn: now.isPrivate).toggleStyle(.checkbox).font(.system(size: 12)).help("Encrypted, and only sent to an AI on the internet when you allow it.")
                 Spacer()
+                Chip(title: "Speak", symbol: "mic") {
+                    let key = note.key
+                    dictate { said in
+                        guard let now = draft, now.key == key else { return } // closed, or another note by now
+                        draft?.facts = now.facts.isEmpty ? said : now.facts + "\n" + said
+                    }
+                }
+                .disabled(state.phase == .listening).help("Say what to remember. It goes into the text, and is kept once you press Save.")
                 Chip(title: "Cancel", color: .white.opacity(0.7)) { draft = nil }
                 Chip(title: "Save") {
                     guard var new = draft, let opened else { return }
                     new.facts = new.facts.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if opened.key == nil, new.facts.isEmpty { return tell("There is nothing to remember yet", "Type or say it first.") }
                     var problem: String?
-                    change("Change \(opened.name)") { if new.facts.isEmpty { Memory.remove(opened) } else { problem = Memory.edit(new, instead: opened) } }
-                    if let problem { return tell("I didn't change the note", problem) }
+                    change(opened.key == nil ? "Added by hand" : "Change \(opened.name)") { if new.facts.isEmpty { Memory.remove(opened) } else { problem = Memory.edit(new, instead: opened) } }
+                    if let problem { return tell("I didn't save the note", problem) }
                     draft = nil
-                    chosen = state.notes.first { $0.key == opened.key }?.id
+                    chosen = opened.key == nil ? state.notes.max { ($0.created ?? 0) < ($1.created ?? 0) }?.id : state.notes.first { $0.key == opened.key }?.id
                 }
             }
         }

@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 preview: { [weak self] in self?.previewVoice() },
                 previewOrb: { [weak self] in self?.previewOrb() },
                 teach: { [weak self] in self?.teachName() },
+                dictate: { [weak self] in self?.dictate($0) },
                 cancel: { [weak self] in self?.brain.cancel($0) },
                 newConversation: { [weak self] in self?.newConversation() },
                 open: { [weak self] in self?.open($0) },
@@ -430,8 +431,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
 
+    /// The next words are for whoever asked, such as a new note, and not a request.
+    private var dictated: ((String) -> Void)?
+    private func dictate(_ done: @escaping (String) -> Void) {
+        guard !isListening, !isTeaching, !listener.isFinishing else { return }
+        listen(handsFree: true)
+        if isListening { dictated = done }
+    }
+
     private func listen(handsFree: Bool) {
         openedByCharge = false
+        dictated = nil
         quietWork?.cancel()
         stopTeaching()
         wasInterrupted = speaker.isSpeaking
@@ -503,6 +513,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func heard(_ transcript: String) {
+        if let done = dictated {
+            dictated = nil
+            keepTalking = false
+            if !transcript.isEmpty { done(transcript) }
+            if brain.approvals.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { settle(after: 0) }
+            return
+        }
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
         Diagnostics.reached("transcript")
         if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.approvals.isEmpty, !isSilent {
@@ -739,6 +756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Stops speaking and listening, because something was typed.
     private func fallSilent() {
         looking += 1
+        dictated = nil
         cutShort()
         if isTeaching {
             stopTeaching()
@@ -973,6 +991,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         chargeWork?.cancel()
         quietWork?.cancel()
         stopTeaching()
+        dictated = nil
         state.deepNext = false
         looking += 1
         isListening = false

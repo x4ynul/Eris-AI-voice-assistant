@@ -113,6 +113,8 @@ func tidyCheck() {
         edited = note("My dog")!
         edited.date = "01/04/2027"
         precondition(Memory.edit(edited, instead: note("My dog")!) == "Write the date like 2027-03-01.")
+        precondition(Memory.edit(Note(name: "", facts: "The spare key is under the blue pot"), instead: Note(name: "")) == nil && note("The spare key is under")?.sources == [.user])
+        precondition(Memory.edit(Note(name: "my DOG", facts: "Runs."), instead: Note(name: "")) == "There already is a note with that name." && Memory.edit(Note(name: ""), instead: Note(name: "")) == "The note needs a name.")
         precondition(note("My dog")?.sources == [.user] && note("My dog")?.kind == .howto && note("My dog")?.isPrivate == true)
     }
     withEmptyMemory { _ in

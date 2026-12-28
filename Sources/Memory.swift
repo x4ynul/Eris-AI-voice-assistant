@@ -353,11 +353,14 @@ enum Memory {
     /// What the user changed by hand, with what they saw before. Returns why it was not saved, or nil.
     static func edit(_ note: Note, instead seen: Note) -> String? {
         let notes = all()
-        guard let old = notes.first(where: { $0.key == note.key }) else { return "That note is gone, so I couldn't change it." }
-        if old != seen { return "That note has changed since you opened it. Copy what you wrote, press Cancel and open it again." }
+        guard !isFailing else { return "I can't open my notes at the moment." }
+        let old = notes.first { $0.key == note.key }, isNew = note.key == nil
+        if old == nil, !isNew { return "That note is gone, so I couldn't change it." }
+        if let old, old != seen { return "That note has changed since you opened it. Copy what you wrote, press Cancel and open it again." }
         var note = note
-        if note.facts != old.facts { note.sources = [.user] }
+        if note.facts != old?.facts { note.sources = [.user] }
         note.name = clean(note.name)
+        if isNew, note.name.isEmpty { note.name = clean(note.facts.split(whereSeparator: \.isWhitespace).prefix(5).joined(separator: " ")) }
         if note.name.isEmpty { return "The note needs a name." }
         if notes.contains(where: { $0.id == note.id && $0.key != note.key }) { return "There already is a note with that name." }
         if note.date != nil, note.day == nil { return "Write the date like 2027-03-01." }
