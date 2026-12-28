@@ -7,6 +7,8 @@ enum Quick: Equatable {
     case play, pause, next, previous
     case brighter, dimmer, scroll(down: Bool)
     case open(URL), quit(URL)
+    case centre(isOpen: Bool) // its own window
+    static var showCentre: (Bool) -> Void = { _ in }
     case timer(Int, String), cancelTimer(String), timeLeft(String) // seconds, and which one: "pasta", "5 minute", "all" or nothing
     case time, date
 
@@ -80,6 +82,8 @@ enum Quick: Equatable {
             self = .timer(seconds, label)
         } else if let match = said.wholeMatch(of: #/(?:(?:set|start|make|create|put on|give me|i need) )?(?:me )?(?:an? |the |my |another )?(.+?) timer/#), let seconds = Self.seconds(in: String(match.1)) {
             self = .timer(seconds, "")
+        } else if let match = said.wholeMatch(of: #/(open|launch|show|bring up|pull up|close|hide)(?: up)?(?: me)? (?:the |your |my )?command cent(?:re|er)(?: window)?/#) {
+            self = .centre(isOpen: !["close", "hide"].contains(match.1))
         } else if let match = said.wholeMatch(of: #/(?:open|launch)(?: up)? (?:the |my )?(.+?)(?: app| application)?/#), let app = Self.app(String(match.1), in: apps) {
             self = .open(app)
         } else if let match = said.wholeMatch(of: #/quit (?:the )?(.+?)(?: app| application)?/#), let app = Self.app(String(match.1), in: apps) {
@@ -163,6 +167,9 @@ enum Quick: Equatable {
         case .scroll(let down): return NSApp.isActive ? nil : Self.press(key: down ? 121 : 116)
         case .open(let app):
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in if let error { Diagnostics.add("an app did not open", "Opening an app: \(error.localizedDescription)") } }
+            return Outcome()
+        case .centre(let isOpen):
+            Self.showCentre(isOpen)
             return Outcome()
         case .quit(let app):
             guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == app.standardizedFileURL }), running != .current else { return nil }

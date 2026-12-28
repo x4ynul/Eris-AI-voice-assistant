@@ -73,6 +73,8 @@ def _command(said, apps):
     match = re.fullmatch(start + r"(.+?) timer", said)
     if match and (length := seconds_in(match[1])):
         return "timer", length, ""
+    if match := re.fullmatch(r"(open|launch|show|bring up|pull up|close|hide)(?: up)?(?: me)? (?:the |your |my )?command cent(?:re|er)(?: window)?", said):
+        return "centre", match[1] not in ("close", "hide")
     for verb, pattern in [("open", r"(?:open|launch)(?: up)? (?:the |my )?(.+?)(?: app| application)?"), ("quit", r"quit (?:the )?(.+?)(?: app| application)?")]:
         if (match := re.fullmatch(pattern, said)) and (app := _app(match[1], apps)):
             return verb, app
@@ -161,6 +163,10 @@ def powershell(script, environment=None, timeout=60):
 
 # Doing
 
+def show_centre(is_open):
+    """Its own window. The app puts its own way here."""
+
+
 def run(command, timers):
     """(what to show, whether to say it too), or None if it can't be done this way, so that the AI can try."""
     kind, *given = command
@@ -176,6 +182,9 @@ def run(command, timers):
     if kind == "date":
         now = datetime.now()
         return f"It's {now:%A} {now.day} {now:%B}.", True
+    if kind == "centre":
+        show_centre(given[0])
+        return "Done", False
     if sys.platform != "win32":
         return None
     import win
@@ -340,13 +349,13 @@ def check():
     for text, wanted in {
         "Eris, turn the volume up.": [("change", 12)], "Can you turn it down please?": [("change", -12)], "Set the volume to 40%": [("volume", 40)], "Mute the sound": [("mute", True)],
         "Pause the music": [("pause",)], "Next song please": [("next",)], "Scroll down a bit": [("scroll", "down")], "Brightness up": [("brightness", 20)], "Eris, open Notes.": [("open", "notes")],
-        "Open up Chrome": [("open", "google chrome")], "Quit Brave": [("quit", "brave browser")], "Open Notes and turn the volume down": [("open", "notes"), ("change", -12)],
+        "Open up Chrome": [("open", "google chrome")], "Quit Brave": [("quit", "brave browser")], "Eris, open the command centre.": [("centre", True)], "Can you open up your command center please?": [("centre", True)], "Close the command centre": [("centre", False)], "Open Notes and turn the volume down": [("open", "notes"), ("change", -12)],
         "Open Mail and Word": [("open", "mail"), ("open", "microsoft word")], "Lower the volume by five": [("change", -5)], "Turn the volume down to twenty": [("volume", 20)],
         "What time is it, Eris?": [("time",)], "What's the date today?": [("date",)], "Set a timer for five minutes": [("timer", 300, "")], "Set a pasta timer for 1 hour and 30 minutes": [("timer", 5400, "pasta")],
         "Start a 10-minute timer": [("timer", 600, "")], "Timer for half an hour": [("timer", 1800, "")], "Set a timer for twenty five minutes": [("timer", 1500, "")], "Cancel the pasta timer": [("cancel timer", "pasta")],
         "Cancel all timers": [("cancel timer", "all")], "How long is left on my pasta timer": [("time left", "pasta")], "Set a rice cooker timer for a quarter of an hour": [("timer", 900, "rice cooker")]}.items():
         assert known(text) == wanted, f"{text}: {known(text)}"
-    for text in ["Open Microsoft", "Open the report I made yesterday", "Open Notes and write a shopping list", "Play some jazz", "Set the volume to 400", "What time is it in Tokyo", "Remind me in five minutes", "Set a timer",
+    for text in ["Open Microsoft", "Open the command centre settings", "Open the report I made yesterday", "Open Notes and write a shopping list", "Play some jazz", "Set the volume to 400", "What time is it in Tokyo", "Remind me in five minutes", "Set a timer",
                  "Turn up the heating", "Close Notes", "Mute the group chat", "Scroll down to the comments", "Set a timer for 20 minutes then stop the music", "Cancel timer for 5 minutes", "No timer for 5 minutes",
                  "Open Notes and scroll down", "Continue", "Open YouTube", ""]:
         assert known(text) is None, text

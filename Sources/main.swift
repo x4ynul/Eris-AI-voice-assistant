@@ -137,6 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         listener.onInterrupt = { [weak self] in self?.woke($0, isInterrupting: true) }
         listener.saying = { [weak self] in self?.speaker.saying ?? "" }
         listener.onReady = { [weak self] in self?.updateStandby() }
+        Quick.showCentre = { [weak self] in
+            guard let self else { return }
+            if $0 { self.openCentre() } else { _ = self.windowShouldClose(self.centre) }
+        }
         timers.onRing = { [weak self] in self?.ring($0) }
         brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background ?? [] }
         brain.onApprovalsChange = { [weak self] in
@@ -248,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Health.recheck()
         NSApp.setActivationPolicy(.regular) // in the Dock and app switcher only while the window is open
         centre.makeKeyAndOrderFront(nil)
+        centre.orderFrontRegardless() // asked for by voice, macOS may not let it come forward by itself
         NSApp.activate()
     }
 

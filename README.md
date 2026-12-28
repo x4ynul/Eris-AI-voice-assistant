@@ -10,7 +10,7 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 - **Your name for it.** It asks what you want to call it the first time it opens.
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
 - **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map.
-- **Quick.** Everyday commands such as volume, play, pause, opening apps and timers usually happen at once, without the AI or the internet. When it isn't sure what you mean, the AI takes over.
+- **Quick.** Everyday commands such as volume, play, pause, opening apps or the command centre, and timers usually happen at once, without the AI or the internet. When it isn't sure what you mean, the AI takes over.
 - **Multitasks.** Long jobs move to the background, and it tells you when they are done.
 
 ## Install

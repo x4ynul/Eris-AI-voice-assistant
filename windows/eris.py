@@ -239,6 +239,7 @@ def main():
             self.state = State()
             self.brain, self.listener, self.speaker = Brain(self.post), Listener(self.post), Speaker(self.post)
             self.timers = quick.Timers(self._ring)
+            quick.show_centre = lambda is_open: self.open_window() if is_open else self.window.hide()
             self.is_listening = self.is_teaching = self.hands_free = self.keep_talking = self.opened_by_charge = False
             self.last_answer = ""
             self.announcements = []  # answers that arrived while the user was talking or being answered
