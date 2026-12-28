@@ -102,10 +102,15 @@ enum Settings {
     /// Answers are shown at the top of the screen instead of spoken, and a button to talk is always there.
     static var silentMode: Bool { store.bool(forKey: "silentMode") }
     /// What to say for it. A phrase that would get in the way is not used.
-    static var silentPhrase: String {
-        let phrase = WakeWord.words(string("silentPhrase"))
-        return Silent.allows(phrase) ? phrase : "silent mode"
+    static var silentPhrase: String { // read for every sound in the room, so it is checked only when something changed
+        let from = [string("silentPhrase"), assistantName] + heardAs
+        if checkedPhrase?.from != from {
+            let phrase = WakeWord.words(from[0])
+            checkedPhrase = (from, Silent.allows(phrase) ? phrase : "silent mode")
+        }
+        return checkedPhrase!.phrase
     }
+    private static var checkedPhrase: (from: [String], phrase: String)?
     static var silentPlace: CGPoint { CGPoint(x: store.double(forKey: "silentX"), y: store.double(forKey: "silentY")) }
     /// Other spellings the recogniser gives for the name, learned from "Teach".
     /// They belong to the name that was taught, so a new name starts without them.

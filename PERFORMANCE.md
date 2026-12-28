@@ -16,7 +16,7 @@ MacBook with an Apple A18 Pro and 8 GB of memory, macOS 26.7.3.
 | Opening | 3 s | Not measured | Shown in the diagnostics from the next version |
 | Sessions without a crash | 99.9% | Not measured | Eris reports nothing to us, by design |
 
-The processor does more than the average when there is something to do: about 1.6% over a quiet 20 seconds, and 9% over 40 seconds that included some activity.
+The processor does more than the average when there is something to do: about 1.6% over a quiet 20 seconds, and 9% over 40 seconds that included some activity. On 28 December 2026, a quiet minute took 1.3% (2.4% before the hidden animations rested and the silent mode phrase was checked only once), and the open memory map about 6%, more while it is moved.
 
 ## Reported apart
 

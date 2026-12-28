@@ -54,6 +54,18 @@ struct Entry: Identifiable, Codable {
     var ai: String? // the AI that was asked, or answered
 }
 
+/// Rests while nobody can see its window. Its clock would go on ticking 60 times a second.
+class RestingView: MTKView {
+    var isResting = false { didSet { rest() } } // its owner has nothing to show
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window { NotificationCenter.default.addObserver(self, selector: #selector(rest), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+        rest()
+    }
+    @objc private func rest() { isPaused = isResting || window?.occlusionState.contains(.visible) != true }
+}
+
 /// Draws the orb. Everything eases towards its target, so state changes flow into each other.
 final class OrbRenderer: NSObject, MTKViewDelegate {
     private struct Uniforms { var motion: SIMD4<Float>; var color: SIMD4<Float> }
@@ -131,8 +143,8 @@ private struct ReactorView: NSViewRepresentable {
     var running: Bool
     var reduceMotion: Bool
 
-    func makeNSView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: renderer.device)
+    func makeNSView(context: Context) -> RestingView {
+        let view = RestingView(frame: .zero, device: renderer.device)
         view.delegate = renderer
         view.layer?.isOpaque = false
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -140,11 +152,11 @@ private struct ReactorView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: MTKView, context: Context) {
+    func updateNSView(_ view: RestingView, context: Context) {
         renderer.reduceMotion = reduceMotion
-        if running { view.isPaused = false; return }
+        if running { view.isResting = false; return }
         // Let the closing animation finish, then stop using the GPU.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [renderer] in view.isPaused = !renderer.isShown }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [renderer] in view.isResting = !renderer.isShown }
     }
 }
 

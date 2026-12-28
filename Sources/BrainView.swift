@@ -399,7 +399,7 @@ fragment float4 brainFragment(Varying in [[stage_in]], constant float4 &view [[b
 """
 
 /// Draws it, and takes the mouse, the trackpad and the arrow keys.
-final class BrainStage: MTKView, MTKViewDelegate {
+final class BrainStage: RestingView, MTKViewDelegate {
     var onClick: (String?) -> Void = { _ in }
     let camera = BrainCamera()
     private var notes: [Note]?, picture = BrainPicture(), isStill = false, wasDrawn = false
