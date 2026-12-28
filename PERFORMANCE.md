@@ -1,0 +1,37 @@
+# Performance
+
+Measure on a Mac with `./build.sh && python3 tests/measure.py`. It makes no sound, opens nothing, takes about ten seconds, and fails if a budget is exceeded. GitHub runs it after every change. **Copy diagnostics** under **Activity** shows the memory, average processor use and opening time of the running app.
+
+## Baseline, 28 December 2026
+
+MacBook with an Apple A18 Pro and 8 GB of memory, macOS 26.7.3.
+
+| | Target | Measured | |
+|---|---|---|---|
+| App on disk | 100 MB | 5.1 MB | Met |
+| Memory of the app, idle | 250 MB | 72 to 150 MB | Met (1.1.0, up for 19 hours) |
+| Processor, average | 1% | 0.3% | Met (1.1.0, over 19 hours, wake word on, normal use included) |
+| Memory with everything loaded | 500 MB "where feasible" | about 770 MB | Missed: 100 app, 550 voice, 115 Claude Code |
+| Local command | 200 ms | Not measured | |
+| Opening | 3 s | Not measured | Shown in the diagnostics from the next version |
+| Sessions without a crash | 99.9% | Not measured | Eris reports nothing to us, by design |
+
+The processor does more than the average when there is something to do: about 1.6% over a quiet 20 seconds, and 9% over 40 seconds that included some activity.
+
+## Reported apart
+
+| | |
+|---|---|
+| Voice, on disk | 469 MB: 337 model, 132 Python |
+| Voice, in memory | 500 to 550 MB after one sentence. Long texts can take more |
+| Voice, first sound | 2.4 to 3.5 s when not loaded, 0.8 to 1.3 s when loaded |
+| Claude Code, waiting | 114 MB |
+
+## What this led to
+
+Eris used to load the voice whenever it opened, also at login, and drop it ten minutes later. It now waits until someone talks. That leaves about 500 MB free at every start.
+
+## Not measured
+
+- Anything on Windows. Whisper is loaded as long as the app runs there, so it is unlikely to meet the memory target.
+- Battery use, and a Mac with an older chip.

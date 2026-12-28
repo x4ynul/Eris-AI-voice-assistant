@@ -82,18 +82,12 @@ enum Provider: String, CaseIterable {
     }
 
     /// Whether one process answers many requests.
-    var staysConnected: Bool { self == .claude }
-
-    /// How a request is written to the process.
-    func input(_ message: String, picture: Data? = nil) -> Data {
-        guard self == .claude else { return Data(message.utf8) }
-        guard let picture else { return Self.line(["type": "user", "message": ["role": "user", "content": message]]) }
+    /// How a request is written to Claude.
+    static func input(_ message: String, picture: Data? = nil) -> Data {
+        guard let picture else { return line(["type": "user", "message": ["role": "user", "content": message]]) }
         let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]]
-        return Self.line(["type": "user", "message": ["role": "user", "content": [image, ["type": "text", "text": message]]] as [String: Any]])
+        return line(["type": "user", "message": ["role": "user", "content": [image, ["type": "text", "text": message]]] as [String: Any]])
     }
-
-    /// Whether it lets the app decide about each action before it happens. Codex can't, so it only gets a rule in its instructions.
-    var asksFirst: Bool { self == .claude }
 
     /// Asks Claude to check with the app before every action.
     static let guardRequest = line(["type": "control_request", "request_id": "guard", "request": [
@@ -110,16 +104,15 @@ enum Provider: String, CaseIterable {
         }
         let decision: [String: Any]? = isAllowed.map {
             ["hookEventName": "PreToolUse", "permissionDecision": $0 ? "allow" : "deny",
-             "permissionDecisionReason": $0 ? "The user allowed this." : "The user did not allow this. Do not try it another way. Say briefly that you left it."] }
+             "permissionDecisionReason": $0 ? "The user allowed this." : refusal] }
         return line(["type": "control_response", "response": ["subtype": "success", "request_id": id,
                                                               "response": decision.map { ["hookSpecificOutput": $0] } ?? [:]] as [String: Any]])
     }
+    static let refusal = "The user did not allow this. Do not try it another way. Say briefly that you left it."
     private static func line(_ json: [String: Any]) -> Data { ((try? JSONSerialization.data(withJSONObject: json)) ?? Data()) + Data("\n".utf8) }
 
-    /// Goes after `arguments`.
-    func resuming(_ session: String?) -> [String] {
-        self == .claude ? session.map { ["--resume", $0] } ?? [] : session.map { ["resume", $0, "-"] } ?? ["-"]
-    }
+    /// Goes after `arguments`. Codex always starts fresh; see `Codex`.
+    func resuming(_ session: String?) -> [String] { self == .claude ? session.map { ["--resume", $0] } ?? [] : [] }
 
     /// A deep dive uses the strongest model and the most thinking, whatever the settings say.
     func arguments(persona: String, deep: Bool) -> [String] {
@@ -139,14 +132,14 @@ enum Provider: String, CaseIterable {
                 "--system-prompt", persona, "--system-prompt-snapshot", "off",
             ]
         case .chatgpt, .local:
-            return [
-                "codex", "exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--add-dir", Guard.reports.path,
-                // Sandboxed to its own folder; anything beyond that goes to Codex's automatic reviewer.
-                "--approve-for-me",
-                "-c", "model_reasoning_effort=\(effort)", "-c", "web_search=\"live\"",
-                "-c", "developer_instructions=\(Self.quoted(persona))",
-            ] + (model.isEmpty ? [] : ["-m", model])
-                + (self == .local ? ["--oss", "--local-provider", "ollama"] : [])
+            // Its own tools, and what the user added to Codex, are off: they would act without the app, and add tokens.
+            let off = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "memories", "goals", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "image_generation", "tool_suggest", "skill_search"]
+                .flatMap { ["-c", "features.\($0)=false"] }
+            return ["codex", "app-server"] + off + [
+                "-c", "notify=[]", "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false", "-c", "include_permissions_instructions=false", "-c", "include_apps_instructions=false",
+                "-c", "model_provider=\"\(self == .local ? "ollama" : "openai")\"", "-c", "web_search=\"live\"",
+                "-c", "model_reasoning_effort=\"\(effort)\"", "-c", "developer_instructions=\(Self.quoted(persona))",
+            ] + (model.isEmpty ? [] : ["-c", "model=\(Self.quoted(model))"])
         }
     }
 
@@ -157,10 +150,12 @@ enum Provider: String, CaseIterable {
         return String(decoding: (try? encoder.encode(text)) ?? Data("\"\"".utf8), as: UTF8.self)
     }
 
+    /// What a line from Claude means. `Codex` does this for the others.
     func parse(_ line: Data) -> [BrainEvent] {
-        guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return [] }
-        return self == .claude ? parseClaude(json) : parseCodex(json)
+        (try? JSONSerialization.jsonObject(with: line) as? [String: Any]).map(parseClaude) ?? []
     }
+
+    func explain(_ reason: String) -> String { reason.contains("401") ? signInMessage : plain(reason) }
 
     /// Errors are read aloud, so no codes or JSON.
     private func plain(_ reason: String) -> String {
@@ -170,7 +165,11 @@ enum Provider: String, CaseIterable {
         return reason
     }
 
-    static let tooOld = "Claude Code is too old to ask before it acts. Update it: run claude update in Terminal."
+    /// Also when it doesn't agree to ask for another reason: then nothing runs.
+    var tooOld: String {
+        self == .claude ? "Claude Code is too old to ask before it acts. Update it: run claude update in Terminal."
+            : "Codex didn't agree to ask me before it acts, so I stopped. Update it: run codex update in Terminal."
+    }
     private var signInMessage: String { "I need you to sign in to \(title) first. Open my settings and choose Set up." }
 
     private func parseClaude(_ json: [String: Any]) -> [BrainEvent] {
@@ -178,7 +177,7 @@ enum Provider: String, CaseIterable {
         case "control_response":
             let response = json["response"] as? [String: Any]
             guard response?["request_id"] as? String == "guard" else { return [] }
-            return response?["subtype"] as? String == "success" ? [.ready] : [.done(error: Self.tooOld)]
+            return response?["subtype"] as? String == "success" ? [.ready] : [.done(error: tooOld)]
         case "control_request":
             let request = json["request"] as? [String: Any], input = request?["input"] as? [String: Any]
             // Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
@@ -217,34 +216,8 @@ enum Provider: String, CaseIterable {
     }
 
     /// New tokens only: what is read again from the cache hardly counts.
-    private static func used(_ json: [String: Any], _ keys: [String], less cached: Int = 0) -> [BrainEvent] {
+    private static func used(_ json: [String: Any], _ keys: [String]) -> [BrainEvent] {
         guard let usage = json["usage"] as? [String: Any] else { return [] }
-        return [.used(tokens: max(0, keys.compactMap { usage[$0] as? Int }.reduce(0, +) - cached))]
-    }
-
-    private func parseCodex(_ json: [String: Any]) -> [BrainEvent] {
-        let item = json["item"] as? [String: Any]
-        switch json["type"] as? String {
-        case "thread.started": return (json["thread_id"] as? String).map { [.session($0)] } ?? []
-        case "item.completed" where item?["type"] as? String == "agent_message":
-            return (item?["text"] as? String).map { [.text($0)] } ?? []
-        case "item.started":
-            switch item?["type"] as? String {
-            case "command_execution": return [.step(Step(id: "", tool: "Bash", input: ["command": item?["command"] as? String ?? ""])), .tool("Running a command")]
-            case "web_search": return [.step(Step(id: "", tool: "WebSearch", input: ["query": item?["query"] as? String ?? ""])), .tool("Searching the web")]
-            case "file_change":
-                let paths = (item?["changes"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }
-                return [.step(Step(id: "", tool: "Edit", input: ["file_path": paths.joined(separator: ", ")])), .tool("Editing files")]
-            default: return []
-            }
-        case "turn.completed":
-            let cached = (json["usage"] as? [String: Any])?["cached_input_tokens"] as? Int ?? 0 // part of the input here
-            return Self.used(json, ["input_tokens", "output_tokens"], less: cached) + [.done(error: nil)]
-        case "error", "turn.failed":
-            let reason = (json["error"] as? [String: Any])?["message"] as? String ?? json["message"] as? String ?? "Something went wrong."
-            if reason.contains("401") { return [.done(error: signInMessage)] } // it would retry for 20 seconds
-            return json["type"] as? String == "turn.failed" ? [.done(error: plain(reason))] : []
-        default: return []
-        }
+        return [.used(tokens: keys.compactMap { usage[$0] as? Int }.reduce(0, +))]
     }
 }

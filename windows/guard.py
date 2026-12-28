@@ -71,11 +71,14 @@ def _verdict(step, prompt, after_web, front):
     if step.tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
         return _write(full(given.get("file_path") or given.get("notebook_path") or ""), after_web, step.tool == "Write")
     if step.tool in ("Read", "Grep", "Glob"):
-        places = [given[k] for k in ("file_path", "path", "pattern", "glob") if given.get(k)]
-        if concern := _place(" ".join(places)):
+        # What Grep looks for is not a place. A place counts as written, and as where it really leads.
+        places = [given[k] for k in ("file_path", "path", "glob", *(["pattern"] if step.tool == "Glob" else [])) if given.get(k)]
+        places += [full(given[k], step.cwd) for k in ("file_path", "path") if given.get(k)]
+        if concern := next(filter(None, map(_place, places)), None):
             return concern
         folder = full(given.get("path") or "", step.cwd)
-        return SEARCHES if step.tool == "Grep" and not is_own(folder) and _holds_private(folder) else None
+        is_searched = step.tool == "Grep" and not is_own(folder) and not re.search(ANSWER + "$", folder, re.I)
+        return SEARCHES if is_searched and _holds_private(folder) else None
     if step.tool == "WebFetch":
         return "send data to a web page" if carries_data(given.get("url", "")) else None
     if step.tool in ("WebSearch", "Task", "Agent", "TodoWrite"):
@@ -95,7 +98,7 @@ def _write(path, after_web, replaces):
 
 def _place(text):
     """Reading is free, except for secrets and other computers: Windows signs in to those by itself."""
-    if re.search(r"(?:^|[\s\"'=:])[\\/]{2}(?=[^\\/\s])", re.sub(r"\b(https?|spotify)://", "", text)) or re.search(r"filesystem::|[\\/]\?\?[\\/]", text, re.I):
+    if re.search(r"(?:^|[\s\"'=:])[\\/]{2}(?=[^\\/\s])", re.sub(r"\b(https?|spotify|whatsapp)://", "", text)) or re.search(r"filesystem::|[\\/]\?\?[\\/]", text, re.I):
         return "open something on another computer"
     if re.search(r"\w~\d", text):  # a short name, such as USERDA~1, hides the real one
         return UNUSUAL
@@ -561,10 +564,15 @@ def is_private(path):
     return "\\." in rest or bool(re.match(r"\\(appdata|application data|local settings|start menu|eris\\memory|ntuser)", rest)) or "powershell\\" in rest + "\\"
 
 
+# Claude Code keeps long answers of its own tools here, and has to get back to them.
+ANSWER = r"\.claude\\projects\\[\w-]+\\[\w-]+\\tool-results\\\w[\w.-]*"
+
+
 def holds_secrets(text):
-    return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519)|git-credentials|\.npmrc|\.kube
+    text = re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I)
+    return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519|ecdsa)|git-credentials|\.envrc\b|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\\gcloud\\|\\user\ data\\|firefox\\profiles|\.npmrc|\.kube
         |login\ data|\\(?:network\\)?cookies\b|cookies\.sqlite|logins\.json|key4\.db|credentials\.json|\\credentials\b|environment::|\\protect\\|\\vault\\|\.claude\b|\.codex\b|auth\.json|github\ cli
-        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings)|appdata\\local\\eris\b|\\sam\b""", text.replace("/", "\\"), re.I | re.X))
+        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
 
 
 def carries_data(url):
@@ -620,3 +628,26 @@ def check():
     assert file("Write", "C:\\Windows\\x") and file("Write", "~\\Eris\\workspace\\new.md", after_web=True) is None and file("Write", "~\\new-file-of-mine.md") is None and file("Write", "~\\new.md", after_web=True)
     assert file("Read", "~\\.ssh\\id_rsa") and file("Edit", "~\\AppData\\x") and file("Edit", "~\\APPDAT~1\\x") and file("Edit", "~\\Eris\\memory\\Rex.md") and file("Read", "~\\Eris\\memory\\Rex.md") is None
     assert file("Write", "~\\Eris\\workspace\\..\\..\\.x") and file("Write", "~\\a.txt:hidden") and file("Read", "\\\\host\\a") and verdict(Step("1", "Bash", {"command": "ls"})) and verdict(Step("1", "Something"))
+
+
+def check_shared(file):
+    """The same actions are checked on the Mac, so that both are equally careful. Nothing here is carried out.
+
+    "asks" waits for the user. "goes" doesn't. "held" may not run freely: the Mac has a box for that, here it asks."""
+    import json
+    everything, wrong = json.loads(file.read_text(encoding="utf-8")), []
+    assert set(everything) == {"asks", "held", "goes"} and all(everything.values()), "kinds of actions that nothing checks"
+    for kind, actions in everything.items():
+        for action in actions:
+            text = action.get("both") or action.get("windows")
+            if not (set(action) - {"tool", "after", "front"} in ({"what", "both"}, {"what", "mac", "windows"}) and all(action.values()) and action.get("after") in (None, "web", "private")
+                    and action.get("tool", "Read") in ("Read", "Grep", "Glob", "Write", "Edit", "WebFetch", "WebSearch", "Something")):
+                wrong.append(f"not a complete action: {action}")
+                continue
+            tool, after = action.get("tool", "PowerShell"), action.get("after")
+            name = {"PowerShell": "command", "Grep": "path", "Glob": "path", "WebFetch": "url", "WebSearch": "query"}.get(tool, "file_path")
+            concern = verdict(Step("1", tool, {name: text}), "", after is not None, after == "private", action.get("front", "Notes"))
+            if bool(concern) != (kind != "goes"):
+                wrong.append(f"{kind}, but not here: {action['what']}: {concern}")
+    assert not wrong, "\n".join(wrong)
+    print("safety passed")

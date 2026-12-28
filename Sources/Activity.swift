@@ -80,6 +80,27 @@ enum Diagnostics {
     }
     private static func seconds(_ time: Double) -> String { String(format: "%.1f s", min(time, 99)) }
 
+    private static var opening: Double? // seconds
+    static func opened() { opening = age }
+
+    /// Seconds since macOS started this process.
+    static var age: Double {
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let start = info.kp_proc.p_starttime
+        return Date().timeIntervalSince1970 - Double(start.tv_sec) - Double(start.tv_usec) / 1e6
+    }
+    /// In megabytes, as Activity Monitor counts it. The AI and the voice are processes of their own and not part of it.
+    static var memory: Double {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) } }
+        return result == 0 ? Double(info.ri_phys_footprint) / 1_048_576 : 0
+    }
+    static var resources: String {
+        let processor = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9 / max(age, 1) * 100
+        return "Memory \(Int(memory)) MB, processor \(String(format: "%.1f", processor))% on average over \(Int(age / 60)) min, opened in \(opening.map(seconds) ?? "?")"
+    }
+
     static func add(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { errors = (errors + ["\(Date().formatted(date: .omitted, time: .standard)) \(text.suffix(1500))"]).suffix(5) }
@@ -92,6 +113,7 @@ enum Diagnostics {
                 let report = """
                 Eris \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                 \(provider.title): \(version), model \(Settings.model(for: provider)), thinking \(Settings.effort)
+                \(resources)
                 Last answers:
                 \(times.isEmpty ? "none" : times.joined(separator: "\n"))
                 Last errors:

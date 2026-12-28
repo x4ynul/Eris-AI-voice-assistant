@@ -82,7 +82,7 @@ Each one is a separate command-line agent with its own login. Eris never sees yo
 
 Eris can run commands on your computer, so treat it like someone sitting at your keyboard.
 
-With Claude, the app itself checks every action before it happens:
+On a Mac, the app itself checks every action before it happens, whichever AI you use. On Windows this holds for Claude:
 
 - Things known to be harmless, such as opening an app or changing the volume, just happen.
 - Things known to be risky, such as deleting, sending, installing or changing settings, wait for you. The orb turns red and shows the command. Hold ⌥, or Ctrl on Windows, to allow it, or press **Allow** in the command centre. Saying "yes" is not enough. After ten minutes without an answer, it is refused.
@@ -92,18 +92,23 @@ With Claude, the app itself checks every action before it happens:
 
 This is a strong net, not a perfect one. Eris can still click and type in most apps without asking, and can edit ordinary files; edits can be undone under **Activity** until you quit Eris. See [Guard.swift](Sources/Guard.swift) and [guard.py](windows/guard.py).
 
-With ChatGPT or a local model, Eris is told to ask first, but that is an instruction to the AI, not a hard lock.
+ChatGPT and local models run without tools of their own on a Mac. They can only ask the app to run a command or change a file, and the app refuses to start if Codex does not confirm that. Two differences remain:
 
-- Actions also go through the AI's own automatic safety check.
+- Claude also has its own automatic safety check for each action. ChatGPT and local models have only the app's.
+- Eris cannot check the web pages that ChatGPT opens while searching.
+
+On Windows, ChatGPT and local models are only told to ask first. That is an instruction to the AI, not a hard lock.
+
+- **Stop Everything** in the menu bar, or saying "stop everything", ends every request and the commands it is running on a Mac. What was already done stays done, and a command that deliberately detaches itself can go on inside its box.
 - **Activity** lists the last 300 actions and what you said to start them. The list stays on your computer, and you can clear it.
-- With ChatGPT or a local model, Eris can change files in your home folder without a check. Anything beyond that folder goes to Codex's reviewer.
-- Eris ignores your own Claude Code and Codex settings, including any rules that deny commands.
+- On Windows, ChatGPT or a local model can change files in your home folder without a check. Anything beyond that folder goes to Codex's reviewer.
+- Eris ignores your own Claude Code settings, including any rules that deny commands. On a Mac, Codex still reads your global `AGENTS.md`, your `model_instructions_file` and your own model providers.
 - The last 200 conversations are saved on your computer: in `~/Library/Application Support/Eris/conversations` on a Mac, readable only by your user account, and in `%LOCALAPPDATA%\Eris\conversations` on Windows. After two quiet hours, your next request starts a new one. Switch saving off with **Save conversations** in the settings; what is already saved stays until you delete it. When you reopen one, its last few messages go to your AI with your next request.
-- With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. Eris cannot enforce this with ChatGPT or a local model. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web. It also saves nothing to its memory then, unless you ask it to.
+- With Claude, reading your calendar and email is off until you switch it on. Without that, Eris needs your OK to look into those apps. This works only with Claude. The events, senders, subjects and messages Eris looks up are sent to Claude, and Claude Code keeps them with the conversation on your computer. For the rest of that conversation, also when you reopen it, opening web pages, changing files and controlling most apps need your OK, so that a message cannot trick Eris. It can still search the web. It also saves nothing to its memory then, unless you ask it to.
 - What it remembers is stored as plain text files in `~/Eris/memory`. Notes that fit a request, and a list of note names, are sent to your AI. Turn this off with **Remember things** in the settings.
 - With the wake word on, the microphone stays on. Listening for the name happens only on your computer.
 - When you ask it to look at something, one picture of the front window goes to Claude. Eris does not save it, but Claude Code keeps it with the conversation on your computer. It refuses the common password managers and windows with "password" in their title, but it cannot notice a password shown on an ordinary page. On a Mac, macOS asks for Screen Recording permission the first time.
-- What you ask is sent to the AI you chose, which may keep a record. Claude Code and Codex also save conversations on your computer.
+- What you ask is sent to the AI you chose, which may keep a record. Claude Code also saves conversations on your computer, and so does Codex on Windows.
 - Eris checks only whether the talk key is held on its own. It never records what you type. See [HoldKey.swift](Sources/HoldKey.swift) and [holdkey.py](windows/holdkey.py).
 - macOS remembers the microphone permission by Eris's name, not by a paid Apple certificate. Malicious software already on your Mac could copy that name to use the permission.
 - Looking for updates shows GitHub your internet address and that you use Eris, but nothing about your requests. Switch it off with **Look for updates** in the settings.
@@ -120,7 +125,7 @@ This needs Apple's command line tools: `xcode-select --install`. There is no Xco
 
 The Windows version is a separate Python app in [windows](windows). It shares only the voice with the Mac app. From a checkout, run `powershell -ExecutionPolicy Bypass -File windows\install.ps1`.
 
-GitHub checks both versions after every change. [phrases.json](tests/phrases.json) holds sentences that both have to understand in the same way. To publish a version, change [VERSION](VERSION) and push a tag such as `v1.1.0`: GitHub builds the Mac app, adds it to a release, installs it from there, and only then makes it the latest one. It also tries the Windows installer, but a failure there does not stop the release.
+GitHub checks both versions after every change. [phrases.json](tests/phrases.json) holds sentences that both have to understand in the same way, and [safety.json](tests/safety.json) actions that both have to stop or let through. To publish a version, change [VERSION](VERSION) and push a tag such as `v1.1.0`: GitHub builds the Mac app, adds it to a release, installs it from there, and only then makes it the latest one. It also tries the Windows installer, but a failure there does not stop the release.
 
 To add another AI, change [Provider.swift](Sources/Provider.swift) and [provider.py](windows/provider.py): how to run it, and how to read its output.
 

@@ -38,10 +38,9 @@ final class Speaker {
             let level = min(1, loudness(buffer) * 5)
             DispatchQueue.main.async { if self?.isSpeaking == true { self?.onLevel(level) } }
         }
-        warm()
     }
 
-    /// Starts the voice if it is not running. It takes a gigabyte of memory, so it leaves after ten quiet minutes.
+    /// Starts the voice if it is not running. It takes half a gigabyte of memory or more, so it waits until someone talks, and leaves after ten quiet minutes.
     func warm() {
         lastSign = Date()
         if process?.isRunning != true { startVoice() }

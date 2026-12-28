@@ -1067,9 +1067,10 @@ def main():
 if __name__ == "__main__":
     if "--self-check" in sys.argv:
         self_check()
-        shared = Path(__file__).parents[1] / "tests" / "phrases.json"  # only in a checkout
+        shared = Path(__file__).parents[1] / "tests"  # only in a checkout
         if shared.exists():
-            phrase_check(shared)
+            phrase_check(shared / "phrases.json")
+            guard.check_shared(shared / "safety.json")
     elif "--hear" in sys.argv[:-1]:
         hear(sys.argv[sys.argv.index("--hear") + 1])
     else:

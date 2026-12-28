@@ -2,7 +2,7 @@ import AppKit
 
 /// One action the AI wants to take, before it happens.
 struct Step: Equatable {
-    let id: String // of the question; empty if this AI doesn't ask first
+    let id: String // of the question; empty if it is only to be noted
     let tool: String
     let input: [String: String]
     var timeout: Int? // of a command, in milliseconds
@@ -66,7 +66,11 @@ enum Guard {
             if afterWeb { return .ask("change a file after reading web pages") }
             return step.tool == "Write" && exists(path) ? .ask("replace a file") : .free
         case "Read", "Grep", "Glob":
-            return holdsSecrets([step.input["file_path"], step.input["path"], step.input["pattern"], step.input["glob"]].compactMap { $0 }.joined(separator: " ")) ? .ask("open saved passwords, keys or conversations") : .free
+            // What Grep looks for is not a place. A place counts as written, and as where it really leads.
+            let written = [step.input["file_path"], step.input["path"], step.input["glob"], step.tool == "Glob" ? step.input["pattern"] : nil].compactMap { $0 }
+            let places = [step.input["file_path"], step.input["path"]].compactMap { $0.map(full) }
+            if written.contains(where: holdsSecrets) || places.contains(where: isSecret) { return .ask("open saved passwords, keys or conversations") }
+            return step.tool == "Grep" && places.contains(where: leadsToSecrets) ? .ask("search inside all your files, also private ones") : .free
         case "WebFetch": return carriesData(step.input["url"] ?? "") ? .ask("send data to a web page") : .free
         case "WebSearch", "Task", "Agent", "TodoWrite": return .free
         default: return .ask("use “\(step.tool)”, which I don't know")
@@ -94,10 +98,14 @@ enum Guard {
     private static func verdict(program: String, _ words: [String], _ prompt: String, _ afterWeb: Bool, _ frontmost: String) -> Verdict? {
         let first = words.first ?? "", paths = words.filter { !$0.hasPrefix("-") }.map(full), settings = "change system settings"
         func only(_ allowed: [String], or concern: String) -> Verdict { allowed.contains { first == $0 || $0.hasSuffix("*") && first.hasPrefix($0.dropLast()) } ? .free : .ask(concern) }
+        // "./say" is not the Mac's own "say", but anything.
+        guard !program.contains("/") || ["/bin", "/usr/bin", "/sbin", "/usr/sbin", "/usr/local/bin", "/opt/homebrew/bin"].contains((program as NSString).deletingLastPathComponent) else { return nil }
         switch (program as NSString).lastPathComponent {
         case let name where readers.contains(name): return .boxed
         case "screencapture": return !afterWeb && ["screenshot", "screen shot", "capture", "picture of"].contains(where: prompt.contains) ? .free : .ask("take a picture of your screen")
-        case "say", "afplay", "caffeinate", "pbcopy", "pbpaste", "brightness", "nowplaying-cli", "SwitchAudioSource": return .free
+        case "caffeinate": return words.allSatisfy { $0.contains(#/^(?:-[a-z]+|\d+)$/#) } ? .free : nil // it can run another program
+        case "say" where words.contains { $0.contains(#/^-\w*o|^--(?:out|file|data|net)/#) }: return nil // it can write a file
+        case "say", "afplay", "pbcopy", "pbpaste", "brightness", "nowplaying-cli", "SwitchAudioSource": return .free
         case "mdfind": return words.contains { $0.lowercased().contains(#/subject|author|recipient|email|emlx|com\.apple\.(?:mail|ical)|calendar/#) } ? .ask(touchesDiary) : .free
         case "open": return open(words, afterWeb)
         case "osascript":
@@ -113,6 +121,7 @@ enum Guard {
             }
             return script(lines.joined(separator: "\n"), afterWeb, frontmost)
         case "cliclick":
+            if words.contains(where: { $0.hasPrefix("-f") }) { return .ask("click or type from a file") }
             if words.contains(where: { $0.contains(#/^kp:(return|enter)$/#) }), let app = reach(frontmost) { return .ask("press Return in \(app)") }
             return afterWeb ? .ask("click or type after reading web pages") : .free
         case "shortcuts": return first == "list" || prompt.contains("shortcut") && !afterWeb ? .free : .ask("run a shortcut")
@@ -141,13 +150,18 @@ enum Guard {
         case "rm", "rmdir", "unlink", "trash": return !paths.isEmpty && paths.allSatisfy { isOwn($0) && !$0.contains("*") } ? nil : .ask("delete something")
         case "mkdir", "touch":
             if paths.allSatisfy(isOwn) { return nil }
+            if paths.contains(where: hasPattern) { return .ask("change your files") }
             return afterWeb || paths.contains { isPrivate($0) || program.hasSuffix("touch") && exists($0) } ? .ask("change your files") : .free
         case "mv", "cp":
             if paths.allSatisfy(isOwn) { return nil }
             if afterWeb { return .ask("move or copy files after reading web pages") }
             if paths.contains(where: { isPrivate($0) || holdsSecrets($0) }) { return .ask("move or copy settings or private files") }
-            if words.contains(where: { $0.contains(#/^-\w*n\w*$/#) }) { return .free }
-            guard paths.count == 2, !paths[0].contains(#/[*?\[]/#) else { return .ask("move or copy files, which could replace others") }
+            // What is in its own folder, it may delete.
+            if program.hasSuffix("mv"), let target = paths.last, isOwn(target) { return .ask("move your files into my own folder") }
+            // A pattern may only stand for files in a named folder, or it could mean a private place.
+            let isNamed = paths.last.map(hasPattern) == false && !paths.contains { hasPattern(($0 as NSString).deletingLastPathComponent) || hasPattern($0) && ($0 as NSString).deletingLastPathComponent == full("~") }
+            if isNamed, words.contains(where: { $0.contains(#/^-\w*n\w*$/#) }) { return .free }
+            guard isNamed, paths.count == 2, !hasPattern(paths[0]) else { return .ask("move or copy files, which could replace others") }
             var isFolder: ObjCBool = false
             let isInto = FileManager.default.fileExists(atPath: paths[1], isDirectory: &isFolder) && isFolder.boolValue
             return exists(isInto ? paths[1] + "/" + (paths[0] as NSString).lastPathComponent : paths[1]) ? .ask("replace a file") : .free
@@ -161,13 +175,14 @@ enum Guard {
         var app = "", targets: [String] = [], rest = words[...]
         while let word = rest.popFirst() {
             switch word {
-            case "-a", "-b": app = rest.popFirst() ?? ""
+            case "-a", "-b":
+                app = rest.popFirst() ?? ""
+                if isUnusual(app: app, isID: word == "-b") { return .ask("open an app from an unusual place") }
             case "-g", "-n", "-R", "-F", "-j": break
             case _ where word.hasPrefix("-"): return .ask("open something in an unusual way")
             default: targets.append(word)
             }
         }
-        if app.contains("/"), !isInstalled(full(app)) { return .ask("open an app from an unusual place") }
         if !targets.isEmpty, let shell = reach(app), shell.isShell { return .ask("run something in \(shell)") }
         for target in targets {
             if let scheme = target.firstMatch(of: #/^([a-zA-Z][\w+.\-]*):/#)?.1.lowercased() {
@@ -218,6 +233,8 @@ enum Guard {
         if does(#"\blogin items?\b"#) { return .ask("change what runs by itself") }
         if says(#"\b(?:click|perform action|press|select)\b[^\n]*"[^"\n]*\b(?:send|post|publish|share|submit|reply|tweet|buy|pay|purchase|checkout|check out|order|subscribe|book|confirm|delete|remove|erase|discard|sign out|allow|install)\b[^"\n]*""#) { return .ask("press a button that sends, buys or removes something") }
         if says("javascript"), says(#"click\(|submit\(|fetch\(|xmlhttp|sendbeacon|cookie|storage|\.value|eval|location|import\("#) { return .ask("run a script in a web page") }
+        let mentions = text.matches(of: #/\b(?:app|application)\s+(id\s+)?"([^"]+)"/#)
+        if mentions.contains(where: { isUnusual(app: String($0.2), isID: $0.1 != nil) }) { return .ask("open an app from an unusual place") }
         let named = text.matches(of: #/\b(?:app|application|process)\s+(?:id\s+)?"([^"]+)"/#).map { (String($0.1).replacing(#/(?:\.app)?\/?$/#, with: "") as NSString).lastPathComponent }
         let apps = named.filter { $0 != "system events" } + [frontmost]
         if does(#"key code (?:36|76)\b|keystroke\b[^\n]*\b(?:return|enter|linefeed)\b|character (?:id )?1[03]\b|keystroke \S+ using [^\n]*shift"#), let app = apps.lazy.compactMap(reach).first { return .ask("press Return in \(app)") }
@@ -259,6 +276,8 @@ enum Guard {
                 continue
             }
             if quote == "\"" { if c == "\"" { quote = nil } else { word = (word ?? "") + String(c) }; continue }
+            // The shell gives these another meaning: ~+ is the current folder, =git a program.
+            if word == nil, c == "=" || c == "~" && characters.first.map({ !"/ \t\n;|&".contains($0) }) == true { return nil }
             switch c {
             case "'", "\"": quote = c; word = word ?? ""
             case " ", "\t": endWord()
@@ -278,7 +297,7 @@ enum Guard {
         guard quote == nil, !parts.isEmpty else { return nil }
         // After "cd", a relative path means a file in the new folder.
         guard parts.contains(where: { $0[0] == "cd" }) else { return parts }
-        guard parts[0].count == 2, parts[0][0] == "cd", parts.count(where: { $0[0] == "cd" }) == 1 else { return nil }
+        guard parts[0].count == 2, parts[0][0] == "cd", parts.count(where: { $0[0] == "cd" }) == 1, !parts[0][1].contains("..") else { return nil } // after a link, ".." means something else to "cd"
         let folder = full(parts[0][1])
         return parts.enumerated().map { index, part in
             guard index > 0, !readers.contains(part[0]) else { return part }
@@ -293,19 +312,19 @@ enum Guard {
         func quoted(_ text: String) -> String { "'" + text.replacing("'", with: "'\\''") + "'" }
         return "/usr/bin/sandbox-exec -p \(quoted(profile)) /bin/zsh -c \(quoted(command))"
     }
-    private static let secretPlaces = [".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".config/gh", ".config/gcloud", ".claude", ".claude.json", ".codex",
+    private static let secretPlaces = [".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".azure", ".pgpass", ".my.cnf", ".vault-token", ".zsh_history", ".bash_history", ".config/rclone", ".config/gh", ".config/gcloud", ".claude", ".claude.json", ".codex",
                                        "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Calendars", "Library/Group Containers/group.com.apple.calendar", "Library/Messages", "Library/Safari", "Library/Application Support/Google", "Library/Application Support/Firefox",
                                        "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations"]
     private static let profile: String = {
         func path(_ text: String) -> String { "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
-        let own = [workspace, reports].map { $0.resolvingSymlinksInPath().path } + ["/private/tmp", "/private/var/folders"]
+        let own = [workspace, reports].map { full($0.path) } + ["/private/tmp", "/private/var/folders"]
         let doors = ["/usr/bin/open", "/usr/bin/osascript", "/bin/launchctl", "/usr/bin/crontab", "/usr/bin/at", "/usr/bin/security", "/usr/bin/shortcuts", "/usr/bin/automator", "/usr/sbin/screencapture"]
         return """
         (version 1)
         (allow default)
         (deny file-write*)
         (allow file-write* \(own.map { "(subpath \(path($0)))" }.joined(separator: " ")) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))
-        (deny file-read* \(secretPlaces.map { "(subpath \(path(home + "/" + $0)))" }.joined(separator: " ")))
+        (deny file-read* \(secretPlaces.map { "(subpath \(path(home + "/" + $0)))" }.joined(separator: " ")) (regex #"/\\.env(\\.[^/]*)?$" #"\\.kdbx$"))
         (deny network*)
         (allow network-bind network-inbound (local ip "localhost:*"))
         (allow network-outbound (remote ip "localhost:*"))
@@ -320,14 +339,33 @@ enum Guard {
 
     // MARK: Places
 
+    /// Where a path really leads, following every link, also if its last parts don't exist yet.
     static func full(_ path: String) -> String {
-        URL(fileURLWithPath: (path as NSString).expandingTildeInPath, relativeTo: workspace).standardizedFileURL.resolvingSymlinksInPath().path
+        let path = (path as NSString).expandingTildeInPath
+        var rest = Array((path.hasPrefix("/") ? path : workspace.path + "/" + path).split(separator: "/").map(String.init).reversed()), done: [String] = [], links = 0
+        while let part = rest.popLast() {
+            if part == "." { continue }
+            if part == ".." { _ = done.popLast(); continue }
+            let here = "/" + (done + [part]).joined(separator: "/")
+            guard links < 40, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: here) else { done.append(part); continue }
+            links += 1
+            if target.hasPrefix("/") { done = [] }
+            rest += target.split(separator: "/").map(String.init).reversed()
+        }
+        return "/" + done.joined(separator: "/")
     }
     static func isOwn(_ path: String) -> Bool {
-        [workspace, reports].map { $0.resolvingSymlinksInPath().path.lowercased() }.contains { path.lowercased() == $0 || path.lowercased().hasPrefix($0 + "/") }
+        [workspace, reports].map { full($0.path).lowercased() }.contains { path.lowercased() == $0 || path.lowercased().hasPrefix($0 + "/") }
+    }
+    private static func hasPattern(_ path: String) -> Bool { path.contains(#/[*?\[]/#) }
+    /// An app outside the usual folders can be anything, also one that was just made in the workspace.
+    private static func isUnusual(app: String, isID: Bool) -> Bool {
+        if app.contains("/") { return !isInstalled(full(app)) }
+        let place = isID ? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)?.path : NSWorkspace.shared.fullPath(forApplication: app)
+        return place.map { !isInstalled(full($0)) } ?? false
     }
     private static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
-    private static func isInstalled(_ path: String) -> Bool { ["/Applications/", "/System/", home + "/Applications/"].contains { path.hasPrefix($0) } }
+    private static func isInstalled(_ path: String) -> Bool { ["/Applications/", "/System/", home + "/Applications/"].contains { path.lowercased().hasPrefix($0.lowercased()) } }
     /// Settings, hidden files, what the assistant remembers, and everything outside the home folder.
     private static func isPrivate(_ path: String) -> Bool {
         let path = path.lowercased(), home = home.lowercased()
@@ -335,8 +373,21 @@ enum Guard {
         let rest = path.dropFirst(home.count)
         return rest.contains("/.") || rest.hasPrefix("/library/") || rest.hasPrefix("/applications/") || rest.hasPrefix("/eris/memory")
     }
+    /// Going through these folders would also open what is private, without naming it. The whole disk is also under /System/Volumes.
+    private static func leadsToSecrets(_ folder: String) -> Bool {
+        let place = (folder == "/" ? "" : folder.lowercased()) + "/", home = home.lowercased() + "/"
+        return !isAnswer(folder) && (home.hasPrefix(place) || place.hasPrefix(home + "library/") || place.hasPrefix("/system/") || place.contains("/."))
+    }
+    /// Claude Code keeps long answers of its own tools here, and has to get back to them.
+    private static func isAnswer(_ path: String) -> Bool { path.contains(#/\/\.claude\/projects\/[\w\-]+\/[\w\-]+\/tool-results\/\w[\w.\-]*$/#) }
+    /// Also what the box keeps closed.
+    private static func isSecret(_ path: String) -> Bool {
+        let place = path.lowercased() + "/"
+        return holdsSecrets(path) || !isAnswer(path) && secretPlaces.contains { place.hasPrefix((home + "/" + $0 + "/").lowercased()) }
+    }
     private static func holdsSecrets(_ text: String) -> Bool {
-        text.lowercased().replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\bid_(?:rsa|ed25519)|keychain|git-credentials|\.npmrc|\.kube|config\/gh\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|credentials\.json|\.claude\.json|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|application support\/eris(?:\/conversations|\/activity|\/?["']?(?:\s|$))/#)
+        // With Swift's own idea of a word, ".env.local" would be a single one.
+        !isAnswer(text) && text.lowercased().replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|application support\/eris(?:\/conversations|\/activity|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
     }
     /// A long query can carry away what was read before.
     private static func carriesData(_ url: String) -> Bool { url.contains("$") || (url.firstIndex(of: "?").map { url[$0...].count } ?? 0) > 200 || url.count > 600 }

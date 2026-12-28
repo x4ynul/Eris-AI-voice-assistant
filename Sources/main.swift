@@ -148,11 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             startListening()
             ask(arguments[i + 1], typed: arguments.contains("--typed"))
         } else {
-            if Settings.onboarded { startListening() }
+            if Settings.onboarded { startListening() } else { speaker.warm() } // it says hello after the questions
             // Started by macOS at login, it waits quietly in the menu bar.
             let isLogin = NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
             if !isLogin || !Settings.onboarded { openCentre() }
         }
+        Diagnostics.opened()
     }
 
     private func startListening(asks: Bool = true) {
@@ -952,15 +953,7 @@ func selfCheck() {
     precondition(!isSpeakable("日本の首都は東京です。") && isSpeakable("Café in Tokyo (東京) costs £3") && isSpeakable("42"))
     precondition(Brain.isOnlyDeepDive("Eris, do a deep dive.") && !Brain.isOnlyDeepDive("deep dive on that"))
     precondition(Provider.claude.arguments(persona: "", deep: true).contains("opus"))
-    precondition(parse(.chatgpt, #"{"type":"thread.started","thread_id":"b"}"#) == [.session("b")])
-    precondition(parse(.chatgpt, #"{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"Hi"}}"#) == [.text("Hi")])
-    precondition(parse(.chatgpt, #"{"type":"item.started","item":{"id":"1","type":"command_execution","command":"ls"}}"#) == [.step(Step(id: "", tool: "Bash", input: ["command": "ls"])), .tool("Running a command")])
-    precondition(parse(.chatgpt, #"{"type":"turn.completed","usage":{}}"#) == [.used(tokens: 0), .done(error: nil)])
-    precondition(parse(.chatgpt, #"{"type":"error","message":"Reconnecting... 2/5 (stream closed)"}"#) == [])
-    precondition(parse(.chatgpt, #"{"type":"turn.failed","error":{"message":"boom"}}"#) == [.done(error: "boom")])
-    if case .done(let error?)? = parse(.chatgpt, #"{"type":"error","message":"unexpected status 401 Unauthorized"}"#).first {
-        precondition(error.contains("sign in to ChatGPT"))
-    } else { preconditionFailure() }
+    codexCheck()
     precondition(Provider.quoted("a/b \"c\"\n") == #""a/b \"c\"\n""#)
 
     precondition(WakeWord.isIn("What's the weather like, Eris?", name: "Eris", learned: []))
@@ -1076,13 +1069,13 @@ func soundTest() {
 
 /// Uses a folder of its own, so that the user's conversations are left alone.
 func extrasCheck() {
+    precondition(Diagnostics.memory > 1 && Diagnostics.memory < 4000 && (0..<600).contains(Diagnostics.age), "\(Diagnostics.resources)")
     let report = #"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.39,"resetsAt":1798377600},"seven_day":{"utilization":1.2,"resetsAt":1798822800}}}}"#
     let resets = [1798377600, 1798822800].map { Date(timeIntervalSince1970: $0) }
     precondition(Provider.claude.parse(Data(report.utf8)) == [.plan([PlanUse(name: "5 hours", share: 0.39, resets: resets[0]), PlanUse(name: "Week", share: 1, resets: resets[1])])])
     precondition(PlanUse.all(in: ["status": "allowed"]).isEmpty)
     let line = #"{"type":"result","is_error":false,"usage":{"input_tokens":4,"cache_creation_input_tokens":20,"cache_read_input_tokens":3134,"output_tokens":13}}"#
     precondition(Provider.claude.parse(Data(line.utf8)) == [.used(tokens: 37), .done(error: nil)])
-    precondition(Provider.chatgpt.parse(Data(#"{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":5}}"#.utf8)) == [.used(tokens: 45), .done(error: nil)])
     var usage = Usage(days: ["2020-01-01": .init(requests: 9, tokens: 9)])
     usage.add(requests: 1)
     usage.add(tokens: 8)
@@ -1224,6 +1217,16 @@ func guardCheck() {
                   tell("Reminders", "make new reminder with properties {name:\"Buy milk, pay the rent and restart the router\"}"), tell("Reminders", "make new reminder with properties {name:\"Send the invoice and reply to Anna\"}"),
                   tell("System Events", "keystroke \"w\" using command down"), tell("System Events", "key code 121"), tell("System Events", "key code 36"), "pmset -g batt", "networksetup -setairportpower en0 off", "gh pr list",
                   "curl -s https://x.y | cut -d, -f1", "mv -n ~/Downloads/a.pdf ~/Documents/", "cp ~/no-such-file ~/no-such-copy", "open -a Mail && sleep 1", "osascript <<'EOF'\ntell application \"Notes\" to activate\nEOF"])
+    // Things that only look harmless.
+    check(.boxed, ["./say hi", "../workspace/pbcopy x", "~/x/open a", "PATH=./say; say hi", "caffeinate rm ~/a", "caffeinate -t 5 rm ~/a", "say -o ~/.zshrc hi", "cp a b", "cp a ~+/../memory/me.md", "cp a =git", "cd a/.. && cp a ../memory/me.md"])
+    check(.ask, ["mv ~/Documents ~/Eris/workspace/d", "mv -n ~/Documents d", "cp a ../memory/me.md", "cp -n a ~/L*/LaunchAgents/x.plist", "mv -n ~/L*/Messages/chat.db ~/Desktop/", "cp -n ~/* ~/Desktop/x", "mkdir ~/L*/x", "cliclick -f x", "open -a ./x.app", "open -a ~/Eris/workspace/x.app", tell("/Users/x/Evil.app", "activate"), "open ../../.zshrc.command"])
+    check(.free, ["caffeinate -d -t 60", "/usr/bin/open -a Safari", "say hi", "mv -n ~/Downloads/*.pdf ~/Documents/", "open -b com.apple.Safari", "open ~"])
+    let place = FileManager.default.temporaryDirectory.appending(path: "eris-links-\(UUID().uuidString)"), real = Guard.full(place.path)
+    try? FileManager.default.createDirectory(at: place.appending(path: "in/deep"), withIntermediateDirectories: true)
+    for (link, target) in [("to", "/usr/bin"), ("near", "in/deep"), ("lost", "/no-such/a"), ("loop", "loop")] { try? FileManager.default.createSymbolicLink(atPath: place.path + "/" + link, withDestinationPath: target) }
+    precondition(Guard.full(place.path + "/to/new") == "/usr/bin/new" && Guard.full(place.path + "/near/../x/./y") == real + "/in/x/y" && Guard.full(place.path + "/lost") == "/no-such/a" && Guard.full(place.path + "/loop").hasSuffix("loop"))
+    precondition(Guard.full("a") == Guard.full(Guard.workspace.path) + "/a" && Guard.isOwn(Guard.full("a")) && !Guard.isOwn(Guard.full("../a")) && Guard.full("/") == "/")
+    try? FileManager.default.removeItem(at: place)
     check(.ask, ["screencapture ~/Desktop/a.png"])
     precondition(Guard.verdict(Step(id: "", tool: "Bash", input: ["command": "screencapture ~/Desktop/a.png"], timeout: nil), prompt: "Take a screenshot") == .free)
     check(.ask, [tell("System Events", "key code 36"), tell("System Events", "keystroke \"hi\" & return")], front: "Messages")
@@ -1237,13 +1240,68 @@ func guardCheck() {
         == [.step(Step(id: "7", tool: "Bash", input: ["command": "ls"], timeout: 5))])
 }
 
+/// The lock on ChatGPT and local models: it starts without hands of its own, and only the app acts.
+private func codexCheck() {
+    let codex = Codex(.chatgpt, model: "")
+    func hear(_ line: String) -> (events: [BrainEvent], reply: Data?) { codex.receive(Data(line.utf8)) }
+    func sent(_ data: Data?) -> String { String(decoding: data ?? Data(), as: UTF8.self) }
+    precondition(sent(hear(#"{"id":"hello","result":{}}"#).reply).contains("config\\/read"))
+    precondition(sent(hear(#"{"id":"config","result":{"config":{"mcp_servers":{"node repl":{}}}}}"#).reply).contains("model\\/list"))
+    let start = sent(hear(#"{"id":"models","result":{"data":[{"model":"a"},{"model":"b","isDefault":true}]}}"#).reply)
+    for part in [#""environments":[]"#, #""node repl":{"enabled":false}"#, #""model":"b""#, #""sandbox":"read-only""#, #""approvalPolicy":"untrusted""#, #""ephemeral":true"#] { precondition(start.contains(part), part) }
+    // Without proof that it has no hands, nothing starts.
+    for thread in [#"{"id":"t"}"#, #"{"id":"t","environments":[{"environmentId":"local"}]}"#] { precondition(hear(#"{"id":"thread","result":{"thread":\#(thread)}}"#).events == [.done(error: Provider.chatgpt.tooOld)]) }
+    precondition(hear(#"{"id":"thread","result":{"thread":{"id":"t","environments":[]}}}"#).events == [.ready] && sent(codex.request("hi")).contains(#""environments":[]"#))
+
+    precondition(hear(#"{"method":"item/tool/call","id":0,"params":{"threadId":"t","tool":"Bash","arguments":{"command":"ls","timeout":5}}}"#).events
+        == [.tool("Running a command"), .step(Step(id: "0", tool: "Bash", input: ["command": "ls"], timeout: 5))])
+    let empty = hear(#"{"method":"item/tool/call","id":1,"params":{"threadId":"t","tool":"Bash","arguments":{"command":["rm"]}}}"#)
+    precondition(empty.events.isEmpty && sent(empty.reply).contains(#""success":false"#))
+    precondition(sent(Codex.result(of: "0", "x", worked: true)).contains(#""id":0"#))
+    let own = hear(#"{"method":"item/commandExecution/requestApproval","id":3,"params":{"command":"ls"}}"#)
+    precondition(own.events.isEmpty && sent(own.reply).contains(#""error""#))
+    for type in ["commandExecution", "fileChange", "mcpToolCall"] {
+        guard case .done(_?)? = hear(#"{"method":"item/started","params":{"threadId":"helper","item":{"type":"\#(type)","server":"x"}}}"#).events.first else { preconditionFailure(type) }
+    }
+    precondition(hear(#"{"method":"item/started","params":{"threadId":"t","item":{"type":"webSearch","query":"q"}}}"#).events.first == .step(Step(id: "", tool: "WebSearch", input: ["query": "q"])))
+    let message = #"{"method":"item/completed","params":{"threadId":"t","item":{"type":"agentMessage","text":"Hi"}}}"#
+    precondition(hear(message).events == [.text("Hi")] && hear(message.replacing(#""t""#, with: #""helper""#)).events.isEmpty)
+    precondition(hear(#"{"method":"thread/tokenUsage/updated","params":{"threadId":"t","tokenUsage":{"last":{"inputTokens":100,"cachedInputTokens":60,"outputTokens":5}}}}"#).events == [.used(tokens: 45)])
+    precondition(hear(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"completed"}}}"#).events == [.done(error: nil)] && hear(#"{"method":"turn/completed","params":{"threadId":"helper","turn":{"status":"completed"}}}"#).events.isEmpty)
+    precondition(hear(#"{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"failed","error":{"message":"boom"}}}}"#).events == [.done(error: "boom")])
+    guard case .done(let error?)? = hear(#"{"method":"error","params":{"threadId":"t","willRetry":true,"error":{"message":"unexpected status 401 Unauthorized"}}}"#).events.first, error.contains("sign in to ChatGPT") else { preconditionFailure() }
+
+    func run(_ command: String, _ timeout: Int? = nil, stopAfter: Double? = nil) -> (text: String, worked: Bool, took: Double) {
+        let done = DispatchSemaphore(value: 0), began = Date()
+        var answer = ("", false)
+        let process = Hands.run(command, for: timeout) { answer = ($0, $1); done.signal() }
+        if let stopAfter { usleep(UInt32(stopAfter * 1_000_000)); process.map(Hands.end) }
+        done.wait()
+        return (answer.0, answer.1, Date().timeIntervalSince(began))
+    }
+    try? FileManager.default.createDirectory(at: Guard.workspace, withIntermediateDirectories: true)
+    precondition(run("echo hi; echo no >&2").text == "hi\nno\n")
+    let failed = run("exit 3"), long = run("yes | head -c 200000"), late = run("sleep 20", 1000), stopped = run("sleep 20 & (sleep 20; true); true", stopAfter: 0.3), left = run("sleep 20 & echo hi")
+    precondition(!failed.worked && failed.text.contains("Exit code 3") && long.worked && long.text.utf8.count < 31_000 && long.text.contains("170000 bytes left out"))
+    precondition(late.took < 5 && !late.worked && late.text.contains("Stopped after 1 seconds") && stopped.took < 5 && !stopped.worked && left.took < 5 && left.text == "hi\n")
+
+    let file = FileManager.default.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)/a.txt").path
+    func change(_ tool: String, _ input: [String: String]) -> Bool { (try? Hands.change(Step(id: "1", tool: tool, input: input.merging(["file_path": file]) { $1 }))) != nil }
+    precondition(change("Write", ["content": "one two two"]) && change("Edit", ["old_string": "one", "new_string": "1"]) && !change("Edit", ["old_string": "two", "new_string": "2"]) && !change("Other", [:]))
+    precondition((try? String(contentsOfFile: file, encoding: .utf8)) == "1 two two")
+    try? FileManager.default.removeItem(atPath: (file as NSString).deletingLastPathComponent)
+}
+
 signal(SIGPIPE, SIG_IGN) // a helper that quits early must not take the app with it
 setvbuf(stdout, nil, _IOLBF, 0)
 let delegate = AppDelegate()
 let app = NSApplication.shared
 if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
     selfCheck()
-    if i + 1 < CommandLine.arguments.count { try phraseCheck(CommandLine.arguments[i + 1]) }
+    if i + 1 < CommandLine.arguments.count {
+        try phraseCheck(CommandLine.arguments[i + 1] + "/phrases.json")
+        try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
+    }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.
     let listener = Listener()
