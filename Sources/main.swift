@@ -1,4 +1,5 @@
 import Combine
+import EventKit
 import Network
 import SwiftUI
 
@@ -32,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var keepTalking = false
     private var aloud: [String: String] = [:] // what to say for an announcement instead of its text. Empty: nothing
     private var choices = Moments.choices
+    private var calendarStore: EKEventStore? // only while Eris tells of events
+    private var coming: [Moments.Event] = [], told: Set<String> = [], readOn = ""
     private var announcements: [String] = [] // answers that arrived while the user was talking or being answered
 
     private lazy var centre: NSWindow = {
@@ -189,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let self, self.reminds != Settings.remindsDeadlines { self.deadlinesChanged() }
             self?.choicesChanged()
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.choicesChanged() } // macOS may let it read the calendar now
         applySilent()
 
         // `open Eris.app --args --ask "..." [--typed]` tests everything except the microphone.
@@ -863,6 +867,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         triggers.missed = { [weak self] in self?.remark(.init(.schedule, $0)) }
         triggers.due = { [weak self] in self?.remark(.init(.reminder, $0)) }
         triggers.moment = { [weak self] in self?.moment($0) }
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.calendarStore != nil, self.readOn != "changed" else { return }
+            self.readOn = "changed"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.triggers.plan() } // they come in bunches
+        }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in if self?.state.held.isEmpty == false { self?.triggers.plan() } }
         guard !CommandLine.arguments.contains("--ask") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // the window and the voice come first
@@ -1174,6 +1183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.log.append(Entry(fromUser: true, text: heard))
         show(.thinking, kept.skill.name)
         if let problem = worker.start(kept.skill, values: values, reason: Self.byUser) { return report(problem) }
+        if values.isEmpty { offerRoutine(kept.skill) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in // a long one goes on in the background
             guard let self, self.state.phase == .thinking, self.brain.foreground == nil, !self.isListening, !self.speaker.isSpeaking else { return }
             self.settle(after: 0)
@@ -1226,6 +1236,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.remark(.init(.habit, "By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill.", until: Date() + 3600))
         }
+    }
+
+    /// Nothing is noted unless the user wants such suggestions.
+    private func offerRoutine(_ skill: Skill) {
+        guard skill.schedule == nil, skill.event == nil, Moments.verdict(.routine, .init()) != .no, let schedule = Forge.routine(skill.id), let text = Moments.routine(skill, schedule) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.remark(.init(.routine, text, until: Date() + 3600)) }
     }
 
     // MARK: Answering
@@ -1435,7 +1451,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !state.held.isEmpty { state.held = [] }
         held.forEach { remark($0, isAgain: true) }
         if !state.held.isEmpty { Moments.whenCallEnds { [weak self] in self?.triggers.plan() } }
-        return Moments.next(now, held: state.held)
+        return [Moments.next(now, held: state.held), ahead(now)].compactMap { $0 }.min()
+    }
+    /// Tells of what starts soon, and says when the next one does. The calendar is read once a day and when macOS says that it changed.
+    private func ahead(_ now: Date) -> Date? {
+        guard Moments.wantsEvents else {
+            (calendarStore, coming, readOn) = (nil, [], "")
+            return nil
+        }
+        if readOn != Usage.day(now) {
+            if readOn != "changed" { Activity.add("What is coming up", "Looked in your calendar", "To tell you before an event", level: .personal) }
+            readOn = Usage.day(now)
+            let store = calendarStore ?? EKEventStore(), start = Calendar.current.startOfDay(for: now)
+            calendarStore = store
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let found = Moments.events(start, Calendar.current.date(byAdding: .day, value: 2, to: start)!, in: store)
+                DispatchQueue.main.async {
+                    guard let self, self.calendarStore === store else { return } // switched off meanwhile
+                    self.coming = found
+                    self.triggers.plan()
+                }
+            }
+        }
+        for one in Moments.starting(coming, now) where told.insert("\(one.from) \(one.title)").inserted { remark(Moments.remark(one)) }
+        return [Moments.nextStart(coming, now), Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))].compactMap { $0 }.min()
     }
     private func choicesChanged() {
         guard isReady, choices != Moments.choices else { return }
@@ -1656,6 +1695,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try momentsCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try briefingCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try aheadCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
         try readingCheck(CommandLine.arguments[i + 1] + "/vision.json")
         selectedCheck()

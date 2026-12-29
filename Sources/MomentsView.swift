@@ -44,6 +44,8 @@ struct MomentsSettings: View {
     @AppStorage("briefMorning") private var briefs = false
     @AppStorage("briefMail") private var countsMail = false
     @AppStorage("readMail") private var readsMail = false
+    @State private var isBefore = !Moments.isMuted(.meeting)
+    @State private var suggests = !Moments.isMuted(.routine)
     private var hasQuiet: Bool { !from.isEmpty || !to.isEmpty }
 
     var body: some View {
@@ -57,6 +59,12 @@ struct MomentsSettings: View {
         case .more: note("Also suggestions. At most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked.")
         }
         if level != .off {
+            row("Before an event") { Toggle("Before an event", isOn: $isBefore).onChange(of: isBefore) { Moments.set(.meeting, isOn: $1) } }
+            if isBefore { note(readsCalendar ? "Ten minutes before, with its place. Aloud it doesn't name the event." : "For this, switch on “Read my calendar” under AI.") }
+            if level == .more {
+                row("Suggest routines") { Toggle("Suggest routines", isOn: $suggests).onChange(of: suggests) { Moments.set(.routine, isOn: $1) } }
+                if suggests { note("When you start the same skill at about the same time on three days.") }
+            }
             row("Briefing in the morning") { Toggle("Briefing in the morning", isOn: $briefs) }
             if briefs { note("Once, when you first use Eris in a day. Aloud it only says how much there is.") }
         }

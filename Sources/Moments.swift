@@ -48,6 +48,7 @@ enum Moments {
         case .timer, .schedule, .trouble: false
         }
     }
+    static func isMuted(_ kind: Kind) -> Bool { muted.contains(kind.rawValue) }
     private static var muted: [String] { Settings.store.stringArray(forKey: "mutedKinds") ?? [] }
     static func set(_ kind: Kind, isOn: Bool) {
         switch kind {
@@ -124,7 +125,7 @@ enum Moments {
         return [end, saidAt.map { $0 + 1801 }].compactMap { $0 }.filter { $0 > now }.min()
     }
     /// Changes when the user chose something else that the next moment depends on.
-    static var choices: String { "\(Settings.proactive) \(Settings.quietFrom) \(Settings.quietTo)" }
+    static var choices: String { "\(Settings.proactive) \(Settings.quietFrom) \(Settings.quietTo) \(wantsEvents)" }
 
     // MARK: Understanding
 
