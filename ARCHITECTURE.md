@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.9.0). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.10.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -37,8 +37,8 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
 | Vision | `Look`, `Reading` (the sentences, and what counts as an error), `InFront`, `Selected` (and the clipboard), `Fault` (and the mark on the screen), `FileIndex`, `Find`, `Reader` (files) | `look.py`, `reading.py`, `infront.py`, `selected.py`, `fault.py`, `mark.py`, `fileindex.py`, `find.py`, `reader.py` |
 | Connect | `Diary` (calendar and email, read only), `Connections` (what the user connected, keys, health), `Mcp` (the protocol), `Use` (tools in a conversation), `ConnectionsPage`, `Extension` (the form), `Extensions` (what is installed), `ExtensionsCard` | `diary.py` (Outlook), `connections.py`, `mcp.py`, `use.py`, `connectionspage.py`, `extension.py`, `extensions.py`, `extensionscard.py` |
-| Presence | `Moments` (the only place that decides whether Eris may say something unasked: aloud, on the screen, later or not at all), `Briefing`, `Ahead` (before an event, routines), `MomentsView` |
-| Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
+| Presence | `Moments` (the only place that decides whether Eris may say something unasked: aloud, on the screen, later or not at all), `Briefing`, `Ahead` (before an event, routines), `MomentsView` | `moments.py`, `briefing.py`, `ahead.py` |
+| Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent`, `Microphones`, `Languages`, `Pronunciation`, `Manner` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py`, `microphones.py`, `pronunciation.py`, `manner.py` |
 | Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
 
 Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The module Brain is the memory.
@@ -108,3 +108,8 @@ All of it is plain text that only the user's account can reach. Only private not
 33. **A program of a connection has a smaller box than a command** (phase 7). It may use the internet if the user allows it, so it reads nothing of the user's but the files it was started with and one folder that the user names. Its key reaches it as an environment variable, because servers know no other way. Other programs of the same user can read that while it runs. A key for an address never leaves Eris except to that address.
 34. **An extension is data, and has to name what it uses** (phase 7). It can bring skills and connections, never code that runs inside Eris. What it uses and doesn't name is refused, and so is what it names and doesn't use, so the list the user sees is neither short nor padded. The one OK approves each skill and connection through the approval these have anyway. Nothing is unpacked before all names have been checked: the files are read into memory first.
 35. **No store** (phase 7). The reviewed extensions come along with Eris, in `extensions/`. A list that Eris would load from the internet could change after the review.
+36. **One place decides what Eris says unasked** (phase 8). `Moments.verdict` knows the kind of remark and what is going on, and answers aloud, on the screen, later or not at all. Nothing else may speak by itself. Eris's own ideas are off until the user chooses them, and come at most once in half an hour. No AI is asked for any of it.
+37. **Nothing private is said aloud unasked** (phase 8). A briefing counts, and a word before an event gives only the time. The full text is on the screen and is not saved.
+38. **A manner is tone, not a rule** (phase 8). The user's own description reaches the AI as marked text after all rules, and `Guard` doesn't know about it.
+39. **A branch is a copy** (phase 8). The first conversation stays as it is. What it had read counts for the copy too, so no question disappears by branching or by opening a saved conversation again.
+40. **Speech stays on the computer** (phase 8). Only languages that macOS recognises on the device are offered. Windows would need a larger model, so it says that it hears English only.

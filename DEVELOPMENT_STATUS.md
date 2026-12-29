@@ -130,10 +130,12 @@ Each gets a full table when it begins. Until then: what is already there.
 - Tried with the real Claude (Sonnet, without tools) and made-up data: it asks for a step in the right form, leaves the tools alone when it doesn't need them, and did not follow an order hidden in an answer.
 - Not tried yet: a real MCP server of another maker, and all of it on a personal Windows PC.
 
-**8 Presence.** Priority medium, size L.
-- Implemented: wake word and own name (1, 2), noticing speech (3), echo cancelling on the Mac (5), streaming in both directions (6, 7), interrupting (8), going on (9), hold to talk (10), voices and speed (11, 12), device recovery (18), offline voice (19), indicators (20), follow-ups (23).
-- Verify: all of it on a Windows PC.
-- Missing: noise (4), expression (13), other languages (14, 15), pronunciation (16), choice of microphone (17), profiles (21), branches (22), everything proactive (24 to 31).
+**8 Presence.** Released as 1.10.0. Checked on the Mac and with test programs for Windows, with made-up calendars and without a microphone.
+- Implemented: wake word and own name (1, 2), noticing speech (3), echo cancelling on the Mac (5), streaming in both directions (6, 7), interrupting (8), going on (9), hold to talk (10), voices and speed (11, 12), pronunciation (16), choice of microphone (17), device recovery (18), offline voice (19), indicators (20), profiles (21), branches (22), follow-ups (23), and everything proactive (24 to 31).
+- Partial: other languages (14, 15): only on the Mac, those it recognises by itself; commands without an AI and recognising private things stay English.
+- Left out: noise (4) would need a package, and nothing here can show that expression (13) gets better, which takes listening.
+- Limits: the Focus modes of macOS and Windows can't be read. Outlook doesn't report changes, so Windows reads the calendar daily, on use and right before telling. Windows doesn't report the end of a call, so while something waits, Eris looks every five seconds. What waits is lost when Eris quits. See decisions 36 to 40 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Not tried yet: another microphone than the system's, speaking in other languages, real calls, a real locked screen, and all of it on a personal Windows PC.
 
 **9 Interface.** Priority medium, size L.
 - Implemented: command centre (1), overlay (2), orb (3), memory view (7, 16), history (13), previews (14), setup (26), sign-in guidance (28), silent mode as mini mode (20), less motion on the Mac (25).

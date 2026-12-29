@@ -8,7 +8,7 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 
 - **Your AI.** Works with Claude, ChatGPT, or a model running on your own computer.
 - **Your name for it.** It asks what you want to call it the first time it opens.
-- **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
+- **Talks like a person.** A natural British voice that runs on your computer, with four British ones and 50 others to choose from. Its commands are in English. On a Mac you can also ask in other languages.
 - **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map, where you can search them and add your own by typing or speaking.
 - **Learns.** "When I say movie time, dim the screen, turn on silent mode and open Netflix." It shows you the steps, and after your OK it does them whenever you say so, at a set time, or when a file lands.
 - **Picks up where you left off.** "Where were we?", "What happened with the podcast this week?", "Save this as my podcast setup." It reopens your apps, keeps your decisions, sums up your week, and takes back everything a request changed if you don't like it.
@@ -136,6 +136,10 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Keep a decision or a place | "Remember that we decided to use blue for the podcast", "What did we decide about the podcast?", "Bookmark this as pilot", "Open the bookmark pilot" |
 | Take everything back | "Undo all of that", or **Undo all of it** under **Activity**. What you changed yourself since then stays as it is |
 | Sum up a day or a week | "Sum up my week", "Every Friday at 5 pm, sum up my week". For reminders of dates in the memory, switch on **Remind me of dates** in the settings |
+| Hear a name said right | "Say Nguyen as Win". The text stays as it is. "Forget how to say Nguyen" takes it back, and the settings list all of them under **Voice** |
+| Give it another manner | Open the settings and choose **Butler**, **Brief**, **Warm** or your **Own** description under **Voice**. It changes words and pace, never what Eris may do |
+| Try a conversation another way | "Go back to when we talked about the budget and try another way". The first conversation stays as it was |
+| Choose the microphone or the language | Open the settings, then **Listening**. The Mac offers each language that it recognises by itself. Eris answers aloud in French, Spanish, Italian, Portuguese and Hindi, and in English otherwise. Windows hears English only |
 | Speak up, or keep quiet | "Brief me", "Be proactive", "Set quiet hours from 10 pm to 7 am", and after a remark "Why do you tell me this?" or "Don't tell me that again". It is off until you choose it, in the settings under **Listening** |
 | Find an earlier version of a file | "Are there earlier versions of report.txt?", "What are the latest commits in the podcast project?" It only finds what Git or Eris itself has kept, and puts it beside your file |
 | Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". It survives quitting |
