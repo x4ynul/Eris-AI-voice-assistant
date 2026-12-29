@@ -356,16 +356,16 @@ final class Brain {
 
     /// `recent` gives the conversation so far as that AI may see it, used when there is no session to continue. `isPrivate` if it holds something from the calendar or email.
     @discardableResult
-    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
+    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, data: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
         moveToBackground()
         let job = Job(prompt: prompt, isDeep: deep)
         foreground = job
-        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, onEvent: onEvent))
+        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, data: data, onEvent: onEvent))
         return job
     }
 
     private struct Request {
-        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, advice: String?, onEvent: (Job, BrainEvent) -> Void
+        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, advice: String?, data: String?, onEvent: (Job, BrainEvent) -> Void // `data` comes from what was kept, and others may have written some of it
     }
 
     /// Also for a second try with another AI, perhaps while the user goes on with something else.
@@ -402,6 +402,11 @@ final class Brain {
         let running = background.filter { $0 !== job && !$0.isForgotten && !$0.isSkill && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
         if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
         if let picture { context.append(picture.note(for: provider)) }
+        if let data = request.data {
+            context.append(data)
+            sawFiles = true
+            sources.insert(.files)
+        }
         if let advice = request.advice {
             context.append(advice)
         }
@@ -730,7 +735,7 @@ final class Brain {
             done("", "I can't reach the internet")
             return job
         }
-        begin(job, with: provider, Request(recent: { _ in "" }, isPrivate: false, picture: nil, advice: nil) { job, event in
+        begin(job, with: provider, Request(recent: { _ in "" }, isPrivate: false, picture: nil, advice: nil, data: nil) { job, event in
             guard case .done(let error) = event else { return }
             done(job.answer, error ?? (job.wasLeftAlone ? Self.away : nil))
         })

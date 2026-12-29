@@ -224,7 +224,7 @@ enum Timeline {
 
     static func reply(to wish: Wish) -> Reply {
         let found = events(project: wish.about.isEmpty ? nil : wish.about, from: wish.span.from, to: wish.span.to)
-        return Reply(text: summary(found, wish, gap: gap(from: wish.span.from)), look: found.isEmpty ? nil : Look(project: wish.about, span: wish.span), isPrivate: !wish.about.isEmpty && project(wish.about, among: Memory.all())?.isPrivate == true)
+        return Reply(text: wish.about.isEmpty && !wish.span.title.isEmpty ? Summary.text(found, wish.span.title, gap: gap(from: wish.span.from)) : summary(found, wish, gap: gap(from: wish.span.from)), look: found.isEmpty ? nil : Look(project: wish.about, span: wish.span), isPrivate: !wish.about.isEmpty && project(wish.about, among: Memory.all())?.isPrivate == true)
     }
 
     static func count(_ number: Int, _ kind: String) -> String {

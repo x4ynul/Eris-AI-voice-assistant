@@ -1,3 +1,4 @@
+import Combine
 import Network
 import SwiftUI
 
@@ -19,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let timers = Timers()
     private lazy var worker = Worker(brain, timers)
     private let triggers = Triggers()
+    private var reminds = Settings.remindsDeadlines, isReady = false, noted: AnyCancellable?
     private var rings: [String] = [] // timers that went off; unlike other news, "stop" doesn't drop them
     private var looking = 0 // changes when a picture that is still being taken is no longer wanted
     private var wasInterrupted = false // the user started talking over an answer
@@ -169,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.apply(now: Retention.confirmedDate()) }
         Memory.onFailure = { [weak self] in self?.tell($0) }
         brain.onMemoryChange = { [weak self] in self?.state.notes = Memory.all() }
+        noted = state.$notes.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.deadlinesChanged() } }
         _ = Settings.store // loading it posts the notification below, which would read it again and deadlock
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.state.objectWillChange.send() // the orb's colour is a setting
@@ -176,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.applySilent()
             self?.keepReady()
             self?.checkAI(onlyIfChanged: true)
+            if let self, self.reminds != Settings.remindsDeadlines { self.deadlinesChanged() }
         }
         applySilent()
 
@@ -606,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
         Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said, group: UUID())
         if commands.count > 1 { offerSkill(after: text) }
-        brain.tell("Meanwhile the app itself handled “\(text)”: \(said)")
+        brain.tell("Meanwhile the app itself handled “\(text)”: \(outcomes.last?.told ?? said)")
         // The microphone would take a song for a request.
         let hasSound = commands.contains { [.play, .next, .previous].contains($0) || $0 != .pause && Quick.isPlaying }
         keepTalking = !typed && Settings.keepListening && !isSilent && !hasSound
@@ -816,7 +820,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.timers.load().forEach(self.tell)
             self.worker.resume()
             self.triggers.begin()
+            self.isReady = true
         }
+    }
+    /// A date in the memory, or the setting, may be new.
+    private func deadlinesChanged() {
+        guard isReady, reminds || Settings.remindsDeadlines else { return }
+        reminds = Settings.remindsDeadlines
+        triggers.plan()
     }
 
     private func finished(_ run: Worker.Run, _ problem: String?) {
@@ -1016,7 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, data: advice == nil && picture == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
         if advice == nil, picture == nil { offerSkill(after: text) }
@@ -1307,6 +1318,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         chronosCheck()
         try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try summaryCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {

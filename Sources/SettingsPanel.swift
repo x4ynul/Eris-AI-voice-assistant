@@ -30,6 +30,7 @@ struct SettingsPanel: View {
     @AppStorage("effort") private var effort = Settings.effort
     @AppStorage("remember") private var remember = Settings.remembers
     @AppStorage("findUpdates") private var findsUpdates = true
+    @AppStorage("remindDeadlines") private var remindsDeadlines = Settings.remindsDeadlines
     @AppStorage("readCalendar") private var readsCalendar = Settings.readsCalendar
     @AppStorage("readMail") private var readsMail = Settings.readsMail
     @AppStorage("wakeWord") private var wakeWord = Settings.wakeWord
@@ -161,6 +162,10 @@ struct SettingsPanel: View {
             if remember {
                 row("Keep private things here") { Toggle("Keep private things here", isOn: $keepPrivate) }
                 note(OnDevice.isReady ? "Questions about private notes are answered by Apple's model on this Mac when the note holds the answer. Otherwise \(assistantName) asks before a note is sent." : "With Ollama, private things are answered on this Mac. So are questions about private notes on macOS 26 with Apple Intelligence switched on. Otherwise \(assistantName) asks before a note is sent.")
+            }
+            if remember {
+                row("Remind me of dates") { Toggle("Remind me of dates", isOn: $remindsDeadlines) }
+                note("For events in my memory that have a date: at nine on the day before, and at nine on the day. It doesn't look in your calendar, and names nothing private.")
             }
             if FileManager.default.fileExists(atPath: Memory.folder.path) {
                 row("Old note files") { Chip(title: "Show") { NSWorkspace.shared.open(Memory.folder) } }

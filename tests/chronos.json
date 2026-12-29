@@ -35,5 +35,21 @@
    "What happened on the Titanic?",
    "Tell me what the podcast is about"
   ]
+ },
+ "summaries": {
+  "summary": [
+   ["Sum up my week.", "this week"], ["Eris, sum my week up please", "this week"], ["What did I do today?", "today"], ["What have I done this week?", "this week"], ["Can you summarize yesterday", "yesterday"],
+   ["Weekly report", "the last 7 days"], ["Give me my weekly report", "the last 7 days"], ["Give me a summary of the last three days", "the last three days"], ["Recap my day", "today"], ["my daily summary", "today"], ["What did I get done last month?", "last month"]
+  ],
+  "write": [
+   ["Write a nice summary of my week", "this week"], ["Eris, please make my weekly report as a file", "the last 7 days"], ["Sum up my week nicely", "this week"], ["Can you write me a report about last month and save it as a document", "last month"], ["Prepare a detailed monthly review", "the last 30 days"]
+  ],
+  "due": [
+   ["What's due this week?", "this week"], ["What is due tomorrow", "tomorrow"], ["Eris, what's due?", "soon"], ["Do I have any deadlines next week?", "next week"], ["Show me my deadlines", "soon"], ["Which deadlines do I have this month?", "this month"], ["Is anything due today?", "today"]
+  ],
+  "none": [
+   "Sum up this article", "Sum up the weather this week", "Write a book report for this week", "Write my weekly report about sales in Berlin", "What did Tom do today?", "What did I do wrong today?", "What will I do today?", "What do I have to do this week?", "Weekly report template",
+   "What is due to the landlord this week?", "When is my tax return due?", "What's the due date of the essay?", "Move the deadline to next week", "How was my week?", "Remind me what's due tomorrow at 9", "Summarize the day the war ended", "Report for duty today", "The deadline is due to stress"
+  ]
  }
 }
