@@ -69,7 +69,7 @@ struct Undo: Codable {
 
 enum Activity {
     private static let file = URL.applicationSupportDirectory.appending(path: "Eris/activity.json")
-    private static let limit = 300
+    static let limit = 300
     private static let writing = DispatchQueue(label: "activity")
     static var onChange: () -> Void = {}
     private(set) static var all: [Act] = {
