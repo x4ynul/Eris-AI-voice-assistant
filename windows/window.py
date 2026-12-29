@@ -3,14 +3,16 @@ import os, re, subprocess, sys, threading, time
 from pathlib import Path
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
-from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, fileindex, find, health, helping, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, helping, manner, memory, moments, palette, permissions, privacy, routing, service, settings, updates, voices, wakeword, workspaces
 import provider as ai
 from memorymap import MemoryView
+from paletteview import PaletteView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
 from skillsview import SkillsView
 from orb import PRESETS, Caption, Orb, phase_color, tint
+import style
 from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
                    painter_for, row, scrolling, sheet, text, white)
 
@@ -509,10 +511,19 @@ class SettingsPanel(Glass):
             centre.page = index
             for i, area in enumerate(pages):
                 area.setVisible(i == index)
-        outer.addWidget(Segments("Settings page", list(enumerate(self.PAGES)), centre.page, show))
+        self.tabs, self.areas = Segments("Settings page", list(enumerate(self.PAGES)), centre.page, show), pages
+        outer.addWidget(self.tabs)
         for area in pages:
             outer.addWidget(area, 1)
         show(centre.page)
+
+    def reveal(self, page, title):
+        """Shows a setting by the name of its row, or its page if the row isn't there now."""
+        index = self.PAGES.index(page)
+        self.tabs.buttons[index].click()
+        area, title = self.areas[index], {"Which AI": "AI"}.get(title, title)
+        QTimer.singleShot(450, area, lambda: next((area.verticalScrollBar().setValue(part.mapTo(area.widget(), part.rect().topLeft()).y() - 16)  # once the panel is open
+                                                   for part in area.widget().findChildren(QWidget) if part.isVisible() and title in (part.accessibleName(), isinstance(part, QLabel) and part.text())), None))
 
     def _page(self, *cards):
         inside = QWidget()
@@ -804,8 +815,9 @@ class SettingsPanel(Glass):
         stop.row("Stop everything", text("Ctrl+Alt+Esc"))
         stop.note(f"Works in every app. It ends what {settings.name()} is doing, also in the background, and says no to anything that waits for your OK." if app.stop_key.is_on else
                   "Another app uses these keys. “Stop everything”, by voice or in the menu by the clock, still works.")
-        from microphonecard import MicrophoneCard  # it needs this module
-        return self._page(wake, MicrophoneCard(app), quiet, by_itself, talk, stop)
+        from microphonecard import MicrophoneCard  # they need this module
+        from reachcard import ReachCard
+        return self._page(wake, MicrophoneCard(app), quiet, by_itself, ReachCard(app), talk, stop)
 
     def _level_changed(self):
         self.brief_row.setVisible(moments.level() != "off")
@@ -1223,10 +1235,11 @@ class Onboarding(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self, app):
         super().__init__()
-        self.app, self.page, self.stage, self.title = app, 0, None, None
+        self.app, self.page, self.stage, self.title, self.palette_view = app, 0, None, None, None
         self.setMinimumSize(960, 660)
         self.resize(1120, 740)
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, lambda: app.state.phase != "idle" and app.stop())
+        QShortcut(QKeySequence("Ctrl+K"), self, self.find)
         app.state.changed.connect(self._back_to_orb)
         self.setStyleSheet(sheet())
         self.rebuild()
@@ -1237,6 +1250,48 @@ class MainWindow(QMainWindow):
         self.app.state.changed.emit()
         for part in self.findChildren(QWidget):
             part.update()
+
+    def find(self, show=False):
+        """Opens the palette, or closes it. show: only opens it."""
+        if self.palette_view and self.palette_view.isVisible():
+            return show or self.palette_view.close_it()
+        if self.stage:
+            state = self.app.state
+            self.palette_view = PaletteView(self, palette.items(state.skills, [one.name for one in workspaces.everything()], state.talks, privacy.is_on, settings.get("silentMode"),
+                                                                bool(state.log) and not privacy.keeps_talks()), self._go)
+
+    def _go(self, item):
+        """The same ways as the buttons and the text box."""
+        what, *more = item.go
+        app = self.app
+        if what == "page" and more[0] in ("Conversation", "Settings"):
+            (self.chat_button if more[0] == "Conversation" else self.settings_button).setChecked(True)
+        elif what == "page":
+            for button in self.views:
+                button.setChecked(button.accessibleName() == more[0])
+        elif what == "setting":
+            self.settings_button.setChecked(True)
+            self.settings_panel.reveal(*more)
+        elif what == "say":
+            app.typed(more[0])
+        elif what == "skill":
+            if kept := next((one for one in app.state.skills if one.id == more[0]), None):
+                app.run_skill(kept, {}, f"Run {kept.skill.name}", True)
+        elif what == "talk":
+            if talk := next((one for one in app.state.talks if one.id == more[0]), None):
+                self.chat_button.setChecked(True)
+                app.open_talk(talk)
+        elif what == "new":
+            app.new_conversation()
+        elif what == "private":
+            app.set_private(True)
+        elif what == "silent":
+            app.set_silent(more[0])
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.palette_view and self.palette_view.isVisible():
+            self.palette_view.resizeEvent(event)
 
     def rebuild(self):
         page, app = Backdrop(self.app.state), self.app
@@ -1277,13 +1332,14 @@ class MainWindow(QMainWindow):
             header = QHBoxLayout()
             header.setSpacing(8)
             left_side = QWidget()
-            left_side.setFixedWidth(7 * 36 + 6 * 8)  # as wide as the buttons, so that the name sits in the middle
+            left_side.setFixedWidth(8 * 36 + 7 * 8)  # as wide as the buttons, so that the name sits in the middle
             QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
             left_side.layout().addWidget(self.problem_button, 0, Qt.AlignmentFlag.AlignLeft)
             left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
             left_side.layout().addWidget(self.held_button, 0, Qt.AlignmentFlag.AlignLeft)
             header.addWidget(left_side)
             header.addWidget(self.title, 1)
+            header.addWidget(Button("Find", self.find, icon="search", look="glass", size=(36, 30), hint="Find anything: Ctrl+K", color=lambda: white(0.8)))
             header.addWidget(self.private_button)
             header.addWidget(self.silent_button)
             header.addWidget(self.skills_button)
@@ -1305,6 +1361,8 @@ class MainWindow(QMainWindow):
             lines.addLayout(body, 1)
         else:
             lines.addWidget(Onboarding(app))
+        if self.palette_view and self.palette_view.isVisible():
+            self.palette_view.close_it()
         self.setCentralWidget(page)
         self._back_to_orb()
         if self.stage:
@@ -1377,6 +1435,10 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if (wanted := style.asks_contrast()) != style.contrast:
+            style.contrast = wanted
+            self.setStyleSheet(sheet())
+            self.rebuild()
         if sys.platform == "win32":  # Windows 11: the title bar takes the window's colour. Older versions ignore this.
             import ctypes
             color = ctypes.c_int(0x070504)

@@ -1,5 +1,5 @@
 """The look: dark glass, soft buttons and gentle motion, all following the orb's colour."""
-import html, math
+import html, math, re, sys
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextOption
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QSlider, QTextEdit,
@@ -14,8 +14,27 @@ def accent():
     return phase_color("idle") if tint(settings.get("orbColor")) else QColor(82, 224, 255)
 
 
+def asks_contrast():
+    """Whether a contrast theme of Windows is on."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    class HighContrast(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint), ("flags", ctypes.c_uint), ("scheme", ctypes.c_wchar_p)]
+    asked = HighContrast(size=ctypes.sizeof(HighContrast))
+    return bool(ctypes.windll.user32.SystemParametersInfoW(0x42, asked.size, ctypes.byref(asked), 0) and asked.flags & 1)  # SPI_GETHIGHCONTRAST
+
+
+contrast = False  # MainWindow asks when it is shown
+
+
 def white(alpha):
-    return QColor(255, 255, 255, round(alpha * 255))
+    return QColor(255, 255, 255, 255 if contrast and alpha >= 0.4 else round(min(1, alpha * (2.2 if contrast else 1)) * 255))
+
+
+def clear(style):
+    """The same for colours in a style sheet."""
+    return re.sub(r"color: rgba\(255,255,255,0\.[4-9]\d*\)", "color: white", style) if contrast else style
 
 
 def faded(color, alpha):
@@ -47,7 +66,8 @@ QSlider::handle:horizontal:focus {{ background: {a.name()}; }}
 QScrollBar:vertical {{ width: 5px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.16); border-radius: 2px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
-"""
+QCheckBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border: 1px solid {css(faded(a, 0.6))}; }}
+""" + ("#card, QLineEdit { border: 1px solid rgba(255,255,255,0.5); }" if contrast else "")
 
 
 # Motion
@@ -101,6 +121,9 @@ def draw_icon(p, name, area, color):
     elif name == "clock":
         p.drawEllipse(QPointF(10, 10), 7, 7)
         line((10, 5.8), (10, 10), (13, 11.8))
+    elif name == "search":
+        p.drawEllipse(QPointF(8.8, 8.8), 5, 5)
+        line((12.5, 12.5), (16.5, 16.5))
     elif name == "list":
         for y in (5, 10, 15):
             line((3.5, y), (3.6, y))
@@ -170,7 +193,7 @@ def draw_glass(p, area, radius, strength=1.0):
     fill.setColorAt(0, white(0.075 * strength))
     fill.setColorAt(1, white(0.03 * strength))
     edge.setColorAt(0, white(0.2 * strength))
-    edge.setColorAt(1, white(0.04))
+    edge.setColorAt(1, white(0.4 if contrast else 0.04))
     p.setBrush(fill)
     p.setPen(QPen(edge, 1))
     p.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
@@ -393,7 +416,8 @@ class Spinner(QWidget):
         self._timer = QTimer(self, interval=40, timeout=self._turn)
 
     def showEvent(self, event):
-        self._timer.start()
+        if not reduce_motion():
+            self._timer.start()
 
     def hideEvent(self, event):
         self._timer.stop()
@@ -472,7 +496,7 @@ class Backdrop(QWidget):
 def text(words, style="", wrap=False):
     label = QLabel(words)
     label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setStyleSheet(style)
+    label.setStyleSheet(clear(style))
     label.setWordWrap(wrap)
     label.setIndent(0)
     return label

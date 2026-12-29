@@ -135,6 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.show(.idle, "Stopped.")
             self.settle(after: 3)
         }
+        ReachKey.start { [weak self] in
+            self?.openCentre()
+            self?.state.showsPalette = true
+        }
+        Notices.isSeen = { [weak self] in self.map { $0.centre.isVisible && !$0.centre.isMiniaturized && $0.centre.occlusionState.contains(.visible) } ?? true }
+        Notices.start { [weak self] in self?.openCentre() }
         DispatchQueue.global(qos: .utility).async { if !Guard.boxHolds { Log.add("the box does not hold") } }
         network.pathUpdateHandler = { [weak self] in if $0.status == .satisfied { self?.checkAI() } } // also once at the start
         network.start(queue: .main)
@@ -288,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openCentre() {
         brain.wakeApprovals()
         Health.recheck()
+        Notices.clear()
         NSApp.setActivationPolicy(.regular) // in the Dock and app switcher only while the window is open
         centre.makeKeyAndOrderFront(nil)
         centre.orderFrontRegardless() // asked for by voice, macOS may not let it come forward by itself
@@ -467,6 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
              : "OK to \(approval.concern)?\n\(detail.count > 180 ? detail.prefix(110) + " … (\(detail.count - 175) more) … " + detail.suffix(65) : detail)\nHold ⌥ to allow, or \(refuse).")
         if !approval.wasAnnounced {
             approval.wasAnnounced = true
+            Notices.waits { [weak self, weak approval] in self?.brain.approvals.contains { $0 === approval } == true }
             speaker.stop()
             if !isSilent, !approval.job.isByItself || !Moments.look().isBlocked { speaker.say("I need your okay to \(approval.concern). Hold the Option key to \(approval.isLong ? "read" : "allow") it, or \(spoken).") }
         }
@@ -1476,6 +1484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         if one.kind.isIdea { Moments.saidAt = Date() }
+        if verdict == .show { Notices.tell(one.kind) }
         let text = now.isInCall ? one.aloud : one.text // others may see the screen
         announcements.append(text)
         aloud[text] = one.kind == .timer ? nil : verdict == .show ? "" : one.aloud // a timer always rings
@@ -1774,6 +1783,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try microphoneTestCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try helpingCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try suitedCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try paletteCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try reachCheck(CommandLine.arguments[i + 1] + "/interface.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

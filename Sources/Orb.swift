@@ -44,6 +44,8 @@ final class OrbState: ObservableObject {
     @Published var held: [Moments.Remark] = [] // what Eris wanted to say, but not now
     @Published var skills: [Forge.Kept] = []
     @Published var showsSkills = false
+    @Published var showsPalette = false
+    @Published var setting: (page: String, row: String)? // to show in the settings
     @Published var timeline: Timeline.Look? // what was asked for, to show in the memory window
     @Published var hits: [FileIndex.Hit] = [] // files that were found
     @Published var goal: UUID? // the entry of the conversation to scroll to

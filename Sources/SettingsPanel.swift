@@ -49,7 +49,7 @@ struct SettingsPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Settings").font(.system(size: 14, weight: .semibold, design: .rounded)).frame(height: 24).accessibilityAddTraits(.isHeader)
             Segments(title: "Settings page", options: Page.allCases.map { ($0.rawValue, $0) }, selection: $page)
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 VStack(spacing: 12) {
                     switch page {
                     case .voice: voicePage
@@ -67,6 +67,14 @@ struct SettingsPanel: View {
             .scrollIndicators(.never)
             .mask(fadedEdges)
             .animation(.smooth(duration: 0.35), value: page)
+            .onChange(of: state.setting?.row, initial: true) { // from the palette
+                guard let wanted = state.setting else { return }
+                page = Page(rawValue: wanted.page) ?? page
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { // once the page is there
+                    withAnimation(.glide) { reader.scrollTo(wanted.row, anchor: .top) }
+                    state.setting = nil
+                }
+            } }
         }
         .font(.system(size: 12.5))
         .toggleStyle(.switch)
@@ -105,24 +113,24 @@ struct SettingsPanel: View {
             note(manner.note(assistantName))
         }
         card {
-            VoicePicker(preview: actions.preview)
+            VoicePicker(preview: actions.preview).id("Voice")
             slider("Pace", $pace, 0.8...1.3, 0.05, String(format: "%.2f×", pace), whenDone: actions.preview)
         }
-        card { PronunciationList(all: Pronunciation.all) }
+        card { PronunciationList(all: Pronunciation.all) }.id("Pronunciation")
         card { HelpRows() }
     }
 
     @ViewBuilder private var orbPage: some View {
         card {
             slider("Size", $orbSize, 0.4...1.25, 0.05, "\(Int((orbSize * 100).rounded()))%")
-            OrbSettings(preview: actions.previewOrb)
+            OrbSettings(preview: actions.previewOrb).id("Colour")
         }
     }
 
     @ViewBuilder private var aiPage: some View {
         card { SuitedCard() }
         card {
-            Segments(title: "AI", options: Provider.allCases.map { ($0.label, $0) }, selection: $provider)
+            Segments(title: "AI", options: Provider.allCases.map { ($0.label, $0) }, selection: $provider).id("Which AI")
             row("Status") { ProviderStatus(provider: provider, model: provider == .local ? localModel : provider == .custom ? "\(serviceAddress) \(customModel) \(keyChanges)" : "") }
             switch provider {
             case .claude:
@@ -152,7 +160,7 @@ struct SettingsPanel: View {
             note("Give a kind of work to the AI that does it best. It stays for that conversation and hears what was said, but nothing private. Or say “ask ChatGPT what it thinks” at any time.")
         }
         card { UsageMeter(provider: provider) }
-        card { CompareCard() }
+        card { CompareCard() }.id("Compare your AIs")
         card {
             row("Read my calendar") { Toggle("Read my calendar", isOn: $readsCalendar) }
             if readsCalendar {
@@ -187,7 +195,7 @@ struct SettingsPanel: View {
 
     @ViewBuilder private var listeningPage: some View {
         card {
-            row("Wake on “\(assistantName)”") { Toggle("Wake word", isOn: $wakeWord) }
+            row("Wake on “\(assistantName)”") { Toggle("Wake word", isOn: $wakeWord) }.id("Wake word")
             if wakeWord {
                 if WakeWord.words(assistantName).count < 3 {
                     note("This name is too short to listen for. Pick one with at least three letters.", color: warning)
@@ -203,8 +211,8 @@ struct SettingsPanel: View {
             }
         }
         card {
-            MicrophonePicker()
-            LanguagePicker()
+            MicrophonePicker().id("Microphone")
+            LanguagePicker().id("Listens for")
         }
         card {
             row("Silent mode") { Toggle("Silent mode", isOn: $silentMode) }
@@ -217,6 +225,7 @@ struct SettingsPanel: View {
             }
         }
         card { MomentsSettings() }
+        card { ReachSettings() }
         card {
             row("Keep talking") { Toggle("Keep the conversation going", isOn: $keepListening) }
             row("Advanced") { Chip(title: showsTiming ? "Hide" : "Show") { withAnimation(.glide) { showsTiming.toggle() } } }
@@ -231,7 +240,7 @@ struct SettingsPanel: View {
             row("Stop everything") { Text("⌃⌘⎋").foregroundStyle(accent).accessibilityLabel("Control Command Escape") }
             note(StopKey.isOn ? "Works in every app. It ends what \(assistantName) is doing, also in the background, and says no to anything that waits for your OK." : "Another app uses these keys. “Stop everything”, by voice or in the menu bar, still works.", color: StopKey.isOn ? .white.opacity(0.6) : warning)
         }
-        card { Permissions() }
+        card { Permissions() }.id("Permissions")
     }
 
     // MARK: Parts
@@ -240,7 +249,7 @@ struct SettingsPanel: View {
         VStack(alignment: .leading, spacing: 13, content: content)
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).modifier(ContrastEdge(radius: 16))
     }
 
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
@@ -249,6 +258,7 @@ struct SettingsPanel: View {
             Spacer(minLength: 8)
             control().labelsHidden().fixedSize()
         }
+        .id(title)
     }
 
     private func stack(_ title: String, @ViewBuilder control: () -> some View) -> some View {
@@ -256,6 +266,7 @@ struct SettingsPanel: View {
             Text(title).accessibilityHidden(true)
             control()
         }
+        .id(title)
     }
 
     private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View {
@@ -276,6 +287,7 @@ struct SettingsPanel: View {
             } onEditingChanged: { if !$0 { whenDone() } }
                 .labelsHidden()
         }
+        .id(title)
     }
 }
 

@@ -24,7 +24,7 @@ struct MemoryView: View {
         VStack(spacing: 12) {
             if state.notes.isEmpty, grants.isEmpty, state.timeline == nil {
                 Spacer()
-                Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34, weight: .light)).foregroundStyle(accent)
+                Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34, weight: .light)).foregroundStyle(accent).accessibilityHidden(true)
                 Text("Nothing to remember yet").font(.system(size: 19, weight: .light, design: .rounded))
                 Text("Tell me something worth keeping, like “my dog is called Rex” or “the tax files are in Documents”.")
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 320)

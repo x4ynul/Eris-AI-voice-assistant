@@ -37,6 +37,7 @@ DEFAULTS = {
     "remember": True, "saveTalks": True, "keepDays": 0, "excludedApps": [], "indexedFolders": [], "seenAt": 0.0, "readCalendar": False, "readMail": False, "findUpdates": True, "suggestSkills": True, "proactive": "off", "quietFrom": "", "quietTo": "", "mutedKinds": [], "notNow": {}, "briefMorning": False, "briefMail": False, "briefedOn": "",
     "remindDeadlines": False, "remindedUntil": 0.0, "remindedOf": {}, "showChat": True, "showSettings": False,
     # Answers as text at the top of the screen, never spoken; the phrase that switches it; and where its button sits.
+    "reachKey": "", "notify": False,  # the shortcut that opens the search from every app; notifications of Windows
     "silentMode": False, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6, "silentScreen": "",
 }
 # How much Eris may do at the same time, and how long it keeps things ready: requests at once, and the seconds without use until the voice,
