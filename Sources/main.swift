@@ -166,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Talks.onChange = { [weak self] in self?.state.talks = Talks.all }
         Talks.onChange()
         Talks.onFailure = { [weak self] in self?.tell("\(notSaved("this conversation", $0)) It will be gone when I quit.") }
+        Talks.onGone = { Timeline.forget(talks: $0) }
         Talks.onDelete = { [weak self] in self?.brain.forget($0) }
         Retention.apply(now: Retention.confirmedDate())
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.apply(now: Retention.confirmedDate()) }
@@ -791,7 +792,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Skills
 
     /// What she waits to hear before a skill can go on.
-    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item) }
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item), note(Note) }
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
@@ -851,7 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // Another request instead of an answer.
             let isYes = Resume.yes.contains(WakeWord.remainder(of: text))
             let isOther = !isYes && (Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase()))
-            let isOffer = switch waiting { case .reopen, .workspace: true; default: false } // only a yes answers it
+            let isOffer = switch waiting { case .reopen, .workspace, .note: true; default: false } // only a yes answers it
             if -at.timeIntervalSinceNow < 120, !isOther, isYes || !isOffer {
                 switch waiting {
                 case .name(var skill):
@@ -859,6 +860,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     (skill.name, skill.id) = (name.capitalizedFirst, Skill.id(for: name))
                     skill.phrases = Teach.problem(with: name) == nil ? [name] : []
                     propose(skill, heard: text)
+                case .note(let note):
+                    var isKept = false
+                    Memory.change(for: "Something private", isPrivate: PrivateSession.isOn) { isKept = Memory.save(note, replacing: false) != nil }
+                    brain.onMemoryChange()
+                    return answer(text, isKept ? "Kept as a private note." : "I couldn't save it.")
                 case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
                 case .reopen(let id, let workspace): reopen(id, workspace, typed: typed)
                 case .workspace(let item): if !quick("open my \(item.name) setup", typed: typed) { report("I couldn't open “\(item.name)”.") }
@@ -911,7 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func lookBack(_ text: String, typed: Bool = false) -> Bool {
         if resume(text, typed: typed) { return true }
         guard let wish = Timeline.wish(in: text) else { return false }
-        return replied(text, Timeline.reply(to: wish))
+        return replied(text, Timeline.reply(to: wish, heard: text), typed: typed)
     }
     /// "Where were we?"
     private func resume(_ text: String, typed: Bool) -> Bool {
@@ -952,10 +958,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         report("Here it is." + (workspace.map { " Shall I open your \($0.name) setup, too?" } ?? ""))
         if let workspace { wait(for: .workspace(workspace), typed: typed) }
     }
-    private func replied(_ text: String, _ reply: Timeline.Reply) -> Bool {
+    private func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
         fallSilent()
-        state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
+        if let mark = reply.go, let talk = Timeline.talk(of: mark) {
+            open(talk)
+            openCentre()
+            Settings.store.set(true, forKey: "showChat")
+            state.goal = Timeline.place(of: mark).flatMap { UUID(uuidString: $0.entry) }
+            return true
+        }
+        let asked = Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil)
+        if reply.isPrivate, reply.look == nil { Talks.leaveOut(asked) } // it isn't to be kept as plain text
+        state.log += [asked, Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
         report(reply.text)
+        if !reply.isPrivate { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
+        if let note = reply.offer {
+            question = (.note(note), Date())
+            keepTalking = !typed && !isSilent
+        }
         if let look = reply.look {
             openCentre()
             state.timeline = look
@@ -1382,6 +1402,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
         try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try keptCheck()
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try summaryCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try resumeCheck(CommandLine.arguments[i + 1] + "/chronos.json")

@@ -47,9 +47,9 @@ is_checking = False  # then nothing is written down
 
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
-    Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns. `moved` is (from, to, whether it is a copy)."""
-    def __init__(self, old, now=None, notes=None, is_secret=False, moved=None):
-        self.old, self.now, self.notes, self.moved = old, now, notes, moved
+    Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns, `items` are decisions and bookmarks. `moved` is (from, to, whether it is a copy)."""
+    def __init__(self, old, now=None, notes=None, items=None, is_secret=False, moved=None):
+        self.old, self.now, self.notes, self.items, self.moved = old, now, notes, items, moved
         self.is_secret = is_secret  # a secret one is never written down, and only works until the app quits
 
     CHANGED = "Couldn't undo it, because it has changed since"
@@ -63,6 +63,9 @@ class Undo:
         """Why it could not be done, or None. is_mine knows whether a file still looks the way Eris left it: newer work of the user stays."""
         if self.notes:
             return memory.take_back(self.notes)
+        if self.items:  # decisions and bookmarks
+            import kept
+            return kept.take_back(self.items)
         if self.now is not None:
             return "Couldn't undo it, because my notes have moved since"
         if self.moved:
@@ -93,13 +96,13 @@ class Undo:
 
     def dump(self):
         pack = lambda held: held and {file: None if data is None else base64.b64encode(data).decode() for file, data in held.items()}
-        return json.dumps([pack(self.old), pack(self.now), self.notes, self.moved])
+        return json.dumps([pack(self.old), pack(self.now), self.notes, self.moved, self.items])
 
     @classmethod
     def load(cls, words):
         unpack = lambda held: held and {file: None if data is None else base64.b64decode(data) for file, data in held.items()}
-        old, now, notes, moved = [*json.loads(words), None, None][:4]  # older ones have less
-        return cls(unpack(old), unpack(now), notes, moved=moved)
+        old, now, notes, moved, items = [*json.loads(words), None, None, None][:5]  # older ones have less
+        return cls(unpack(old), unpack(now), notes, items, moved=moved)
 
 
 def _read(file):

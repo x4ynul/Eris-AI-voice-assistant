@@ -42,7 +42,7 @@ struct EventList: View {
         .onChange(of: state.talks.map(\.id)) { load() }
     }
 
-    private static let kinds = [("Everything", ""), ("Conversations", "conversation"), ("Requests", "action"), ("Notes", "note")]
+    private static let kinds = [("Everything", ""), ("Conversations", "conversation"), ("Requests", "action"), ("Notes", "note"), ("Decisions", "decision"), ("Bookmarks", "bookmark")]
 
     private func load() {
         projects = Timeline.projects(state.notes).map(\.name).sorted()
@@ -64,6 +64,15 @@ struct EventList: View {
     }
 
     private func row(_ event: Timeline.Event) -> some View {
+        HStack(spacing: 4) {
+            line(event)
+            if ["decision", "bookmark"].contains(event.kind) {
+                Button { drop(event) } label: { Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).frame(width: 24, height: 20) }
+                    .buttonStyle(SoftButton()).help("Delete this \(event.kind). You can undo that under Activity.").accessibilityLabel("Delete \(event.text)")
+            }
+        }
+    }
+    private func line(_ event: Timeline.Event) -> some View {
         Button { go(event) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(event.at.formatted(.dateTime.hour().minute())).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.5)).frame(width: 54, alignment: .trailing)
@@ -82,7 +91,15 @@ struct EventList: View {
         switch event.kind {
         case "note": chosen = event.place
         case "conversation": if let talk = state.talks.first(where: { $0.id.uuidString == event.place }) { open(talk) }
+        case "bookmark":
+            guard let item = Chronos.all(.bookmark).first(where: { $0.id == event.place }), let talk = Timeline.talk(of: item) else { return }
+            open(talk)
+            state.goal = Timeline.place(of: item).flatMap { UUID(uuidString: $0.entry) }
         default: break
         }
+    }
+    private func drop(_ event: Timeline.Event) {
+        if let item = Chronos.all().first(where: { $0.id == event.place }) { _ = Timeline.remove(item, heard: "Deleted by hand") }
+        load()
     }
 }

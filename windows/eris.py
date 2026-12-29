@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, summary, resume):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, summary, resume):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -221,6 +221,7 @@ def main():
             self.skills = []  # forge.Kept
             self.shows_skills = False  # the user asked to see them
             self.timeline = None  # what was asked for, to show in the memory window
+            self.goal = None  # the entry of the conversation to scroll to
             self.acts, self.talks = activity.acts, talks.everything
 
     def is_offline():
@@ -294,7 +295,7 @@ def main():
             permissions.on_change = lambda: self._set("grants", permissions.valid())
             talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
             memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
-            talks.on_delete = self.brain.forget
+            talks.on_delete, talks.on_gone = self.brain.forget, kept.forget
             talks.on_change = lambda: self._set("talks", talks.everything)
 
             QNetworkInformation.loadDefaultBackend()
@@ -512,7 +513,7 @@ def main():
             if self._resume(words, typed):
                 return True
             wish = timeline.wish(words)
-            return bool(wish) and self._replied(words, timeline.reply(wish))
+            return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
         def _resume(self, words, typed):
             """"Where were we?\""""
@@ -557,10 +558,26 @@ def main():
             if not self._quick(f"open my {place.name} setup", typed):
                 self.report(f"I couldn't open “{place.name}”.")
 
-        def _replied(self, words, reply):
+        def open_bookmark(self, item):
+            self.open_talk(kept.talk(item))
+            self._set("goal", kept.place(item)[1])
+
+        def _replied(self, words, reply, typed):
             self._fall_silent()
-            self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))
+            if reply.go:
+                self.open_bookmark(reply.go)
+                self.open_window()
+                self.window.chat_button.setChecked(True)
+                return True
+            asked = Entry(True, words, is_secret=reply.is_private)
+            if reply.is_private and not reply.look:
+                talks.leave_out(asked)  # it isn't to be kept as plain text
+            self._add(asked, Entry(False, reply.text, is_secret=reply.is_private))
             self.report(reply.text)
+            if not reply.is_private:
+                self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")
+            if reply.offer:
+                self._wait_for(lambda said: self._offered(said, reply.offer), typed)
             if reply.look:
                 self.open_window()
                 self._set("timeline", reply.look)
@@ -583,6 +600,11 @@ def main():
                 self._put(thinking.Job(words, False), concern, detail, lambda is_allowed, span: (news := then(is_allowed)) and self.tell(news))
                 self.ask_for_consent()
             return bool(kind)
+
+        def _offered(self, said, note):
+            is_kept = activity.change_notes("Something private", lambda: memory.save(note))
+            self.refresh_notes()
+            self._reply(said, "Kept as a private note." if is_kept else "I couldn't save it.")
 
         def _reply(self, words, reply):
             self._fall_silent()

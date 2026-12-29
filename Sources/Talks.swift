@@ -17,6 +17,7 @@ enum Talks {
     private static let writing = DispatchQueue(label: "conversations")
     static var onChange: () -> Void = {}
     static var onDelete: ([String]) -> Void = { _ in }
+    static var onGone: ([String]) -> Void = { _ in } // the conversations themselves, for their bookmarks
     static var onFailure: (Error) -> Void = { _ in }
     private static var isFailing = false
     private(set) static var all: [Talk] = load() // the latest first
@@ -66,6 +67,7 @@ enum Talks {
         all = [talk] + all.filter { $0.id != talk.id }
         let old = all.dropFirst(limit)
         all = Array(all.prefix(limit))
+        if !old.isEmpty { onGone(old.map(\.id.uuidString)) }
         onChange()
         let folder = folder // where it is now: a self-check changes it, and this runs later
         writing.async {
@@ -113,6 +115,7 @@ enum Talks {
         let sessions = gone.flatMap { $0.sessions ?? [] }
         ClaudeFiles.delete(sessions)
         onDelete(sessions)
+        onGone(ids.map(\.uuidString))
         let folder = folder // as above. Otherwise the user's own could go
         writing.async { (isAll ? files(in: folder).map(\.url) : ids.map { file($0, in: folder) }).forEach { try? FileManager.default.removeItem(at: $0) } }
     }

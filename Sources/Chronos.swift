@@ -3,11 +3,11 @@ import Foundation
 /// What the user wants to find again: workspaces, decisions and bookmarks. One SQLite file that only the app opens.
 /// Nothing gets here by itself: each one was asked for.
 enum Chronos {
-    enum Kind: String, CaseIterable {
+    enum Kind: String, CaseIterable, Codable {
         case workspace, decision, bookmark
         var most: Int { self == .workspace ? 50 : 500 }
     }
-    struct Item: Identifiable, Equatable {
+    struct Item: Identifiable, Equatable, Codable {
         var id = UUID().uuidString
         var kind: Kind
         var name: String // what the user calls it, or what was decided

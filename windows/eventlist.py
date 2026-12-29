@@ -3,11 +3,11 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from PySide6.QtCore import QDate, QLocale, Qt
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
-import talks, timeline
+import chronos, kept, talks, timeline
 from panels import FAINT
-from style import Button, column, empty, heading, scrolling, text
+from style import Button, column, empty, heading, scrolling, text, white
 
-KINDS = [("", "Everything"), ("conversation", "Conversations"), ("action", "Requests"), ("note", "Notes")]
+KINDS = [("", "Everything"), ("conversation", "Conversations"), ("action", "Requests"), ("note", "Notes"), ("decision", "Decisions"), ("bookmark", "Bookmarks")]
 SMALL = "font-size: 10.5px; color: rgba(255,255,255,0.5);"
 
 
@@ -100,7 +100,9 @@ class EventList(QWidget):
         side = " · ".join(filter(None, ["private" if event.is_private else "", event.project if not self.look.project else ""]))
         if side:
             across.addWidget(text(side[:30], SMALL), 0, Qt.AlignmentFlag.AlignTop)
-        if event.kind in ("note", "conversation"):
+        if event.kind in ("decision", "bookmark"):
+            across.addWidget(Button(f"Delete {event.text[:60]}", lambda: self._drop(event), icon="cross", look="plain", size=(20, 16), color=lambda: white(0.6), hint=f"Delete this {event.kind}. You can undo that under Activity."), 0, Qt.AlignmentFlag.AlignTop)
+        if event.kind in ("note", "conversation", "bookmark"):
             line.setCursor(Qt.CursorShape.PointingHandCursor)
             line.mousePressEvent = lambda _: self._go(event)
         return line
@@ -108,5 +110,17 @@ class EventList(QWidget):
     def _go(self, event):
         if event.kind == "note":
             self._choose(event.place)
+        elif event.kind == "bookmark":
+            if item := self._item(event):
+                self.app.open_bookmark(item)
         elif talk := next((one for one in talks.everything if one.id == event.place), None):
             self.app.open_talk(talk)
+
+    @staticmethod
+    def _item(event):
+        return next((item for item in chronos.everything() if item.id == event.place), None)
+
+    def _drop(self, event):
+        if item := self._item(event):
+            kept.remove(item, "Deleted by hand")
+        self.show_look(self.look)

@@ -28,6 +28,7 @@ struct Undo: Codable {
     let files: [File]
     var notes: [Memory.Change]?
     var moved: Move?
+    var items: [Timeline.Change]? // decisions and bookmarks
     var isSecret = false // then it is never written down, and only works until the app quits
 
     /// The file that this is about.
@@ -45,6 +46,7 @@ struct Undo: Codable {
             if !moved.isCopy, Self.look(moved.from) != nil { return "Couldn't undo it, because something else is in its old place" }
             return Files.back([moved.from, moved.to], isCopy: moved.isCopy) ? nil : "Couldn't undo it"
         }
+        if let items { return Timeline.takeBack(items) }
         if files.contains(where: { $0.note != nil }) { return "Couldn't undo it, because my notes have moved since" }
         if files.contains(where: { Self.look($0.path) != nil && FileManager.default.contents(atPath: $0.path) != $0.old && !isMine($0.path) }) { return Self.changed }
         return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"

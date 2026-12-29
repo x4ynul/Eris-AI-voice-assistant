@@ -95,6 +95,7 @@ def load():
 everything = load()  # the latest first
 on_change = lambda: None
 on_delete = lambda sessions: None
+on_gone = lambda ids: None  # the conversations themselves, for their bookmarks
 on_failure = lambda problem: None  # not called on the main thread
 _is_failing = False
 current = uuid.uuid4().hex  # the file that what is on screen belongs to
@@ -145,6 +146,8 @@ def _save(talk):
     files.write(_file(talk.id), json.dumps(asdict(talk), ensure_ascii=False), lambda problem: _saved(problem, old))
     everything = everything[:LIMIT]
     privacy.forget([id for t in gone for id in t.sessions])
+    if gone:
+        on_gone([t.id for t in gone])
     on_change()
 
 
@@ -199,6 +202,7 @@ def delete(gone, is_all=False):
     files.remove(*(folder().glob("*.json") if is_all else map(_file, ids)))
     privacy.forget(sessions)
     on_delete(sessions)
+    on_gone(ids)
     on_change()
 
 

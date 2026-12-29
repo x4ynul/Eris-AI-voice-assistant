@@ -343,7 +343,7 @@ private struct ConversationPanel: View {
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 Spacer()
             } else {
-                ScrollView {
+                ScrollViewReader { reader in ScrollView {
                     LazyVStack(spacing: 14) {
                         ForEach(state.log) { entry in
                             message(entry).transition(.opacity.combined(with: .offset(y: 12)))
@@ -355,6 +355,14 @@ private struct ConversationPanel: View {
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)
                 .scrollIndicators(.never)
                 .mask(fadedEdges)
+                .onChange(of: state.goal, initial: true) { // a bookmark
+                    guard let goal = state.goal else { return }
+                    showsTalks = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { // once the conversation is there
+                        withAnimation(.glide) { reader.scrollTo(goal, anchor: .center) }
+                        state.goal = nil
+                    }
+                } }
             }
         }
         .animation(.glide, value: state.log.count)

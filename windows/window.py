@@ -749,7 +749,7 @@ class ConversationPanel(Glass):
 
     def _refresh(self):
         log = self.app.state.log
-        if self._said == log and log:
+        if self._said == log and log and not self.app.state.goal:
             return
         if log and log[-1].from_user:
             self.saved.setChecked(False)
@@ -760,6 +760,9 @@ class ConversationPanel(Glass):
         for entry in log[len(self._said):]:
             self.lines.addWidget(self._message(entry.from_user, entry.text))
         self._said = list(log)
+        if (goal := self.app.state.goal) and goal in [entry.id for entry in log]:  # a bookmark. Its place is known once the lines are laid out
+            self.app.state.goal, line = None, self.lines.itemAt([entry.id for entry in log].index(goal) + 1).widget()
+            QTimer.singleShot(300, line, lambda: self.area.verticalScrollBar().setValue(max(0, line.y() - 40)))
         self.new.setEnabled(bool(log))
         self.hint.setVisible(not log and not self.saved.isChecked())
 
@@ -1133,6 +1136,7 @@ class MainWindow(QMainWindow):
                 button = toggle(name, icon)
                 button.setChecked(settings.get(key))
                 self.settings_button = button  # the last one
+                self.chat_button = self.chat_button if drawer is right else button
                 button.toggled.connect(lambda on, d=drawer, k=key: (settings.put(k, on), d.slide(on)))
                 header.addWidget(button)
             lines.addLayout(header)
