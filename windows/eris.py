@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, timeline, kept):
+    for part in (skill, forge, triggers, chronos, timeline, kept, versions):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -486,6 +486,21 @@ def main():
         def _look_back(self, words, typed=False):
             """"What did I do yesterday?": what the app has kept answers that, without the AI."""
             wish = timeline.wish(words)
+            if wish and wish.kind in versions.KINDS:
+                self._fall_silent()
+                turn, notes, acts = self.looking, memory.everything(), activity.acts
+
+                def done(reply, saved):
+                    versions.note(saved)
+                    if turn == self.looking:
+                        return self._replied(words, reply, typed)
+                    self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))  # something else came first
+
+                def work():
+                    came = versions.answer(wish, words, notes, acts)
+                    self.post(lambda: done(*came))
+                threading.Thread(target=work, daemon=True).start()
+                return True
             return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
         def open_bookmark(self, item):
@@ -504,7 +519,7 @@ def main():
                 talks.leave_out(asked)  # it isn't to be kept as plain text
             self._add(asked, Entry(False, reply.text, is_secret=reply.is_private))
             self.report(reply.text)
-            if not reply.is_private:
+            if not reply.is_private and not reply.is_outside:
                 self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")
             if reply.offer:
                 self.question = lambda said: self._offered(said, reply.offer), time.monotonic()
