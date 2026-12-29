@@ -21,6 +21,7 @@ final class Worker {
         var isApproved = true // false for a plan that the user agreed to, but whose steps cover nothing
         var parent: String?, place = 0 // the run that uses this one, and its step
         var isOver = false, isUndoing = false, hasSpoken = false, isResumed = false
+        var isByItself = false // started by its schedule or an event, and not by the user a moment ago
         fileprivate var working: [Int: UUID] = [:] // the try that counts; an answer to another one is late
         fileprivate var process: [Int: Process] = [:], child: [Int: Job] = [:]
         fileprivate var actions = 0, isClearing = false, isWaiting = false
@@ -29,6 +30,7 @@ final class Worker {
         init(_ skill: Skill, values: [String: String], reason: String, depth: Int = 0) {
             (id, self.skill, self.values, self.reason, self.depth, started) = (UUID().uuidString, skill, values, reason, depth, Date())
             marks = skill.steps.map { _ in Mark() }
+            isByItself = [skill.schedule?.words, skill.event?.words].contains { $0?.capitalizedFirst == reason }
             job = Job(prompt: skill.name, isDeep: false)
             job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
@@ -36,7 +38,7 @@ final class Worker {
             let decoder = JSONDecoder()
             guard let paper = try? decoder.decode(Paper.self, from: Data(body.utf8)), let skill = try? Skill(Data(paper.skill.utf8), isKept: true), skill.steps.count == paper.marks.count else { return nil }
             (id, self.skill, values, marks, reason, started, depth) = (paper.id, skill, paper.values, paper.marks, paper.reason, paper.started, paper.depth)
-            (parent, place, isUndoing, isApproved, isResumed) = (paper.parent, paper.place, paper.isUndoing, paper.approved, true)
+            (parent, place, isUndoing, isApproved, isResumed, isByItself) = (paper.parent, paper.place, paper.isUndoing, paper.approved, true, true)
             job = Job(prompt: skill.name, isDeep: false)
             job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
@@ -49,7 +51,7 @@ final class Worker {
     private let brain: Brain, timers: Timers
     private(set) var runs: [Run] = []
     /// What the app does with news: say it, or only show that it is done.
-    var say: (String) -> Void = { _ in }
+    var say: (String, Run) -> Void = { _, _ in }
     var finished: (Run, String?) -> Void = { _, _ in } // and what went wrong
     var onEnd: (Run, Bool) -> Void = { _, _ in } // also of one that belongs to another, and whether the user stopped it
     var setSilent: (Bool) -> Void = { _ in }
@@ -67,6 +69,7 @@ final class Worker {
         guard runs.count < 10 else { return "Ten skills are at work already. Let one finish first." }
         if let missing = skill.inputs.first(where: { values[$0.name] == nil && $0.value == nil }) { return "I don't know the \(missing.name) for it." }
         let run = Run(skill, values: Dictionary(skill.inputs.compactMap { input in input.value.map { (input.name, $0) } }) { $1 }.merging(values) { $1 }, reason: reason, depth: depth)
+        if let parent { run.isByItself = parent.isByItself }
         (run.isApproved, run.parent, run.place, run.done) = (isApproved, parent?.id, place, done)
         if let parent { run.job.inPrivate = parent.job.inPrivate }
         guard save(run) else { return "I couldn't write down what I'm doing, so I left it." }
@@ -87,7 +90,7 @@ final class Worker {
         let left = Forge.runs().compactMap(Run.init)
         for run in left where run.isUndoing {
             Forge.drop(run: run.id)
-            say("I was stopped while taking back “\(run.skill.name)”. Please have a look whether everything is as it was.")
+            say("I was stopped while taking back “\(run.skill.name)”. Please have a look whether everything is as it was.", run)
         }
         let alive = left.filter { !$0.isUndoing }
         for run in alive { if let parent = run.parent, !alive.contains(where: { $0.id == parent }) { run.parent = nil } }
@@ -275,7 +278,7 @@ final class Worker {
         let step = run.skill.steps[i], output = run.marks[i].output
         if state == .done, step.act == .ai, !output.isEmpty, run.done == nil, !isUsed(run, i) {
             run.hasSpoken = true
-            say(output)
+            say(output, run)
         }
         next(run)
     }
@@ -370,7 +373,7 @@ final class Worker {
         switch step.act {
         case .say:
             let text = fill(step.text)
-            begin { run.hasSpoken = true; say(text); then(true, "") }
+            begin { run.hasSpoken = true; say(text, run); then(true, "") }
         case .wait:
             begin { DispatchQueue.main.asyncAfter(wallDeadline: .now() + (Double(step.text) ?? 1)) { then(true, "") } }
         case .ask:
@@ -389,7 +392,7 @@ final class Worker {
                         return then(false, AXIsProcessTrusted() ? "“\(text)” can't be done right now" : "I need the Accessibility permission for “\(text)”")
                     }
                 }
-                if !said.isEmpty, !isUsed(run, i) { run.hasSpoken = true; say(said) }
+                if !said.isEmpty, !isUsed(run, i) { run.hasSpoken = true; say(said, run) }
                 then(true, said)
             }
         case .run:

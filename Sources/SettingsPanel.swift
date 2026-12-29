@@ -202,6 +202,7 @@ struct SettingsPanel: View {
                 note("“\(wakeWord ? "\(assistantName), " : "")\(phrase)” shows answers as text instead of speaking them. “Turn off \(phrase)” brings the voice back.\(wakeWord ? "" : " Hold ⌥ to say it.")")
             }
         }
+        card { MomentsSettings() }
         card {
             row("Keep talking") { Toggle("Keep the conversation going", isOn: $keepListening) }
             row("Advanced") { Chip(title: showsTiming ? "Hide" : "Show") { withAnimation(.glide) { showsTiming.toggle() } } }

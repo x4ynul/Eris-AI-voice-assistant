@@ -155,7 +155,7 @@ func workerCheck() {
         func worker() -> Worker {
             let worker = Worker(brain, Timers())
             alive.append(worker)
-            worker.say = { said.append($0) }
+            worker.say = { text, _ in said.append(text) }
             worker.finished = { ended.append($1 ?? "fine") }
             worker.setSilent = { said.append("silent \($0)") }
             return worker

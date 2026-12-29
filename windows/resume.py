@@ -2,7 +2,7 @@
 import json, re, time
 from dataclasses import replace
 from datetime import datetime
-import memory, summary, talks, teach, timeline, wakeword, workspaces
+import memory, moments, summary, talks, teach, timeline, wakeword, workspaces
 
 YES = {"yes", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes please", "yes do it", "yes go ahead", "of course", "please do", "yes please do", "open it", "yes open it"}
 _MEANT = re.compile(r"(?:remind me |tell me )?where (?:were we|was i|we were|i was|(?:did )?(?:we|i) (?:leave off|left off|stop|stopped)|we left it)(?: last time)?"
@@ -37,7 +37,7 @@ def last(some=None):
                 if not left:
                     return None
                 left -= 1
-                if teach.is_taken(words):
+                if teach.is_taken(words) or moments.wish(entry.text):
                     continue
             return replace(talk, entries=entries[i:])
     return None

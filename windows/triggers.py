@@ -13,7 +13,7 @@ class Triggers:
     def __init__(self, later):
         self._later = later
         self.start = lambda kept, values, reason: None  # or why not
-        self.missed = lambda text: None  # also what is due
+        self.missed = self.due = lambda text: None
         self._reminds = False
         self.is_running = lambda id: False
         self.on_folders = lambda folders: None  # which ones to watch; the app then calls look()
@@ -79,7 +79,7 @@ class Triggers:
                 soonest = min(soonest or soon, soon)
         news, soon = summary.remind(now)
         if news:
-            self.missed(news)
+            self.due(news)
         self._next = min(filter(None, (soonest, soon)), default=None)
 
     def _start(self, one, values, words):

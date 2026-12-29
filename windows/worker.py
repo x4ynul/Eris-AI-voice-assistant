@@ -33,6 +33,7 @@ class Run:
         self.is_approved = True  # False for a plan that the user agreed to, but whose steps cover nothing
         self.parent, self.place = None, 0  # the run that uses this one, and its step
         self.is_over = self.is_undoing = self.has_spoken = self.is_resumed = False
+        self.is_by_itself = reason in [skill.capital(starts.words) for starts in (one.schedule, one.event) if starts]  # and not started by the user a moment ago
         self.working = {}  # step: the try that counts; an answer to another one is late
         self.process, self.child = {}, {}
         self.actions = 0
@@ -66,7 +67,7 @@ class Worker:
         self._brain, self._timers = brain, timers
         self._later = later  # does something on the main thread, after some seconds
         self.runs = []
-        self.say = lambda text: None  # what the app does with news
+        self.say = lambda text, run: None  # what the app does with news
         self.finished = lambda run, problem: None
         self.on_end = lambda run, was_stopped: None  # also of one that belongs to another
         self.set_silent = lambda on: None
@@ -86,7 +87,7 @@ class Worker:
         run = Run(one, {**{given.name: given.value for given in one.inputs if given.value is not None}, **values}, reason, depth)
         run.is_approved, run.parent, run.place, run.done = is_approved, parent and parent.id, place, done
         if parent:
-            run.job.in_private = parent.job.in_private
+            run.job.in_private, run.is_by_itself = parent.job.in_private, parent.is_by_itself
         if not self._save(run):
             return "I couldn't write down what I'm doing, so I left it."
         self._begin(run, parent and parent.job)
@@ -104,7 +105,7 @@ class Worker:
         for run in [run for run in left if run.is_undoing]:
             left.remove(run)
             forge.drop_run(run.id)
-            self.say(f"I was stopped while taking back “{run.skill.name}”. Please have a look whether everything is as it was.")
+            self.say(f"I was stopped while taking back “{run.skill.name}”. Please have a look whether everything is as it was.", run)
         for run in left:  # all of them before the first one goes on, because it could be over at once
             if run.parent and not any(other.id == run.parent for other in left):
                 run.parent = None
@@ -285,7 +286,7 @@ class Worker:
             output = run.marks[i].output
             if state == "done" and run.skill.steps[i].act == "ai" and output and not run.done and not self._is_used(run, i):
                 run.has_spoken = True
-                self.say(output)
+                self.say(output, run)
             self._next(run)
         self._go_on(run, go_on)
 
@@ -408,7 +409,7 @@ class Worker:
 
         def work():
             run.has_spoken = True
-            self.say(text)
+            self.say(text, run)
             then(True, "")
         begin(work)
 
@@ -437,7 +438,7 @@ class Worker:
                     return then(False, f"“{text}” can't be done right now")
             if said and not self._is_used(run, i):
                 run.has_spoken = True
-                self.say(said)
+                self.say(said, run)
             then(True, said)
         begin(work)
 
@@ -684,7 +685,7 @@ def check():
 
         def worker():
             one = Worker(brain, quick.Timers(lambda name: None), lambda seconds, action: waiting.append((time.time() + seconds, action)))
-            one.say, one.set_silent = said.append, lambda on: said.append(f"silent {on}")
+            one.say, one.set_silent = lambda text, run: said.append(text), lambda on: said.append(f"silent {on}")
             one.finished = lambda run, problem: ended.append(problem or "fine")
             return one
 
