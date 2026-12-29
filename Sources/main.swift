@@ -882,6 +882,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// "What did I do yesterday?": what the app has kept answers that, without the AI.
     private func lookBack(_ text: String, typed: Bool = false) -> Bool {
         guard let wish = Timeline.wish(in: text) else { return false }
+        if Versions.kinds.contains(wish.kind) {
+            fallSilent()
+            let turn = looking, notes = Memory.all(), acts = Activity.all
+            DispatchQueue.global().async {
+                let reply = Versions.answer(wish, heard: text, notes: notes, acts: acts)
+                DispatchQueue.main.async {
+                    if turn == self.looking { return _ = self.replied(text, reply, typed: typed) }
+                    self.state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)] // something else came first
+                }
+            }
+            return true
+        }
         return replied(text, Timeline.reply(to: wish, heard: text), typed: typed)
     }
     private func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
@@ -897,7 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if reply.isPrivate, reply.look == nil { Talks.leaveOut(asked) } // it isn't to be kept as plain text
         state.log += [asked, Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
         report(reply.text)
-        if !reply.isPrivate { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
+        if !reply.isPrivate, !reply.isOutside { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
         if let note = reply.offer {
             question = (.note(note), Date())
             keepTalking = !typed && !isSilent
@@ -1308,6 +1320,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
         try keptCheck()
+        try versionsCheck()
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
