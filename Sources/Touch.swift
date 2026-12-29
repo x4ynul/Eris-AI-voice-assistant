@@ -238,5 +238,6 @@ func touchCheck(_ file: String) throws {
     precondition(about("Bold").0 == .ask("press “Bold” in Notes") && about("Bold").1 == .personal && about("Bold").2?.kind == .window && about("Bold").2?.place == "Notes")
     precondition(about("Send").1 == .serious && about("Send").2 == nil && about("Bold", isWeb: true).2 == nil && about("Bold", "Safari").2 == nil && about("Bold", "Mail").2 == nil && about("Title", "Terminal", kind: .type).2 == nil && about("Title", kind: .type).2 != nil)
     precondition(about("Title", kind: .type).0 == .ask("type into “Title” in Notes")) // what is typed stays out of what the activity shows
+    precondition(!Elements.clean("Bold” in Notes. “", 80).contains("”")) // a name can't end its own quotes and go on as the app
     precondition(!Grants.allowsWindow("eris-check-nothing"))
 }

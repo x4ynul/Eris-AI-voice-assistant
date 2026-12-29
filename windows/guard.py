@@ -78,6 +78,10 @@ def verdict(step, prompt="", after_web=False, after_private=False, front=None, a
 
 def level(step, concern):
     """How much an action can do, from 0 to 4. What isn't known counts as serious."""
+    if step and step.tool == "Window":
+        import touch
+        kind = step.input.get("do")
+        return 4 if kind not in touch.TITLES or touch.is_serious(kind, step.input["name"], step.input["choice"], step.input["app"]) else 1 if kind == "scroll" else 3
     if concern:
         if concern.startswith((REPLACE, "change a file ", "change your files", "move or copy files")):
             return 2
@@ -96,6 +100,8 @@ def level(step, concern):
 def grant(step, concern):
     """What the user may allow for longer than once. Whatever is serious is asked each time."""
     from permissions import Grant
+    if step.tool == "Window":  # what stands on a page can have any name, so there nothing is allowed for longer
+        return Grant("window", step.input["app"]) if level(step, concern) < 4 and not step.input.get("page") and _stays_put(step.input["app"].lower()) else None
     if concern == OPENS_SITE and (place := site(step)):
         return Grant("site", place)
     if concern in (REPLACE, CHANGES_AFTER_WEB) and (path := file(step)):
@@ -131,8 +137,13 @@ def _app(command):
         app = found.pop().lower()
     else:
         app = titles[0].lower()
+    return app if _stays_put(app) else None
+
+
+def _stays_put(app):
+    """Not a browser, a chat or a terminal."""
     never = [*SHELLS, *TALKS, *BROWSERS, "edge", "browser", "python"]
-    return None if not app.strip() or len(app) > 60 or any(one in app if len(one) > 3 else app == one for one in never) else app
+    return bool(app.strip()) and len(app) <= 60 and not any(one in app if len(one) > 3 else app == one for one in never)
 
 
 def _is_hidden_in(text):
@@ -268,6 +279,8 @@ def _verdict(step, prompt, after_web, front):
         return "send data to a web page" if carries_data(given.get("url", "")) else None
     if step.tool in ("WebSearch", "Task", "Agent", "TodoWrite"):
         return None
+    if step.tool == "Window":  # from touch.py, never from an AI
+        return given["concern"]
     return f"use “{step.tool}”, which I don't know"
 
 
