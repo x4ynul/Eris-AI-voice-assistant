@@ -238,6 +238,8 @@ GitHub checks both versions after every change. [phrases.json](tests/phrases.jso
 
 To add another AI, change [Provider.swift](Sources/Provider.swift) and [provider.py](windows/provider.py): how to run it, and how to read its output.
 
+How to check it, where things are and how to add to it: [docs/DEVELOPING.md](docs/DEVELOPING.md). What a version for Linux would need: [docs/LINUX.md](docs/LINUX.md).
+
 ## Uninstall
 
 Switch off **Start at login** if you use it, quit Eris, then delete:
