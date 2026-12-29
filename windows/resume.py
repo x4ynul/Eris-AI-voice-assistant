@@ -5,7 +5,7 @@ from datetime import datetime
 import memory, summary, talks, teach, timeline, wakeword, workspaces
 
 YES = {"yes", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes please", "yes do it", "yes go ahead", "of course", "please do", "yes please do", "open it", "yes open it"}
-_MEANT = re.compile(r"(?:remind me |tell me )?where (?:were we|was i|we were|i was|(?:did )?(?:we|i) (?:leave off|left off|stop|stopped)|we left it)"
+_MEANT = re.compile(r"(?:remind me |tell me )?where (?:were we|was i|we were|i was|(?:did )?(?:we|i) (?:leave off|left off|stop|stopped)|we left it)(?: last time)?"
                     r"|(?:remind me |tell me )?what (?:(?:was|were) (?:i|we)|(?:i|we) (?:was|were)) (?:just )?(?:working on|doing|in the middle of|up to)(?: (?:last|before|last time|earlier))?")
 _GO_ON = re.compile(r"(?:(?:let|let us|let s|i want to|i d like to) )?(?:continue|carry on|go on|keep going|pick up|pick it up|resume|start again)(?: from)? where (?:we|i) (?:left off|left it|stopped|were|was)")
 
@@ -25,11 +25,21 @@ def is_to_continue(text):
 
 
 def last(some=None):
-    """The last conversation that was about something, without the everyday commands in it."""
+    """The last conversation that was about something, from where it began to be. Everyday commands are short, and to know them for sure takes a moment."""
+    left = 40  # shortcut: after 40 everyday commands in a row it gives up, more if is_taken gets faster
     for talk in (talks.everything if some is None else some)[:20]:
-        entries = [entry for entry in talk.entries if entry.from_user and wakeword.remainder(entry.text) not in YES and not teach.is_taken(wakeword.words(entry.text))]
-        if entries:
-            return replace(talk, entries=entries)
+        entries = [entry for entry in talk.entries if entry.from_user]
+        for i, entry in enumerate(entries):
+            words = wakeword.words(entry.text)
+            if len(words.split()) <= 14:
+                if wakeword.remainder(entry.text) in YES:
+                    continue
+                if not left:
+                    return None
+                left -= 1
+                if teach.is_taken(words):
+                    continue
+            return replace(talk, entries=entries[i:])
     return None
 
 

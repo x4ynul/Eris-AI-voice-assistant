@@ -49,7 +49,7 @@ def understand(raw, said, notes, items, now=None):
     if found := re.fullmatch(r"(?:delete|remove|forget) (?:the |our |my )?decision(?: (?:on|about|for|to|that) (?:the |my |our )?(.+?))", said):
         return timeline.Wish("drop decision", found[1]) if decisions(found[1], notes(), items()) else None
     span, rest = timeline.take_span(said, now)
-    for pattern in (rf"what (?:did|have) (?:we|i) (?:decided?|agreed?){whose}", rf"(?:what (?:are|were|was|is)|show|list|open)(?: me)? (?:all )?(?:the |my |our )?decisions?{whose}"):
+    for pattern in (rf"what (?:did|have) (?:we|i) (?:decided?|agreed?){whose}", rf"(?:remind me |tell me )what (?:we|i)(?: have| ve)? (?:decided|agreed){whose}", rf"(?:what (?:are|were|was|is)|show|list|open)(?: me)? (?:all )?(?:the |my |our )?decisions?{whose}"):
         if found := re.fullmatch(pattern, rest):
             one = found[1] and timeline.project_named(found[1], notes())
             about = one.name if one else found[1] or ""
@@ -59,7 +59,7 @@ def understand(raw, said, notes, items, now=None):
 
 def _decision(raw):
     """What was decided, from "Remember that we decided to use blue" or "We decided to use blue, note that"."""
-    start = rf"(?:remember|note|keep in mind|write down|note down|save|record)(?: that)?,? (?:{_WE} decided|{_WE.replace('we|i', 'we')} agreed)(?: on| that)?,? (.+)"
+    start = rf"(?:remember|(?:make a )?note|keep in mind|write down|note down|save|record)(?: that)?,? (?:{_WE} decided|{_WE.replace('we|i', 'we')} agreed)(?: on| that)?,? (.+)"
     end = (rf"{_WE} (?:decided|agreed)(?: on| that)?,? (.+?)(?:[,.;:]+ ?(?:(?:and|so|please) )*(?:please )?(?:note|remember|keep|save|record|write)(?: that| this| it)(?: down)?"
            r"|(?: and)?(?: please)? note (?:that|this|it)(?: down)?)(?:,? please)?")
     named = r"(?:note|save|keep|record|remember|write down|add) (?:the|this|a|our)(?: new)? decision(?: down)?(?:[:,]| that) (.+)"

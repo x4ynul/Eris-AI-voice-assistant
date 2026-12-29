@@ -8,6 +8,7 @@ enum BrainEvent: Equatable {
     case ready // it has agreed to ask before every action
     case step(Step)
     case ask(UUID) // an action is waiting for the user
+    case finished([String]) // these uses of tools are over, whether they worked or not
     case used(tokens: Int, cost: Double? = nil) // in dollars; Claude counts it up over the whole connection
     case size(new: Int, all: Int, id: String) // tokens of one answer of the AI, and everything it had to read for it. Some answers come in parts with the same id
     case plan([PlanUse])
@@ -228,7 +229,10 @@ enum Provider: String, CaseIterable {
             // Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
             let details = input?["tool_input"] as? [String: Any] ?? [:]
             return [.step(Step(id: json["request_id"] as? String ?? "", tool: input?["tool_name"] as? String ?? request?["subtype"] as? String ?? "something",
-                               input: details.compactMapValues { $0 as? String }, timeout: details["timeout"] as? Int))]
+                               input: details.compactMapValues { $0 as? String }, timeout: details["timeout"] as? Int, use: input?["tool_use_id"] as? String ?? ""))]
+        case "user": // also from helpers
+            let uses = ((json["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "tool_result" ? $0["tool_use_id"] as? String : nil }
+            return uses.isEmpty ? [] : [.finished(uses)]
         case "system" where json["subtype"] as? String == "init":
             return (json["session_id"] as? String).map { [.session($0)] } ?? []
         case "system" where json["subtype"] as? String == "api_retry": return [.tool("Trouble connecting. Trying again…")]

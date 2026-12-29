@@ -584,10 +584,11 @@ def main():
                 self.open_window()
                 self.window.chat_button.setChecked(True)
                 return True
-            asked = Entry(True, words, is_secret=reply.is_private)
-            if reply.is_private and not reply.look:
-                talks.leave_out(asked)  # it isn't to be kept as plain text
-            self._add(asked, Entry(False, reply.text, is_secret=reply.is_private))
+            both = Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private, is_outside=reply.is_outside)
+            if reply.is_private:  # it isn't to be kept as plain text
+                for entry in both:
+                    talks.leave_out(entry)
+            self._add(*both)
             self.report(reply.text)
             if not reply.is_private and not reply.is_outside:
                 self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")

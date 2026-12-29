@@ -6,6 +6,7 @@ struct Step: Equatable {
     let tool: String
     let input: [String: String]
     var timeout: Int? // of a command, in milliseconds
+    var use = "" // what the AI calls it when it tells that it is over
 
     /// What it will really do, not the AI's own description of it.
     var detail: String { input["command"] ?? input["file_path"] ?? input["url"] ?? input["query"] ?? input["pattern"] ?? input["description"] ?? "" }

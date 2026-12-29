@@ -13,6 +13,7 @@ struct Act: Identifiable, Codable {
     var isPrivate: Bool? // from a private session, so it is never saved
     var group: UUID? // the request or the skill run it belongs to. Older ones have none
     var look: String? // of the file, as this left it
+    var was: String? // the same, before this. "none" if there was no file
 }
 
 /// The way files were before the assistant changed them.
@@ -29,6 +30,7 @@ struct Undo: Codable {
     var notes: [Memory.Change]?
     var moved: Move?
     var items: [Timeline.Change]? // decisions and bookmarks
+    var use = "" // of the tool, so that its end can be told
     var isSecret = false // then it is never written down, and only works until the app quits
 
     /// The file that this is about.
@@ -64,6 +66,8 @@ struct Undo: Codable {
         } else { all.update(data: Data(" \(about.st_size) \(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec)".utf8)) }
         return all.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }
+    static let none = "none"
+    static func state(_ path: String) -> String { look(path) ?? none }
     static func written(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
     /// What it holds now goes to the Trash, because it may have changed again since.
     private static func putBack(_ file: File) -> Bool {
@@ -108,7 +112,7 @@ enum Activity {
     static var onChange: () -> Void = {}
     private(set) static var all: [Act] = {
         guard let data = try? Data(contentsOf: file) else { return [] }
-        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts.map { Act(id: $0.id, time: $0.time, heard: Redact.hide($0.heard), what: $0.what, detail: Redact.hide($0.detail), isHeld: $0.isHeld, level: $0.level, group: $0.group, look: $0.look) } } // older versions hid nothing
+        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts.map { Act(id: $0.id, time: $0.time, heard: Redact.hide($0.heard), what: $0.what, detail: Redact.hide($0.detail), isHeld: $0.isHeld, level: $0.level, group: $0.group, look: $0.look, was: $0.was) } } // older versions hid nothing
         try? data.write(to: file.appendingPathExtension("damaged")) // keep it, because the next action replaces the file
         return []
     }()
@@ -162,11 +166,13 @@ enum Activity {
     static func finishWriting() { writing.sync {} }
 
     static var isChecking = false // then nothing is written down
-    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, group: UUID? = nil, undo: Undo? = nil) {
+    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, group: UUID? = nil, undo: Undo? = nil, isDone: Bool = false) {
         let isPrivate = isPrivate || isChecking
-        let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil, group: group, look: undo?.moved.flatMap { Undo.look($0.to) })
+        noteLooks() // an earlier change of the same file is over
+        let file = undo?.files.first?.path, look = undo?.moved.flatMap { Undo.look($0.to) } ?? (isDone ? file.map(Undo.state) : nil)
+        let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil, group: group, look: look, was: file.map { isDone ? Undo.none : Undo.state($0) })
         self.undo[act.id] = undo
-        if let file = undo?.files.first { expected.append((act.id, file.path, Undo.look(file.path))) } // it is about to be written
+        if let file, !isDone { expected.append((act.id, file, undo?.use ?? "")) } // it is about to be written
         all.append(act)
         if isPrivate { return onChange() }
         var extra = all.count { $0.isPrivate != true } - limit // private ones must not push out the others
@@ -191,35 +197,46 @@ enum Activity {
     }
     static func way(back act: Act) -> Undo? { undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) } }
     /// Files that an AI may write now. How they look afterwards is noted at the next sign of life from it.
-    private static var expected: [(id: UUID, path: String, look: String?)] = []
-    static func noteLooks(of group: UUID? = nil) {
+    private static var expected: [(id: UUID, path: String, use: String)] = []
+    /// With a group, that is over. With the uses of tools, only those are.
+    static func noteLooks(of group: UUID? = nil, after uses: [String]? = nil) {
         guard !expected.isEmpty else { return }
-        var isNew = false
+        var isNew = false, idle: [UUID] = []
         expected.removeAll { one in
             guard let i = all.firstIndex(where: { $0.id == one.id }) else { return true }
-            let look = Undo.look(one.path), isDone = look != one.look
-            if isDone { all[i].look = look; isNew = isNew || all[i].isPrivate != true }
-            return isDone || group != nil && all[i].group == group // it is over, and nothing was written
+            let look = Undo.state(one.path), isDone = look != all[i].was
+            let isOver = group != nil && all[i].group == group && uses.map { !one.use.isEmpty && $0.contains(one.use) } ?? true
+            guard isDone || isOver else { return false }
+            all[i].look = look
+            isNew = isNew || all[i].isPrivate != true
+            if !isDone { idle.append(one.id) }
+            return true
+        }
+        if !idle.isEmpty { // nothing was written, so there is nothing to take back, and what the user does to the file now is not Eris's
+            for id in idle { undo[id] = nil }
+            forgetUndo(idle)
         }
         if isNew { save() }
     }
-    /// Whether the file still looks the way Eris left it, now or at any time before.
+    /// Whether the file still looks the way this change left it, or only Eris has changed it since.
     private static func isMine(_ path: String, _ act: Act) -> Bool {
-        let look = Undo.look(path)
-        if all.contains(where: { $0.look == look }) { return true }
-        return act.look == nil && Undo.written(path).map { $0 < act.time + 30 } == true // from an older version, or it was closed in the middle
+        let now = Undo.state(path)
+        guard var look = act.look else { return Undo.written(path).map { $0 < act.time + 30 } == true } // from an older version, or it was closed in the middle
+        guard let i = all.firstIndex(where: { $0.id == act.id }) else { return look == now }
+        for later in all[(i + 1)...] where look != now && later.was == look { look = later.look ?? look }
+        return look == now
     }
     /// Nil if it worked, or why not.
     @discardableResult static func takeBack(_ act: Act) -> String? {
         noteLooks()
-        let way = way(back: act), problem = way.map { $0.run { isMine($0, act) } } ?? "Couldn't undo it"
+        let way = way(back: act), before = way?.files.first.map { Undo.state($0.path) }, problem = way.map { $0.run { isMine($0, act) } } ?? "Couldn't undo it"
         if problem == nil {
             undo[act.id] = nil
             forgetUndo([act.id])
             onTakeBack()
         }
         add(act.heard, problem ?? "Undone: \(act.what.lowercased())", act.detail, isHeld: problem != nil, isPrivate: act.isPrivate == true, group: act.group)
-        if problem == nil, let file = way?.files.first, let last = all.indices.last { all[last].look = Undo.look(file.path); save() }
+        if problem == nil, let file = way?.files.first, let last = all.indices.last { (all[last].was, all[last].look) = (before, Undo.state(file.path)); save() }
         return problem
     }
     /// What was changed in the notes can't be taken back any more, and the list doesn't say what it was. All of them, or only these.

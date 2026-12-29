@@ -85,7 +85,7 @@ class Codex:
             return [], result(id, "Not run: give the command as text.", False)
         timeout = given.get("timeout")
         return [("tool", words.get("description") or ("Running a command" if tool == "PowerShell" else "Editing files")),
-                ("step", guard.Step(id, tool, words, timeout=timeout if isinstance(timeout, int) else 0))], None
+                ("step", guard.Step(id, tool, words, timeout=timeout if isinstance(timeout, int) else 0, use=id))], None
 
     def _prepare(self, data):
         """Reads which of the user's own tools Codex would load and which model is the usual one, then starts a conversation without those tools."""
@@ -297,7 +297,7 @@ def check():
     assert [part["type"] for part in sent(codex.request("hi", b"x"))[0]["params"]["input"]] == ["image", "text"]
 
     call = lambda id, tool, **given: hear({"method": "item/tool/call", "id": id, "params": {"threadId": "t", "tool": tool, "arguments": given}})
-    assert call(0, "PowerShell", command="dir", timeout=5)[0] == [("tool", "Running a command"), ("step", guard.Step("0", "PowerShell", {"command": "dir"}, timeout=5))]
+    assert call(0, "PowerShell", command="dir", timeout=5)[0] == [("tool", "Running a command"), ("step", guard.Step("0", "PowerShell", {"command": "dir"}, timeout=5, use="0"))]
     events, reply = call(1, "PowerShell", command=["rm"])
     assert not events and sent(reply)[0]["result"]["success"] is False
     assert sent(result("0", "x", True))[0]["id"] == 0 and sent(result(json.dumps("0"), "x", True))[0]["id"] == "0"

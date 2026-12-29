@@ -32,6 +32,7 @@ class Step:
     input: dict = field(default_factory=dict)
     cwd: str = ""  # where its shell is now; the workspace if unknown
     timeout: int = 0  # in milliseconds, if the app runs it
+    use: str = ""  # what the AI calls it when it tells that it is over
 
     @property
     def detail(self):

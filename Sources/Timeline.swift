@@ -164,7 +164,8 @@ enum Timeline {
         /// Takes the first one out of a sentence.
         static func take(from said: String, now: Date = Date()) -> (span: Span, rest: String) {
             let days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"], numbers = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
-            guard let found = said.firstMatch(of: #/\b(today|yesterday|(this|last) (week|month)|(?:(?:in|over|during|for) )?the (?:last|past) (\w+) days|(?:on|last) (monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/#) else { return (Span(), said) }
+            let more = ["couple of": 2, "few": 3, "fourteen": 14, "twenty": 20, "thirty": 30, "sixty": 60, "ninety": 90]
+            guard let found = said.firstMatch(of: #/\b(today|yesterday|(this|last) (week|month)|(?:(?:in|over|during|for) )?the (?:last|past) (?:(\w+|couple of) days|(week|month))|(?:on|last) (monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/#) else { return (Span(), said) }
             var calendar = Calendar(identifier: .iso8601)
             calendar.timeZone = .current
             let today = calendar.startOfDay(for: now)
@@ -174,9 +175,12 @@ enum Timeline {
                 let part = calendar.dateInterval(of: unit == "week" ? .weekOfYear : .month, for: now)!
                 (span.from, span.to) = found.2 == "this" ? (part.start, part.end) : (calendar.date(byAdding: unit == "week" ? .weekOfYear : .month, value: -1, to: part.start)!, part.start)
             } else if let number = found.4 {
-                guard let count = Int(number) ?? numbers.firstIndex(of: String(number)).map({ $0 + 2 }), (1...366).contains(count) else { return (Span(), said) }
+                guard let count = Int(number) ?? numbers.firstIndex(of: String(number)).map({ $0 + 2 }) ?? more[String(number)], (1...366).contains(count) else { return (Span(), said) }
                 (span.title, span.from) = ("the last \(count) days", day(1 - count))
-            } else if let name = found.5 {
+            } else if let unit = found.5 {
+                let count = unit == "week" ? 7 : 30
+                (span.title, span.from) = ("the last \(count) days", day(1 - count))
+            } else if let name = found.6 {
                 let back = (calendar.component(.weekday, from: now) + 5) % 7 - days.firstIndex(of: String(name))!
                 (span.title, span.from, span.to) = ("last " + name.capitalized, day(-(back > 0 ? back : back + 7)), day(1 - (back > 0 ? back : back + 7)))
             } else if found.1 == "yesterday" { (span.from, span.to) = (day(-1), today) }
@@ -199,9 +203,9 @@ enum Timeline {
     }
 
     private static func happened(_ said: String, _ notes: () -> [Note], _ now: Date) -> Wish? {
-        let (span, rest) = Span.take(from: said, now: now)
+        let (span, rest) = Span.take(from: said.replacing(" so far", with: ""), now: now)
         let whose = "(?:the |my |our )?(.+?)(?: project)?"
-        for pattern in ["what (?:has |have |all )?happened (?:with|on|in|to|about) \(whose)", "what (?:did|have) (?:i|we) (?:do|done|get done|work on|worked on|been doing|been working on|been up to)(?: (?:on|with|for|in|about) \(whose))?",
+        for pattern in ["what (?:has |have |all )?happened(?: (?:with|on|in|to|about) \(whose))?", "what (?:did|have) (?:i|we) (?:do|done|get done|work on|worked on|been doing|been working on|been up to)(?: (?:on|with|for|in|about) \(whose))?",
                         "(?:show|open|give)(?: me)? (?:the |my |our )?timeline(?: (?:of|for|from) \(whose))?", "(?:show|open|give)(?: me)? (?:the |my |our )?(.+) timeline"] {
             guard let found = (try? Regex(pattern).wholeMatch(in: rest))?.output else { continue }
             if let about = found[1].substring, !["everything", "all", "it all"].contains(String(about)) { return project(String(about), among: notes()).map { Wish(kind: "happened", about: $0.name, span: span) } }
@@ -262,7 +266,7 @@ func timelineCheck(_ file: String) throws {
     let now = Date(timeIntervalSince1970: 1_798_455_600) // 28 December 2026, a Monday
     func span(_ words: String) -> Timeline.Span { Timeline.Span.take(from: words, now: now).span }
     let week = span("this week"), last = span("last week"), yesterday = span("yesterday"), monday = span("on monday")
-    precondition(last.to == week.from && monday.from == last.from && yesterday.to == Calendar.current.startOfDay(for: now) && span("the last three days").from < yesterday.from && span("the last few days").title.isEmpty)
+    precondition(last.to == week.from && monday.from == last.from && yesterday.to == Calendar.current.startOfDay(for: now) && span("the last three days").from < yesterday.from && span("the last umpteen days").title.isEmpty)
 
     let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), studio = Guard.full(place.appending(path: "My Studio").path), real = Timeline.isOrdinary
     try FileManager.default.createDirectory(atPath: studio, withIntermediateDirectories: true)

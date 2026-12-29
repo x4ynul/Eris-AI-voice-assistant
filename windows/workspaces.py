@@ -98,7 +98,7 @@ def wish(text):
     verb = "(?:save|keep|store|remember)"
     if re.fullmatch(f"{verb} (?:{_THIS}|this as (?:a|my)(?: new)? {_KIND})", said):
         return "save", ""
-    if found := re.fullmatch(f"{verb} {_OPEN} (?:as|under|and call it) {_NEW}(.+?) {_KIND}", said) or re.fullmatch(f"{verb} {_THIS} (?:as|under|and call it|called|named) {_NEW}(.+?)(?: {_KIND})?", said):
+    if found := re.fullmatch(f"{verb} {_OPEN} (?:as|under|and call it) {_NEW}(.+?) {_KIND}", said) or re.fullmatch(f"{verb} {_THIS} (?:as|under|and call it|called|named) {_NEW}(.+?)(?: {_KIND})?", said) or re.fullmatch(f"(?:create|make|set up) (?:a|my)(?: new)? {_KIND} (?:called|named) (.+)", said):
         return ("save", _written(found[1], text)) if _is_name(found[1]) else None
     # What follows is about one that there is.
     items = everything()

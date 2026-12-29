@@ -12,7 +12,8 @@ WORDLESS = "that didn't work"
 _REQUEST = "(?:(?:that|this|the|my|your)(?: (?:last|latest|previous|whole|entire))?|last) (?:request|task|command|skill|run|job)"
 _ALL = (rf"(?:(?:all|everything) (?:of |from |in )?(?:that|this|it|{_REQUEST})|everything|everything (?:that )?(?:you|you ve|you have) (?:just )?(?:did|done|changed)(?: (?:just now|there|for {_REQUEST}))?"
         rf"|all (?:of )?(?:(?:the|those|these|your) )?(?:last )?changes(?: (?:you (?:just )?made|from {_REQUEST}))?|the (?:whole|entire) (?:thing|request|task)|all (?:that )?you (?:just )?(?:did|changed))")
-_MEANT = re.compile(rf"(?:undo|revert|reverse|take back|roll back) {_ALL}|(?:take|roll) {_ALL} back")
+_SHORT = "(?:the|your|my|that) (?:last|latest|previous|whole|entire) (?:request|task)|what you(?: ve| have)? (?:just )?(?:did|done|changed)"
+_MEANT = re.compile(rf"(?:undo|revert|reverse|take back|roll back) (?:{_ALL}|{_SHORT})|(?:take|roll) {_ALL} back|(?:take|put) (?:it all|everything|all of it) back")
 
 
 def is_meant(text):
@@ -49,7 +50,7 @@ def _stays(acts):
     gone = [(act.what[8:].lower(), act.detail) for act in acts if act.what.startswith("Undone: ")]  # those are back already
     counts = dict.fromkeys(("command", "everyday command", "other action", "change I kept no copy for"), 0)
     for act in acts:
-        if act.is_held or activity.can_undo(act):
+        if act.is_held or activity.can_undo(act) or act.look and act.look == act.was:  # nothing was written
             continue
         if act.what.startswith("Ran a command"):
             counts["command"] += 1
@@ -126,7 +127,7 @@ def check():
     import tempfile
     from pathlib import Path
     from unittest import mock
-    import files, memory, settings, worker
+    import files, memory, provider, settings, worker
 
     def bin(file):
         file.unlink()
@@ -164,6 +165,24 @@ def check():
             # An earlier change on its own, though Eris has changed the file again: nothing of the user's is lost.
             edit("c", "c2", "2")
             assert activity.take_back(next(act for act in activity.acts if act.group == "2")) is None and text("c") == "c0"
+            # What the user wrote between two changes of Eris stays, whichever is taken back.
+            at("t").write_text("orig"); edit("t", "e1", "3"); at("t").write_text("work of the user"); edit("t", "e2 longer", "3")
+            kept = whole("3").take_back()
+            assert kept.startswith("I took back 1 of 2") and text("t") == "work of the user", kept
+            at("t").write_text("orig"); edit("t", "e1", "3"); at("t").write_text("work of the user"); edit("t", "e2 longer", "4")
+            assert activity.take_back([act for act in activity.acts if act.group == "3" and activity.can_undo(act)][-1]) == activity.Undo.CHANGED and text("t") == "e2 longer"
+            # A change that failed leaves nothing to take back, whatever the user does to the file then.
+            activity.add("x", "Changed a file", str(at("t")), taking_back=activity.Undo({str(at("t")): b"e2 longer"}, use="u1"), group="4")
+            activity.note_looks("4", ["u0"])
+            assert activity.can_undo(activity.acts[-1])
+            activity.note_looks("4", ["u1"])
+            at("t").write_text("work of the user")
+            assert not activity.can_undo(activity.acts[-1]) and provider.parse('{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","is_error":true}]}}') == [("finished", ["u1"])]
+            # A new file that was there at once, and that the user has worked on.
+            at("version").write_text("v1")
+            activity.add("x", "Wrote a file", str(at("version")), taking_back=activity.Undo({str(at("version")): None}), group="4", is_done=True)
+            at("version").write_text("v1 and more")
+            assert activity.take_back(activity.acts[-1]) == activity.Undo.CHANGED and text("version") == "v1 and more"
             # A copy that the user went on with stays.
             worker._transfer(str(at("a")), str(at("a copy")), True)
             activity.add("x", "Copied a file", "a", taking_back=activity.Undo({}, moved=(str(at("a")), str(at("a copy")), True)), group="3")

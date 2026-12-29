@@ -1,7 +1,7 @@
 {
 "undo": {
-"yes": ["undo everything from that request", "Undo all of that.", "Eris, undo all of it", "please undo everything you just did", "undo everything", "take back everything you did", "take all of that back", "revert all of that", "undo all your changes", "undo the whole thing", "can you undo everything from the last request"],
-"no": ["undo", "undo that", "don't undo all of that", "how do I undo everything", "undo everything in my document since Monday", "undo all of the formatting in Word", "undo my last commit", "take everything back to the store", "take all of that back to the kitchen", "undo everything my brother wrote", "revert all changes in git", "what would undo everything", "undo all of that damage to the roof", "take back what you said"]
+"yes": ["undo everything from that request", "Undo all of that.", "Eris, undo all of it", "please undo everything you just did", "undo everything", "take back everything you did", "take all of that back", "revert all of that", "undo all your changes", "undo the whole thing", "can you undo everything from the last request", "undo the last request", "Undo your last request.", "undo what you just did", "take it all back", "Eris, put everything back"],
+"no": ["undo", "undo that", "don't undo all of that", "how do I undo everything", "undo everything in my document since Monday", "undo all of the formatting in Word", "undo my last commit", "take everything back to the store", "take all of that back to the kitchen", "undo everything my brother wrote", "revert all changes in git", "what would undo everything", "undo all of that damage to the roof", "take back what you said", "undo the last sentence", "put everything back in the drawer"]
 },
  "timeline": {
   "projects": ["Podcast", "Kitchen", "Summer trip"],
@@ -14,6 +14,17 @@
    ["What has happened in the kitchen project since Monday?", "nothing", "", ""],
    ["What happened on Monday with the kitchen?", "happened", "Kitchen", "last Monday"],
    ["What did I do yesterday?", "happened", "", "yesterday"],
+   ["What happened yesterday?", "happened", "", "yesterday"],
+   ["What happened?", "nothing", "", ""],
+   ["What happened yesterday in Paris?", "nothing", "", ""],
+   ["What happened with the podcast in the last week?", "happened", "Podcast", "the last 7 days"],
+   ["What have I done in the last few days?", "happened", "", "the last 3 days"],
+   ["What have I done in the last umpteen days?", "nothing", "", ""],
+   ["What happened with the podcast in the last 500 days?", "nothing", "", ""],
+   ["Remind me what we decided about the podcast", "decided", "Podcast", ""],
+   ["Make a note that we decided on oak for the kitchen", "decide", "Oak for the kitchen", ""],
+   ["Restore report.txt from Git", "version back", "report.txt", ""],
+   ["Restore my changes from Git", "nothing", "", ""],
    ["Hey Eris, can you please tell me a story?", "nothing", "", ""],
    ["What did we do last week on the summer trip?", "happened", "Summer trip", "last week"],
    ["What have I done in the last three days?", "happened", "", "the last 3 days"],
@@ -59,7 +70,6 @@
    ["Do you have a previous version of “report.txt”?", "versions", "report.txt", ""]
   ],
   "other": [
-   "What happened yesterday?",
    "What happened in the news today?",
    "What did I do wrong?",
    "What did I do?",
@@ -113,7 +123,7 @@
  "summaries": {
   "summary": [
    ["Sum up my week.", "this week"], ["Eris, sum my week up please", "this week"], ["What did I do today?", "today"], ["What have I done this week?", "this week"], ["Can you summarize yesterday", "yesterday"],
-   ["Weekly report", "the last 7 days"], ["Give me my weekly report", "the last 7 days"], ["Give me a summary of the last three days", "the last three days"], ["Recap my day", "today"], ["my daily summary", "today"], ["What did I get done last month?", "last month"]
+   ["Weekly report", "the last 7 days"], ["Give me my weekly report", "the last 7 days"], ["Give me a summary of the last three days", "the last three days"], ["Recap my day", "today"], ["my daily summary", "today"], ["What did I get done last month?", "last month"], ["What have I done so far today?", "today"], ["Sum up the last thirty days", "the last thirty days"], ["Give me a summary of the last week", "the last week"]
   ],
   "write": [
    ["Write a nice summary of my week", "this week"], ["Eris, please make my weekly report as a file", "the last 7 days"], ["Sum up my week nicely", "this week"], ["Can you write me a report about last month and save it as a document", "last month"], ["Prepare a detailed monthly review", "the last 30 days"]
@@ -122,12 +132,12 @@
    ["What's due this week?", "this week"], ["What is due tomorrow", "tomorrow"], ["Eris, what's due?", "soon"], ["Do I have any deadlines next week?", "next week"], ["Show me my deadlines", "soon"], ["Which deadlines do I have this month?", "this month"], ["Is anything due today?", "today"]
   ],
   "none": [
-   "Sum up this article", "Sum up the weather this week", "Write a book report for this week", "Write my weekly report about sales in Berlin", "What did Tom do today?", "What did I do wrong today?", "What will I do today?", "What do I have to do this week?", "Weekly report template",
+   "Sum up this article", "Sum up the last umpteen days", "Write a report about the last 500 days", "Sum up the weather this week", "Write a book report for this week", "Write my weekly report about sales in Berlin", "What did Tom do today?", "What did I do wrong today?", "What will I do today?", "What do I have to do this week?", "Weekly report template",
    "What is due to the landlord this week?", "When is my tax return due?", "What's the due date of the essay?", "Move the deadline to next week", "How was my week?", "Remind me what's due tomorrow at 9", "Summarize the day the war ended", "Report for duty today", "The deadline is due to stress"
   ]
  },
  "resume": {
-  "yes": ["Where were we?", "Eris, where were we?", "What was I working on?", "what were we doing", "Where did we leave off?", "Remind me where we left off", "Okay, so where was I?", "What was I in the middle of?", "Can you tell me what I was working on"],
+  "yes": ["Where were we?", "Where did we stop last time?", "Eris, where were we?", "What was I working on?", "what were we doing", "Where did we leave off?", "Remind me where we left off", "Okay, so where was I?", "What was I in the middle of?", "Can you tell me what I was working on"],
   "go": ["Continue where we left off", "Let's pick up where we left off", "Eris, please carry on where I stopped", "Resume where we were", "Can we continue from where we left off?"],
   "no": ["Where were we in Italy last summer?", "Where were the keys?", "What was I thinking?", "What was I working on in 2019?", "Where are we?", "What were we talking about with Tom?", "Continue", "Continue the story where the dragon left off", "What was Tom working on?", "Continue where you left off", "Where was I born?", "What was I doing wrong?", "Resume the music", "Where did we stop for petrol?", "Pick up the parcel where I left it"]
  },
@@ -138,7 +148,7 @@
    ["Eris, open my podcast setup.", "open Podcast"], ["Podcast setup please", "open Podcast"], ["Can you open up the podcast workspace?", "open Podcast"], ["Open my pod cast set up", "open Podcast"],
    ["Switch to my film editing setup", "open Film editing"], ["Open my just chatting setup", "open Just chatting"], ["Open my podcast setup and turn the volume down", "open Podcast", "other"],
    ["Save this as my studio setup", "save", "Studio"], ["Eris, save my workspace as iOS work.", "save", "IOS work"], ["Please save this workspace as “Late shift”", "save", "Late shift"], ["Save what's open as my music and video setup", "save", "Music and video"],
-   ["Remember this as my podcast setup", "save", "Podcast"], ["Keep these apps as my writing workspace", "save", "Writing"], ["Save my workspace", "save", ""], ["Save this as my new workspace", "save", ""], ["Update my podcast setup", "save", "Podcast"],
+   ["Remember this as my podcast setup", "save", "Podcast"], ["Keep these apps as my writing workspace", "save", "Writing"], ["Create a workspace called writing", "save", "Writing"], ["Save my workspace", "save", ""], ["Save this as my new workspace", "save", ""], ["Update my podcast setup", "save", "Podcast"],
    ["Rename my podcast setup to Radio", "rename", "Podcast", "Radio"], ["Delete the film editing setup", "delete", "Film editing"], ["Go back to the old podcast setup", "back", "Podcast"], ["Undo the last change to my podcast setup", "back", "Podcast"],
    ["What workspaces do I have?", "list"], ["List my setups", "list"], ["Show me my workspaces", "show"],
    ["Add the folder ~/Projects/podcast to my podcast setup", "add", "~/Projects/podcast", "Podcast"], ["Eris, add my Downloads folder to the podcast workspace.", "add", "Downloads", "Podcast"], ["Add “~/Way to go” to my podcast setup", "add", "~/Way to go", "Podcast"],

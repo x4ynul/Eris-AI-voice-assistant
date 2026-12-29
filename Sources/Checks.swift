@@ -838,7 +838,7 @@ private func codexCheck() {
     precondition(seen.note(for: .local).contains("Total 5") && !seen.note(for: .claude).contains("Total 5") && Look.Picture(data: Data(), app: "Shop").note(for: .local).contains("Say so"))
 
     precondition(hear(#"{"method":"item/tool/call","id":0,"params":{"threadId":"t","tool":"Bash","arguments":{"command":"ls","timeout":5}}}"#).events
-        == [.tool("Running a command"), .step(Step(id: "0", tool: "Bash", input: ["command": "ls"], timeout: 5))])
+        == [.tool("Running a command"), .step(Step(id: "0", tool: "Bash", input: ["command": "ls"], timeout: 5, use: "0"))])
     let empty = hear(#"{"method":"item/tool/call","id":1,"params":{"threadId":"t","tool":"Bash","arguments":{"command":["rm"]}}}"#)
     precondition(empty.events.isEmpty && sent(empty.reply).contains(#""success":false"#))
     precondition(sent(Codex.result(of: "0", "x", worked: true)).contains(#""id":0"#))

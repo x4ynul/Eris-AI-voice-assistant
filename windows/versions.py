@@ -59,7 +59,10 @@ class Repo:
 
     def __init__(self, root):
         self.root = root
-        join = lambda base, path: full(str(Path(base, path)))
+        def join(base, path):
+            if re.match(r"[\\/]{2}", path):  # even looking there would tell another computer about this one
+                raise Trouble("Its Git folder lies on another computer, so I leave it alone.")
+            return full(str(Path(base, path)))
         self._folder = full(str(root / ".git"))
         if (words := _small(self._folder)) is not None:  # the folder is elsewhere
             if not words.startswith("gitdir: "):
@@ -214,7 +217,8 @@ def wish(raw, notes, find):
             return timeline.Wish("git", place[0]) if (place := timeline.places(found)) else None
     old, end = "(?:earlier|older|previous|prior|old|other|last)", "(?: (?:in|from|with) git)?(?: back)?(?: from git)?"
     for pattern, kind in ((rf"(?:(?:are|were) there|do (?:you|we|i) have|have you got|show(?: me)?|list|find) (?:any |the |all |a |an )*{old} versions? of (.+?){end}", "versions"),
-                          (rf"(?:get|bring|restore|give|recover|take)(?: me)?(?: back)? (?:the |an |a )?{old} version of (.+?){end}", "version back")):
+                          (rf"(?:get|bring|restore|give|recover|take)(?: me)?(?: back)? (?:the |an |a )?{old} version of (.+?){end}", "version back"),
+                          ("(?:get|bring|restore|recover)(?: back)? (.+?)(?: back)? from git", "version back")):
         if found := about(pattern):
             file = re.sub(r'^(?:the |my )?(?:file )?["“]?|["”]$', "", found, flags=re.I)
             if not re.search(r"[^\s\\/.][^\\/]*\.[a-z]\w{0,7}$", file, re.I):
@@ -343,7 +347,7 @@ def note(saved):
     """Puts a saved version in the list of activity, with a way back."""
     if saved:
         path, heard = saved
-        activity.add(heard, "Wrote a file", path, level=2, taking_back=activity.Undo({path: None}))
+        activity.add(heard, "Wrote a file", path, level=2, taking_back=activity.Undo({path: None}), is_done=True)
 
 
 def _save(data, at, path):
@@ -381,6 +385,11 @@ def check():
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN, timeout=30).returncode
         ask = lambda kind, about, notes=(): answer(timeline.Wish(kind, str(about)), "x", list(notes), activity.acts)
         file = root / "report.txt"
+        far = base / "far"
+        far.mkdir()
+        for where in ("//evil.example/share/x", "\\\\evil.example\\share\\x"):
+            (far / ".git").write_text("gitdir: " + where)
+            assert "another computer" in ask("git", far)[0].text
         assert run("init", "-q", "-b", "main") == 0 and "no commits yet" in ask("git", root)[0].text
         file.write_bytes(b"one")
         assert run("add", ".") == 0 == run("commit", "-qm", "First\x1b[31m password: hunter2x")

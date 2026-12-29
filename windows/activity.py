@@ -19,6 +19,7 @@ class Act:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     group: str | None = None  # the request or the skill run it belongs to. Older ones have none
     look: str | None = None  # of the file, as this left it
+    was: str | None = None  # the same, before this. "none" if there was no file
 
 
 def _file():
@@ -28,7 +29,7 @@ def _file():
 def _load():
     try:
         saved = [Act(**act) for act in json.loads(_file().read_text("utf-8"))]
-        saved = [act for act in saved if isinstance(act.time, (int, float)) and all(isinstance(text, str) for text in (act.heard, act.what, act.detail, act.id, act.group or "", act.look or "")) and act.level in (None, *range(5))]
+        saved = [act for act in saved if isinstance(act.time, (int, float)) and all(isinstance(text, str) for text in (act.heard, act.what, act.detail, act.id, act.group or "", act.look or "", act.was or "")) and act.level in (None, *range(5))]
         return [replace(act, heard=privacy.hide(act.heard), detail=privacy.hide(act.detail)) for act in saved]  # older versions hid nothing
     except FileNotFoundError:
         return []
@@ -48,8 +49,9 @@ is_checking = False  # then nothing is written down
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
     Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns, `items` are decisions and bookmarks. `moved` is (from, to, whether it is a copy)."""
-    def __init__(self, old, now=None, notes=None, items=None, is_secret=False, moved=None):
+    def __init__(self, old, now=None, notes=None, items=None, is_secret=False, moved=None, use=""):
         self.old, self.now, self.notes, self.items, self.moved = old, now, notes, items, moved
+        self.use = use  # of the tool, so that its end can be told
         self.is_secret = is_secret  # a secret one is never written down, and only works until the app quits
 
     CHANGED = "Couldn't undo it, because it has changed since"
@@ -110,6 +112,13 @@ def _read(file):
         return Path(file).read_bytes()
     except OSError:
         return None
+
+
+NONE = "none"
+
+
+def state(path):
+    return look(path) or NONE
 
 
 def look(path):
@@ -207,8 +216,9 @@ def _forget_undo(ids):
         files.remove(*map(_undo_file, ids))
 
 
-def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_private=None, group=None):
+def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_private=None, group=None, is_done=False):
     global acts
+    note_looks()  # an earlier change of the same file is over
     is_private = is_checking or (privacy.is_on if is_private is None else is_private)
     act = Act(privacy.hide(heard[:10000]), what, privacy.hide(detail[:10000])[:2000], is_held, level, is_private, group=group)
     if taking_back:
@@ -216,7 +226,10 @@ def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_
         if taking_back.moved:
             act.look = look(taking_back.moved[1])
         elif taking_back.old:
-            _expected.append((act.id, taking_back.path, look(taking_back.path)))  # it is about to be written
+            now = state(taking_back.path)
+            act.was, act.look = (NONE, now) if is_done else (now, None)
+            if not is_done:
+                _expected.append((act.id, taking_back.path, taking_back.use))  # it is about to be written
     acts = [*acts, act]
     if is_private:
         return on_change()
@@ -242,31 +255,41 @@ def change_notes(heard, work, is_private=None, group=None):
     return result
 
 
-_expected = []  # files that an AI may write now: (id of the line, path, how it looks). How they look afterwards is noted at the next sign of life from it
+_expected = []  # files that an AI may write now: (id of the line, path, use of the tool). How they look afterwards is noted at the next sign of life from it
 
 
-def note_looks(of=None):
+def note_looks(of=None, after=None):
+    """With a group, that is over. With the uses of tools, only those are."""
     if not _expected:
         return
-    known, left, is_new = {act.id: act for act in acts}, [], False
-    for id, path, before in _expected:
+    known, left, idle, is_new = {act.id: act for act in acts}, [], [], False
+    for id, path, use in _expected:
         if act := known.get(id):
-            now = look(path)
-            if now != before:
-                act.look, is_new = now, is_new or not act.is_private
-            elif not (of and act.group == of):  # or it is over, and nothing was written
-                left.append((id, path, before))
+            now = state(path)
+            if now == act.was and not (of and act.group == of and (after is None or use and use in after)):
+                left.append((id, path, use))
+                continue
+            if now == act.was:
+                idle.append(id)
+            act.look, is_new = now, is_new or not act.is_private
     _expected[:] = left
+    if idle:
+        _forget_undo(idle)  # nothing was written, so there is nothing to take back, and what the user does to the file now is not Eris's
     if is_new:
         _save()
 
 
 def _is_mine(path, act):
-    """Whether the file still looks the way Eris left it, now or at any time before."""
-    if look(path) in {one.look for one in acts if one.look}:
-        return True
+    """Whether the file still looks the way this change left it, or only Eris has changed it since."""
+    now, seen = state(path), act.look
+    if seen:
+        later = acts[acts.index(act) + 1:] if act in acts else []
+        for one in later:
+            if seen != now and one.was == seen:
+                seen = one.look or seen
+        return seen == now
     try:
-        return not act.look and os.path.getmtime(path) < act.time + 30  # from an older version, or it was closed in the middle
+        return os.path.getmtime(path) < act.time + 30  # from an older version, or it was closed in the middle
     except OSError:
         return False
 
@@ -282,9 +305,10 @@ def way_back(act):
 def take_back(act):
     """None if it worked, or why not."""
     note_looks()
-    undo = None
+    undo = before = None
     try:
         undo = _undo.get(act.id) or Undo.load(_undo_file(act.id).read_text("utf-8"))
+        before = undo.old and state(undo.path)
         problem = undo.run(lambda path: _is_mine(path, act))
     except (OSError, ValueError, TypeError, AttributeError) as reason:
         log.add("an undo could not be read", reason)
@@ -294,7 +318,7 @@ def take_back(act):
         on_take_back()
     add(act.heard, problem or f"Undone: {act.what.lower()}", act.detail, is_held=bool(problem), is_private=act.is_private, group=act.group)
     if not problem and undo.old:
-        acts[-1].look = look(undo.path)
+        acts[-1].was, acts[-1].look = before, state(undo.path)
         _save()
     return problem
 

@@ -7,7 +7,7 @@ enum Resume {
 
     static let yes: Set = ["yes", "yeah", "yep", "ok", "okay", "sure", "do it", "go ahead", "yes please", "yes do it", "yes go ahead", "of course", "please do", "yes please do", "open it", "yes open it"]
 
-    static func isMeant(by text: String) -> Bool { isMatch("(?:remind me |tell me )?where (?:were we|was i|we were|i was|(?:did )?(?:we|i) (?:leave off|left off|stop|stopped)|we left it)|(?:remind me |tell me )?what (?:(?:was|were) (?:i|we)|(?:i|we) (?:was|were)) (?:just )?(?:working on|doing|in the middle of|up to)(?: (?:last|before|last time|earlier))?", text) || isToContinue(text) }
+    static func isMeant(by text: String) -> Bool { isMatch("(?:remind me |tell me )?where (?:were we|was i|we were|i was|(?:did )?(?:we|i) (?:leave off|left off|stop|stopped)|we left it)(?: last time)?|(?:remind me |tell me )?what (?:(?:was|were) (?:i|we)|(?:i|we) (?:was|were)) (?:just )?(?:working on|doing|in the middle of|up to)(?: (?:last|before|last time|earlier))?", text) || isToContinue(text) }
     /// In the middle of a conversation, this one is for the AI.
     static func isToContinue(_ text: String) -> Bool { isMatch("(?:(?:let|let us|let s|i want to|i d like to) )?(?:continue|carry on|go on|keep going|pick up|pick it up|resume|start again)(?: from)? where (?:we|i) (?:left off|left it|stopped|were|was)", text) }
     private static func isMatch(_ pattern: String, _ text: String) -> Bool {
@@ -15,11 +15,21 @@ enum Resume {
         return (try? Regex(pattern).wholeMatch(in: said)) != nil
     }
 
-    /// The last conversation that was about something, without the everyday commands in it.
+    /// The last conversation that was about something, from where it began to be. Everyday commands are short, and to know them for sure takes a moment.
     static func last(_ talks: [Talk] = Talks.all) -> Talk? {
+        var left = 40 // shortcut: after 40 everyday commands in a row it gives up, more if `isTaken` gets faster
         for var talk in talks.prefix(20) {
-            talk.entries = talk.entries.filter { $0.fromUser && !yes.contains(WakeWord.remainder(of: $0.text)) && !Teach.isTaken(WakeWord.words($0.text)) }
-            if !talk.entries.isEmpty { return talk }
+            talk.entries = talk.entries.filter(\.fromUser)
+            while let first = talk.entries.first {
+                let words = WakeWord.words(first.text)
+                if words.split(separator: " ").count > 14 { return talk }
+                if !yes.contains(WakeWord.remainder(of: first.text)) {
+                    if left == 0 { return nil }
+                    left -= 1
+                    if !Teach.isTaken(words) { return talk }
+                }
+                talk.entries.removeFirst()
+            }
         }
         return nil
     }
@@ -65,6 +75,8 @@ func resumeCheck(_ file: String) throws {
     let now = Date(timeIntervalSince1970: 1_798_455_600) // 28 December 2026, a Monday
     func talk(_ texts: String..., isSecret: Bool? = nil) -> Talk { Talk(updated: now - 3 * 86400, entries: texts.map { Entry(fromUser: true, text: $0, isSecret: isSecret) }) }
     precondition(Resume.last([talk("Where were we?", "yes"), talk("pause the music", "Plan the podcast episode")])?.title == "Plan the podcast episode" && Resume.last([talk("undo all of that")]) == nil)
+    let many = talk("pause the music"), began = Date()
+    precondition(Resume.last([Talk(updated: now, entries: (0..<300).flatMap { _ in many.entries })]) == nil && Date().timeIntervalSince(began) < 3)
     let notes = [Note(name: "Podcast", also: ["The show"], kind: .project), Note(name: "Clinic", kind: .project, isPrivate: true)]
     let open = Resume.topic(talk("Plan the podcast episode"), notes)!, hidden = Resume.topic(talk("Call the clinic"), notes)!, secret = Resume.topic(talk("Something", isSecret: true), notes)!
     precondition(open.project == "Podcast" && !open.isPrivate && hidden.isPrivate && secret.isPrivate)

@@ -56,6 +56,7 @@ struct Entry: Identifiable, Codable {
     let text: String
     var isPrivate: Bool? // it may hold something from the calendar or email
     var isSecret: Bool? // it may hold something from a private note that never left this Mac
+    var isOutside: Bool? // anybody may have written a part of it, such as the name of a branch
     var ai: String? // the AI that was asked, or answered
 }
 

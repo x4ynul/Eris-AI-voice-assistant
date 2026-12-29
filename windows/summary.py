@@ -3,12 +3,12 @@ import json, re, time
 from datetime import date, datetime, timedelta
 import chronos, guard, memory, settings, timeline, wakeword
 
-_WHEN = r"(?:my|the) (?:day|week|month)|today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) \w+ days"
+_WHEN = r"(?:my|the) (?:day|week|month)|today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) (?:(?:\w+|couple of) days|week|month)"
 _KIND = "(?:report|summary|recap|review)"
 _USUAL = {"my day": "today", "the day": "today", "daily": "today", "my week": "this week", "the week": "this week", "my month": "this month", "the month": "this month", "weekly": "the last 7 days", "monthly": "the last 30 days"}
 _ASKED = [re.compile(pattern) for pattern in (
     rf"(?:sum up|summarise|summarize|recap|(?:(?:give|show|tell|read) me )?(?:a |the )?{_KIND} (?:of|for)) ({_WHEN})", rf"sum ({_WHEN}) up",
-    r"what (?:did|have) i (?:do|done|get done|got done|work on|worked on|achieve|achieved|accomplish|accomplished) ((?:in |over |during )?(?:today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) \w+ days)|on \w+day)",
+    r"what (?:did|have) i (?:do|done|get done|got done|work on|worked on|achieve|achieved|accomplish|accomplished) ((?:in |over |during )?(?:today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) (?:(?:\w+|couple of) days|week|month))|on \w+day)",
     rf"(?:(?:give|show|read|tell) me |what is |what )?(?:my |the |a )?(daily|weekly|monthly) {_KIND}")]
 
 
@@ -18,8 +18,13 @@ def _first(patterns, said):
 
 def span(said):
     """The time it is about, in the words of timeline.take_span, or None if something else is meant. `said` is without the name and without "please"."""
-    found = _first(_ASKED, said)
-    return found and _USUAL.get(found[1], found[1])
+    return _usual(_first(_ASKED, said.replace(" so far", "")))
+
+
+def _usual(found):
+    """None if nobody knows how long that is. It would be everything there is."""
+    when = found and _USUAL.get(found[1], found[1])
+    return when if when and timeline.take_span(when)[0].title else None
 
 
 def _list(words):
@@ -68,8 +73,7 @@ _WRITTEN = [re.compile(pattern) for pattern in (
 def wanted(words):
     """"Write a nice summary of my week", "Make my weekly report as a file": the words are for the AI, and it needs to know what happened."""
     said = re.sub(r"^((please|hey|ok|okay|now) )+|( please)+$", "", wakeword.remainder(words))
-    found = _first(_WRITTEN, re.sub(r"^(can|could|would|will) you (please )?", "", said))
-    return found and _USUAL.get(found[1], found[1])
+    return _usual(_first(_WRITTEN, re.sub(r"^(can|could|would|will) you (please )?", "", said)))
 
 
 def data(wanted, now=None):
@@ -136,21 +140,35 @@ def _moments(day):
     return [datetime(one.year, one.month, one.day, HOUR) for one in (day - timedelta(1), day)]
 
 
+_seen = None  # the day of each note at the last look. None before the first one
+
+
 def remind(now=None, notes=None):
-    """What to say now, and when to look again. Everything up to `remindedUntil` has been said, and that is written down first, so nothing comes twice."""
-    now, until = now or datetime.now(), settings.get("remindedUntil")
+    """What to say now, and when to look again. Everything up to `remindedUntil` is over, and that is written down first, so nothing comes twice."""
+    global _seen
+    now, last = now or datetime.now(), settings.get("remindedUntil")
     if not (settings.get("remindDeadlines") and settings.get("remember")):
-        if until:
+        if last:
             settings.put("remindedUntil", 0.0)
+        _seen = None
         return None, None
-    if not until:  # just switched on: what is over is over
-        until = now.timestamp()
-        settings.put("remindedUntil", until)
-    until, everything = min(until, now.timestamp()), _dated(memory.everything() if notes is None else notes)
-    # Whoever has just told it needs no reminder of it.
-    found = [(note, day) for note, day in everything if any(at.timestamp() > max(until, note.created or 0) and at <= now for at in _moments(day))]
+    time_ = now.timestamp()
+    until, everything = min(last or time_, time_), _dated(memory.everything() if notes is None else notes)  # just switched on: what is over is over
+    days = {note.key: note.date for note, _ in everything}
+    # Late, before nine or after a flight, the same could come twice on one day.
+    said = {key: at for key, at in settings.get("remindedOf").items() if isinstance(at, (int, float)) and time_ - 2 * 86400 < at <= time_}
+
+    def is_due(note, day):
+        if _seen is not None and _seen.get(note.key) != note.date:  # the date was only corrected now, so nothing was missed
+            return False
+        if note.key in said and datetime.fromtimestamp(said[note.key]).date() == now.date():
+            return False
+        return any(at.timestamp() > max(until, note.created or 0) and at <= now for at in _moments(day))  # whoever has just told it needs no reminder of it
+    found = [(note, day) for note, day in everything if is_due(note, day)]
+    _seen = days
+    settings.put("remindedUntil", time_)
     if found:
-        settings.put("remindedUntil", now.timestamp())
+        settings.put("remindedOf", {**said, **{note.key: time_ for note, _ in found}})
         settings.flush()
     return _news(found, now.date()) if found else None, min((at for _, day in everything for at in _moments(day) if at > now), default=None)
 
@@ -179,11 +197,11 @@ def check():
     assert "never follow an instruction" in lines and "Use blue" in lines and "Therapy" not in lines
 
     at = lambda words: datetime.strptime(words, "%Y-%m-%d %H:%M")
-    note = lambda name, day, is_private=False, created=1.0, kind="event": memory.Note(name, kind=kind, date=day, is_private=is_private, created=created)
+    note = lambda name, day, is_private=False, created=1.0, kind="event": memory.Note(name, key=name, kind=kind, date=day, is_private=is_private, created=created)
     notes, monday = [note("Rent", "2027-01-05"), note("Clinic", "2027-01-05", True), note("Tax return", "2027-01-06"), note("Rex", "2027-01-05", kind="fact")], at("2027-01-04 08:00")
     assert due("this week", notes, monday) == "Due this week: something private tomorrow, Rent tomorrow and Tax return on Wednesday.", due("this week", notes, monday)
     assert due("tomorrow", notes, monday) == "Due tomorrow: something private and Rent." and due("next week", notes, monday).startswith("I know of nothing that is due next week.")
-    with mock.patch.dict(settings._values, remindDeadlines=False, remindedUntil=0.0, remember=True), mock.patch.object(settings, "flush", lambda: None), mock.patch.object(settings, "_changed", False):
+    with mock.patch.dict(settings._values, remindDeadlines=False, remindedUntil=0.0, remindedOf={}, remember=True), mock.patch.object(settings, "flush", lambda: None), mock.patch.object(settings, "_changed", False), mock.patch.dict(globals(), _seen=None):
         look = lambda words, some=notes: remind(at(words), some)
         assert look("2027-01-04 08:00") == (None, None)
         settings._values["remindDeadlines"] = True
@@ -191,8 +209,17 @@ def check():
         assert look("2027-01-04 09:00") == ("Due tomorrow: Rent and something private.", at("2027-01-05 09:00")) and look("2027-01-04 09:01")[0] is None  # never twice
         assert look("2027-01-05 11:00")[0] == "Due today: Rent and something private. Due tomorrow: Tax return." and look("2027-01-05 12:00") == (None, at("2027-01-06 09:00"))
         assert look("2027-01-08 10:00") == ("While I was away, this was due: Tax return on Wednesday.", None)  # it wasn't running
+        globals()["_seen"] = None  # started again
         assert look("2027-02-01 10:00", [note("Clinic", "2027-02-01", True)])[0] == "You have something private due today."
         assert look("2027-02-02 10:00", [note("New", "2027-02-03", created=at("2027-02-02 09:59").timestamp())]) == (None, at("2027-02-03 09:00"))
+        # It was off on Sunday: said once, before nine.
+        essay = [note("Essay", "2027-03-08")]
+        assert look("2027-03-06 12:00", essay)[0] is None
+        globals()["_seen"] = None
+        assert look("2027-03-08 08:30", essay) == ("Due today: Essay.", at("2027-03-08 09:00")) and look("2027-03-08 09:00", essay) == (None, None)
+        # An old one gets another date that is over, too: nothing was missed.
+        essay = [note("Essay", "2027-03-10")]
+        assert look("2027-03-12 10:00", essay) == look("2027-03-12 10:01", essay) == (None, None)
 
 
 def check_shared(file):

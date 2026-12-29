@@ -979,9 +979,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             state.goal = Timeline.place(of: mark).flatMap { UUID(uuidString: $0.entry) }
             return true
         }
-        let asked = Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil)
-        if reply.isPrivate, reply.look == nil { Talks.leaveOut(asked) } // it isn't to be kept as plain text
-        state.log += [asked, Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
+        let both = [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil, isOutside: reply.isOutside ? true : nil)]
+        if reply.isPrivate { both.forEach(Talks.leaveOut) } // it isn't to be kept as plain text
+        state.log += both
         report(reply.text)
         if !reply.isPrivate, !reply.isOutside { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
         if let note = reply.offer {
@@ -1189,7 +1189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .tool(let detail):
             // Only long work shows its steps.
             if !job.isBackground, !isListening, !speaker.isSpeaking, brain.asking == nil, Date().timeIntervalSince(job.started) > 8 { show(.thinking, detail) }
-        case .ready, .step, .used, .plan: break
+        case .ready, .step, .finished, .used, .plan: break
         case .ask: if state.phase != .asking, job === brain.foreground || state.phase == .idle { askForConsent() }
         case .done(let error):
             showHealth()

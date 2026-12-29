@@ -212,7 +212,11 @@ def _parse_claude(data):
         # Anything unexpected still gets an answer, or it would wait for ever; an unknown tool is held.
         request = data.get("request") or {}
         given = request.get("input") or {}
-        return [("step", guard.Step(data.get("request_id") or "", str(given.get("tool_name") or request.get("subtype") or "something"), given.get("tool_input") or {}, str(given.get("cwd") or "")))]
+        return [("step", guard.Step(data.get("request_id") or "", str(given.get("tool_name") or request.get("subtype") or "something"), given.get("tool_input") or {}, str(given.get("cwd") or ""), use=str(given.get("tool_use_id") or "")))]
+    if kind == "user":  # also from helpers
+        content = (data.get("message") or {}).get("content")
+        uses = [str(block.get("tool_use_id")) for block in content if isinstance(block, dict) and block.get("type") == "tool_result"] if isinstance(content, list) else []
+        return [("finished", uses)] if uses else []
     if kind == "rate_limit_event":
         return [("plan", usage.plan_in(data.get("rate_limit_info") or {}))]
     if kind == "system" and data.get("subtype") == "init":

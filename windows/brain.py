@@ -228,6 +228,8 @@ class Link:
         self.last_output = time.monotonic()
         self._outbox.put(codex.result(step.id, text, worked))
         self._is_busy = False
+        if self.on_event:
+            self.on_event("finished", [step.use])
         if self._steps:
             self.receive(self._steps.pop(0))
 
@@ -667,6 +669,8 @@ class Brain:
     def _receive(self, job, kind, value, on_event, pass_on=None):
         link = job.link
         activity.note_looks()
+        if kind == "finished":
+            return activity.note_looks(job.group, value)
         if kind == "session":
             if not job.is_background:
                 self._session = (value, link.provider)
@@ -919,7 +923,7 @@ class Brain:
             old = None
         except OSError:
             return None  # it can't be read, so nobody knows what it was
-        return activity.Undo({str(file): old}, is_secret=guard.holds_secrets(str(file)))
+        return activity.Undo({str(file): old}, use=step.use, is_secret=guard.holds_secrets(str(file)))
 
     def reply(self, is_allowed, approval, span=None):
         if approval in self.approvals:

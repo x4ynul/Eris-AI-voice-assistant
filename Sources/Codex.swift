@@ -53,7 +53,7 @@ final class Codex {
             let input = details["arguments"] as? [String: Any] ?? [:]
             if tool == "Bash", (input["command"] as? String ?? "").isEmpty { return ([], Self.result(of: "\(id)", "Not run: give the command as text.", worked: false)) }
             return ([.tool(input["description"] as? String ?? (tool == "Bash" ? "Running a command" : "Editing files")),
-                     .step(Step(id: "\(id)", tool: tool, input: input.compactMapValues { $0 as? String }, timeout: input["timeout"] as? Int))], nil)
+                     .step(Step(id: "\(id)", tool: tool, input: input.compactMapValues { $0 as? String }, timeout: input["timeout"] as? Int, use: "\(id)"))], nil)
         }
         return (events(method, details), nil)
     }

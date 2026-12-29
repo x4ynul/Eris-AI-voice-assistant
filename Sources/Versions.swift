@@ -151,7 +151,7 @@ enum Versions {
         }
         let old = "(?:earlier|older|previous|prior|old|other|last)", end = "(?: (?:in|from|with) git)?(?: back)?(?: from git)?"
         for (pattern, kind) in [("(?:(?:are|were) there|do (?:you|we|i) have|have you got|show(?: me)?|list|find) (?:any |the |all |a |an )*\(old) versions? of (.+?)\(end)", "versions"),
-                                ("(?:get|bring|restore|give|recover|take)(?: me)?(?: back)? (?:the |an |a )?\(old) version of (.+?)\(end)", "version back")] {
+                                ("(?:get|bring|restore|give|recover|take)(?: me)?(?: back)? (?:the |an |a )?\(old) version of (.+?)\(end)", "version back"), ("(?:get|bring|restore|recover)(?: back)? (.+?)(?: back)? from git", "version back")] {
             guard let found = about(pattern) else { continue }
             let file = found.replacing(#/^(?:the |my )?(?:file )?["“]?|["”]$/#.ignoresCase(), with: "")
             guard file.contains(#/[^\s\/.][^\/]*\.[a-z]\w{0,7}$/#.ignoresCase()) else { return nil }
@@ -160,11 +160,16 @@ enum Versions {
         return nil
     }
 
+    /// As it is written on the disk, which finds it either way. Git doesn't.
+    private static func real(_ name: String, in folder: String) -> String {
+        let all = Timeline.isOrdinary(folder) ? (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] : []
+        return all.contains(name) ? name : all.first { $0.lowercased() == name.lowercased() } ?? name
+    }
     /// Where a file of that name is or was: what Eris changed, the folders of projects, and the usual places. Never a search through everything.
     static func find(_ name: String) -> [String] {
         let files = FileManager.default, home = NSHomeDirectory()
         if name.contains("/") {
-            let path = Guard.full(name)
+            let whole = Guard.full(name), folder = (whole as NSString).deletingLastPathComponent, path = folder + "/" + real((whole as NSString).lastPathComponent, in: folder)
             return Timeline.isOrdinary(path) && files.fileExists(atPath: (path as NSString).deletingLastPathComponent) ? [path] : []
         }
         let notes = Memory.all(), places = Timeline.projects(notes).flatMap { Timeline.Scope($0, notes).places }
@@ -177,7 +182,10 @@ enum Versions {
             folders += inside.prefix(100).map { place + "/" + $0 }
         }
         folders += [Guard.workspace.path, Guard.reports.path, home + "/Desktop", home + "/Documents", home + "/Downloads"]
-        found += folders.map { $0 + "/" + name }.filter { files.fileExists(atPath: $0) }.map { Guard.full($0) }
+        found += folders.compactMap { folder in
+            guard files.fileExists(atPath: folder + "/" + name) else { return nil }
+            return Guard.full(folder + "/" + real(name, in: folder))
+        }
         var seen = Set<String>()
         return found.filter { Timeline.isOrdinary($0) && seen.insert($0).inserted }
     }
@@ -256,7 +264,7 @@ enum Versions {
             guard Timeline.isOrdinary(path), mayWrite(new.path) else { throw Trouble(text: "I may not write there.") }
             if (try? FileManager.default.attributesOfItem(atPath: new.path)) != nil { continue }
             do { try data.write(to: new, options: .withoutOverwriting) } catch { throw Trouble(text: "I couldn't save it there.") }
-            let note = { Activity.add(heard, "Wrote a file", new.path, level: .files, undo: Undo(files: [.init(path: new.path, old: nil)])) }
+            let note = { Activity.add(heard, "Wrote a file", new.path, level: .files, undo: Undo(files: [.init(path: new.path, old: nil)]), isDone: true) }
             if Thread.isMainThread { note() } else { DispatchQueue.main.sync(execute: note) }
             return "Saved the version from \(Timeline.day(at.timeIntervalSince1970)) beside it, as “\(name)”. The file itself is as it was."
         }
@@ -312,7 +320,7 @@ func versionsCheck() throws {
     let told = Versions.answer(.init(kind: "git", about: "Tea"), heard: "", notes: notes, acts: [])
     precondition(told.text == "Tea site is on the branch main, with 2 commits, the latest from \(Timeline.day(commits[0].at.timeIntervalSince1970)). 2 files not committed: .gitattributes, report.txt." && told.isOutside && told.look?.project == "Tea", told.text)
     precondition(Versions.events(project: "Tea", notes: notes).map(\.place) == commits.map(\.sha) && Versions.events(project: "Tea", from: Date(), notes: notes).isEmpty)
-    precondition(Versions.wish("What are the latest commits in \(root.path)", { [] }, { _ in [] })?.about == root.path && Versions.find(file.path) == [file.path])
+    precondition(Versions.wish("What are the latest commits in \(root.path)", { [] }, { _ in [] })?.about == root.path && Versions.find(file.path) == [file.path] && Versions.find(root.path + "/REPORT.txt") == [file.path])
     // The old one comes as a new file, and can be taken away again.
     let back = Versions.answer(.init(kind: "version back", about: file.path), heard: "x", notes: [], acts: []), new = root.appending(path: "report (from Git 2026-05-03).txt")
     precondition(back.text.contains("beside it") && files.contents(atPath: new.path) == Data("second".utf8) && files.contents(atPath: file.path) == Data("three".utf8) && Activity.canUndo(Activity.all.last!), back.text)

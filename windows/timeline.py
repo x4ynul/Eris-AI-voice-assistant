@@ -191,11 +191,12 @@ class Span:
 
 _DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 _NUMBERS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
+_MORE = {"couple of": 2, "few": 3, "fourteen": 14, "twenty": 20, "thirty": 30, "sixty": 60, "ninety": 90}
 
 
 def take_span(said, now=None):
     """Takes the first one out of a sentence: the span, and the rest."""
-    found = re.search(rf"\b(today|yesterday|(this|last) (week|month)|(?:(?:in|over|during|for) )?the (?:last|past) (\w+) days|(?:on|last) ({'|'.join(_DAYS)}))\b", said)
+    found = re.search(rf"\b(today|yesterday|(this|last) (week|month)|(?:(?:in|over|during|for) )?the (?:last|past) (?:(\w+|couple of) days|(week|month))|(?:on|last) ({'|'.join(_DAYS)}))\b", said)
     if not found:
         return Span(), said
     today = date.fromtimestamp(now or time.time())
@@ -209,13 +210,16 @@ def take_span(said, now=None):
             first = (first - timedelta(1)).replace(day=1)
         last = (first + timedelta(32)).replace(day=1)
     elif found[4]:
-        count = int(found[4]) if re.fullmatch(r"[0-9]{1,3}", found[4]) else _NUMBERS.index(found[4]) + 2 if found[4] in _NUMBERS else 0
+        count = int(found[4]) if re.fullmatch(r"[0-9]{1,3}", found[4]) else _NUMBERS.index(found[4]) + 2 if found[4] in _NUMBERS else _MORE.get(found[4], 0)
         if not 1 <= count <= 366:
             return Span(), said
         title, first = f"the last {count} days", today - timedelta(count - 1)
     elif found[5]:
-        first = today - timedelta((today.weekday() - _DAYS.index(found[5])) % 7 or 7)
-        title, last = "last " + found[5].capitalize(), first + timedelta(1)
+        count = 7 if found[5] == "week" else 30
+        title, first = f"the last {count} days", today - timedelta(count - 1)
+    elif found[6]:
+        first = today - timedelta((today.weekday() - _DAYS.index(found[6])) % 7 or 7)
+        title, last = "last " + found[6].capitalize(), first + timedelta(1)
     elif title == "yesterday":
         first, last = today - timedelta(1), today
     at = lambda day: datetime(day.year, day.month, day.day).timestamp()
@@ -238,9 +242,9 @@ def wish(words, notes=lambda: memory.everything(), items=lambda: chronos.everyth
 
 
 def _happened(said, notes, now):
-    span, rest = take_span(said, now)
+    span, rest = take_span(said.replace(" so far", ""), now)
     whose = r"(?:the |my |our )?(.+?)(?: project)?"
-    for pattern in (rf"what (?:has |have |all )?happened (?:with|on|in|to|about) {whose}",
+    for pattern in (rf"what (?:has |have |all )?happened(?: (?:with|on|in|to|about) {whose})?",
                     rf"what (?:did|have) (?:i|we) (?:do|done|get done|work on|worked on|been doing|been working on|been up to)(?: (?:on|with|for|in|about) {whose})?",
                     rf"(?:show|open|give)(?: me)? (?:the |my |our )?timeline(?: (?:of|for|from) {whose})?", r"(?:show|open|give)(?: me)? (?:the |my |our )?(.+) timeline"):
         if not (found := re.fullmatch(pattern, rest)):
@@ -321,7 +325,7 @@ def check():
     now = datetime(2026, 12, 28, 11).timestamp()  # a Monday
     span = lambda words: take_span(words, now)[0]
     week, last, yesterday, monday = map(span, ("this week", "last week", "yesterday", "on monday"))
-    assert last.end == week.start == yesterday.end and monday.start == last.start and span("the last three days").start < yesterday.start and not span("the last few days").title
+    assert last.end == week.start == yesterday.end and monday.start == last.start and span("the last three days").start < yesterday.start and not span("the last umpteen days").title
     assert span("last month").start == datetime(2026, 11, 1).timestamp() and span("this month").end == datetime(2027, 1, 1).timestamp()
     with tempfile.TemporaryDirectory() as folder, mock.patch(f"{__name__}.is_ordinary", lambda path: True), mock.patch.dict(settings._values, excludedApps=["signal"]):
         studio = Path(folder).resolve() / "My Studio"

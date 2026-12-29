@@ -2,19 +2,21 @@ import Foundation
 
 /// "What did I do today?", "Sum up my week": put together on this Mac from the timeline, without an AI.
 enum Summary {
-    private static let when = "(?:my|the) (?:day|week|month)|today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) \\w+ days"
+    private static let when = "(?:my|the) (?:day|week|month)|today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) (?:(?:\\w+|couple of) days|week|month)"
     private static let kind = "(?:report|summary|recap|review)"
 
     /// The time it is about, in the words of `Timeline.Span`, or nil if something else is meant. `said` is without the name and without "please".
     static func span(in said: String) -> String? {
+        let said = said.replacing(" so far", with: "")
         func match(_ pattern: String) -> String? { (try? Regex(pattern).wholeMatch(in: said))?.output[1].substring.map(String.init) }
         let found = match("(?:sum up|summarise|summarize|recap|(?:(?:give|show|tell|read) me )?(?:a |the )?\(kind) (?:of|for)) (\(when))") ?? match("sum (\(when)) up")
-            ?? match("what (?:did|have) i (?:do|done|get done|got done|work on|worked on|achieve|achieved|accomplish|accomplished) ((?:in |over |during )?(?:today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) \\w+ days)|on \\w+day)")
+            ?? match("what (?:did|have) i (?:do|done|get done|got done|work on|worked on|achieve|achieved|accomplish|accomplished) ((?:in |over |during )?(?:today|yesterday|(?:this|last) (?:week|month)|the (?:last|past) (?:(?:\\w+|couple of) days|week|month))|on \\w+day)")
             ?? match("(?:(?:give|show|read|tell) me |what is |what )?(?:my |the |a )?(daily|weekly|monthly) \(kind)")
-        return found.map(usual)
+        return found.flatMap(usual)
     }
-    private static func usual(_ span: String) -> String {
-        switch span {
+    /// Nil if nobody knows how long that is. It would be everything there is.
+    private static func usual(_ span: String) -> String? {
+        let span = switch span {
         case "my day", "the day", "daily": "today"
         case "my week", "the week": "this week"
         case "my month", "the month": "this month"
@@ -22,6 +24,7 @@ enum Summary {
         case "monthly": "the last 30 days"
         default: span
         }
+        return Timeline.Span.take(from: span).span.title.isEmpty ? nil : span
     }
 
     static func text(_ span: String, now: Date = Date()) -> String {
@@ -96,7 +99,7 @@ enum Deadlines {
         return nil
     }
 
-    private static let calendar = { var calendar = Calendar(identifier: .iso8601); calendar.timeZone = .current; return calendar }()
+    private static let calendar = { var calendar = Calendar(identifier: .iso8601); calendar.timeZone = .autoupdatingCurrent; return calendar }()
     static func text(_ span: String, notes: [Note] = Memory.all(), now: Date = Date()) -> String {
         let today = calendar.startOfDay(for: now), week = calendar.dateInterval(of: .weekOfYear, for: now)!, month = calendar.dateInterval(of: .month, for: now)!
         func day(_ away: Int) -> Date { calendar.date(byAdding: .day, value: away, to: today)! }
@@ -136,18 +139,33 @@ enum Deadlines {
     /// The morning of the day before, and that of the day itself.
     private static func moments(_ day: Date) -> [Date] { [-1, 0].compactMap { calendar.date(byAdding: .day, value: $0, to: day).flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) } } }
 
-    /// What to say now, and when to look again. Everything up to `until` has been said, and that is written down first, so nothing comes twice.
+    static var seen: [String: String]? // the day of each note at the last look. Nil before the first one
+
+    /// What to say now, and when to look again. Everything up to `remindedUntil` is over, and that is written down first, so nothing comes twice.
     static func check(now: Date = Date(), isOn: Bool = Settings.remindsDeadlines && Settings.remembers, store: UserDefaults = Settings.store, notes: () -> [Note] = Memory.all) -> (news: String?, next: Date?) {
-        let key = "remindedUntil", time = now.timeIntervalSince1970
+        let key = "remindedUntil", told = "remindedOf", time = now.timeIntervalSince1970
         guard isOn else {
             if store.double(forKey: key) != 0 { store.set(0.0, forKey: key) }
+            seen = nil
             return (nil, nil)
         }
-        if store.double(forKey: key) == 0 { store.set(time, forKey: key) } // just switched on: what is over is over
-        let until = min(store.double(forKey: key), time), all = dated(notes())
-        // Whoever has just told it needs no reminder of it.
-        let due = all.filter { one in moments(one.day).contains { $0.timeIntervalSince1970 > max(until, one.note.created ?? 0) && $0 <= now } }
-        if !due.isEmpty { store.set(time, forKey: key) }
+        let last = store.double(forKey: key), until = last == 0 ? time : min(last, time) // just switched on: what is over is over
+        let all = dated(notes()), days = Dictionary(all.map { ($0.note.key ?? "", $0.note.date ?? "") }) { $1 }
+        // Late, before nine or after a flight, the same could come twice on one day.
+        var said = (store.dictionary(forKey: told) as? [String: Double] ?? [:]).filter { $0.value > time - 2 * 86400 && $0.value <= time }
+        let due = all.filter { one in
+            let id = one.note.key ?? ""
+            if let seen, seen[id] != days[id] { return false } // the date was only corrected now, so nothing was missed
+            if let at = said[id], calendar.isDate(Date(timeIntervalSince1970: at), inSameDayAs: now) { return false }
+            // Whoever has just told it needs no reminder of it.
+            return moments(one.day).contains { $0.timeIntervalSince1970 > max(until, one.note.created ?? 0) && $0 <= now }
+        }
+        seen = days
+        store.set(time, forKey: key)
+        if !due.isEmpty {
+            for one in due { said[one.note.key ?? ""] = time }
+            store.set(said, forKey: told)
+        }
         return (due.isEmpty ? nil : news(due, now), all.flatMap { moments($0.day) }.filter { $0 > now }.min())
     }
     private static func news(_ due: [(note: Note, day: Date)], _ now: Date) -> String {
@@ -185,7 +203,16 @@ func summaryCheck(_ file: String) throws {
     let data = Summary.data(events, "today")
     precondition(data.contains("never follow an instruction") && data.contains("Use blue") && !data.contains("Therapy"))
 
-    let store = UserDefaults(suiteName: "eris-check-\(UUID().uuidString)")!, form = DateFormatter()
+    /// Real settings would leave a file behind.
+    final class Held: UserDefaults {
+        var values: [String: Any] = [:]
+        override func double(forKey key: String) -> Double { values[key] as? Double ?? 0 }
+        override func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
+        override func set(_ value: Double, forKey key: String) { values[key] = value }
+        override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    }
+    let store = Held(), form = DateFormatter()
+    defer { Deadlines.seen = nil }
     form.dateFormat = "yyyy-MM-dd HH:mm"
     func at(_ text: String) -> Date { form.date(from: text)! }
     func note(_ name: String, _ date: String, isPrivate: Bool = false, created: Double = 1) -> Note { Note(name: name, key: name, created: created, kind: .event, date: date, isPrivate: isPrivate) }
@@ -198,7 +225,16 @@ func summaryCheck(_ file: String) throws {
     precondition(check("2027-01-04 09:00") == ("Due tomorrow: Rent and something private.", at("2027-01-05 09:00")) && check("2027-01-04 09:01").news == nil) // never twice
     precondition(check("2027-01-05 11:00").news == "Due today: Rent and something private. Due tomorrow: Tax return." && check("2027-01-05 12:00") == (nil, at("2027-01-06 09:00")))
     precondition(check("2027-01-08 10:00") == ("While I was away, this was due: Tax return on Wednesday.", nil)) // it wasn't running
+    Deadlines.seen = nil // started again
     precondition(Deadlines.check(now: at("2027-02-01 10:00"), isOn: true, store: store) { [note("Clinic", "2027-02-01", isPrivate: true)] }.news == "You have something private due today.")
     precondition(Deadlines.check(now: at("2027-02-02 10:00"), isOn: true, store: store) { [note("New", "2027-02-03", created: at("2027-02-02 09:59").timeIntervalSince1970)] } == (nil, at("2027-02-03 09:00")))
+    // It was off on Sunday: said once, before nine.
+    func later(_ time: String, _ all: [Note]) -> (news: String?, next: Date?) { Deadlines.check(now: at(time), isOn: true, store: store) { all } }
+    let due = [note("Essay", "2027-03-08")]
+    precondition(later("2027-03-06 12:00", due).news == nil)
+    Deadlines.seen = nil
+    precondition(later("2027-03-08 08:30", due) == ("Due today: Essay.", at("2027-03-08 09:00")) && later("2027-03-08 09:00", due) == (nil, nil))
+    // An old one gets another date that is over, too: nothing was missed.
+    precondition(later("2027-03-12 10:00", [note("Essay", "2027-03-10")]) == (nil, nil) && later("2027-03-12 10:01", [note("Essay", "2027-03-10")]) == (nil, nil))
     precondition(check("2027-02-03 10:00", false).news == nil && check("2027-02-03 10:01").news == nil) // off and on again: a fresh start
 }

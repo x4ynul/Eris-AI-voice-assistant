@@ -18,7 +18,8 @@ struct Whole {
         let said = WakeWord.remainder(of: text).replacing(#/^((please|hey|ok|okay|now) )+|( (please|now|again))+$/#, with: "").replacing(#/^(can|could|would|will) you (please )?/#, with: "")
         let request = "(?:(?:that|this|the|my|your)(?: (?:last|latest|previous|whole|entire))?|last) (?:request|task|command|skill|run|job)"
         let all = "(?:(?:all|everything) (?:of |from |in )?(?:that|this|it|\(request))|everything|everything (?:that )?(?:you|you ve|you have) (?:just )?(?:did|done|changed)(?: (?:just now|there|for \(request)))?|all (?:of )?(?:(?:the|those|these|your) )?(?:last )?changes(?: (?:you (?:just )?made|from \(request)))?|the (?:whole|entire) (?:thing|request|task)|all (?:that )?you (?:just )?(?:did|changed))"
-        return (try? Regex("(?:undo|revert|reverse|take back|roll back) \(all)|(?:take|roll) \(all) back").wholeMatch(in: said)) != nil
+        let short = "(?:the|your|my|that) (?:last|latest|previous|whole|entire) (?:request|task)|what you(?: ve| have)? (?:just )?(?:did|done|changed)"
+        return (try? Regex("(?:undo|revert|reverse|take back|roll back) (?:\(all)|\(short))|(?:take|roll) \(all) back|(?:take|put) (?:it all|everything|all of it) back").wholeMatch(in: said)) != nil
     }
 
     /// The newest one that changed something which can still be taken back.
@@ -45,7 +46,7 @@ struct Whole {
     private static func stays(_ acts: [Act]) -> String {
         var gone = acts.filter { $0.what.hasPrefix("Undone: ") }.map { $0.what.dropFirst(8).capitalized + $0.detail } // those are back already
         var counts: [(one: String, more: String, count: Int)] = [("command", "commands", 0), ("everyday command", "everyday commands", 0), ("other action", "other actions", 0), ("change I kept no copy for", "changes I kept no copy for", 0)]
-        for act in acts where !act.isHeld && !Activity.canUndo(act) {
+        for act in acts where !act.isHeld && !Activity.canUndo(act) && (act.look == nil || act.look != act.was) { // else nothing was written
             if act.what.hasPrefix("Ran a command") { counts[0].count += 1 }
             else if act.what == "Did it without the AI" { counts[1].count += 1 }
             else if act.what.hasPrefix("mcp__") { counts[2].count += 1 }
@@ -130,6 +131,25 @@ func takeBackCheck(_ file: String) throws {
     // An earlier change on its own, though Eris has changed the file again: nothing of the user's is lost.
     edit("c", "c2", two)
     precondition(Activity.takeBack(Activity.all.first { $0.group == two }!) == nil && text("c") == "c0")
+    // What the user wrote between two changes of Eris stays, whichever is taken back.
+    let three = UUID(), four = UUID()
+    write("t", "orig"); edit("t", "e1", three); write("t", "work of the user"); edit("t", "e2 longer", three)
+    let kept = Whole(three)!.takeBack()
+    precondition(kept.hasPrefix("I took back 1 of 2") && text("t") == "work of the user", kept)
+    write("t", "orig"); edit("t", "e1", three); write("t", "work of the user"); edit("t", "e2 longer", four)
+    precondition(Activity.takeBack(Activity.all.last { $0.group == three && Activity.canUndo($0) }!) == Undo.changed && text("t") == "e2 longer")
+    // A change that failed leaves nothing to take back, whatever the user does to the file then.
+    Activity.add("x", "Changed a file", path("t"), group: four, undo: Undo(files: [.init(path: path("t"), old: Data("e2 longer".utf8))], use: "u1"))
+    Activity.noteLooks(of: four, after: ["u0"])
+    precondition(Activity.canUndo(Activity.all.last!))
+    Activity.noteLooks(of: four, after: ["u1"])
+    write("t", "work of the user")
+    precondition(!Activity.canUndo(Activity.all.last!) && Provider.claude.parse(Data(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","is_error":true}]}}"#.utf8)) == [.finished(["u1"])])
+    // A new file that was there at once, and that the user has worked on.
+    write("version", "v1")
+    Activity.add("x", "Wrote a file", path("version"), group: four, undo: Undo(files: [.init(path: path("version"), old: nil)]), isDone: true)
+    write("version", "v1 and more")
+    precondition(Activity.takeBack(Activity.all.last!) == Undo.changed && text("version") == "v1 and more")
     // A copy that the user went on with stays.
     try files.copyItem(atPath: path("a"), toPath: path("a copy"))
     Activity.add("x", "Copied a file", "a", group: UUID(), undo: Undo(files: [], moved: .init(from: path("a"), to: path("a copy"), isCopy: true)))

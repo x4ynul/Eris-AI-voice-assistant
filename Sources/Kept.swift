@@ -36,7 +36,7 @@ extension Timeline {
             return decisions(about, notes(), items()).isEmpty ? nil : Wish(kind: "drop decision", about: about)
         }
         let (span, rest) = Span.take(from: said, now: now)
-        for pattern in ["what (?:did|have) (?:we|i) (?:decided?|agreed?)\(whose)", "(?:what (?:are|were|was|is)|show|list|open)(?: me)? (?:all )?(?:the |my |our )?decisions?\(whose)"] {
+        for pattern in ["what (?:did|have) (?:we|i) (?:decided?|agreed?)\(whose)", "(?:remind me |tell me )what (?:we|i)(?: have| ve)? (?:decided|agreed)\(whose)", "(?:what (?:are|were|was|is)|show|list|open)(?: me)? (?:all )?(?:the |my |our )?decisions?\(whose)"] {
             guard let found = try? Regex(pattern).wholeMatch(in: rest) else { continue }
             let about = found.output[1].substring.map(String.init) ?? ""
             let name = about.isEmpty ? "" : project(about, among: notes())?.name ?? about
@@ -47,7 +47,7 @@ extension Timeline {
 
     /// What was decided, from "Remember that we decided to use blue" or "We decided to use blue, note that".
     private static func decision(in raw: String) -> String? {
-        let start = #/(?:remember|note|keep in mind|write down|note down|save|record)(?: that)?,? (?:(?:we|i)(?:['’]ve| have)?(?: now| just| finally)? decided|we(?:['’]ve| have)?(?: now| just| finally)? agreed)(?: on| that)?,? (.+)/#.ignoresCase()
+        let start = #/(?:remember|(?:make a )?note|keep in mind|write down|note down|save|record)(?: that)?,? (?:(?:we|i)(?:['’]ve| have)?(?: now| just| finally)? decided|we(?:['’]ve| have)?(?: now| just| finally)? agreed)(?: on| that)?,? (.+)/#.ignoresCase()
         let end = #/(?:we|i)(?:['’]ve| have)?(?: now| just| finally)? (?:decided|agreed)(?: on| that)?,? (.+?)(?:[,.;:]+ ?(?:(?:and|so|please) )*(?:please )?(?:note|remember|keep|save|record|write)(?: that| this| it)(?: down)?|(?: and)?(?: please)? note (?:that|this|it)(?: down)?)(?:,? please)?/#.ignoresCase()
         let named = #/(?:note|save|keep|record|remember|write down|add) (?:the|this|a|our)(?: new)? decision(?: down)?(?:[:,]| that) (.+)/#.ignoresCase()
         guard let found = raw.wholeMatch(of: start)?.1 ?? raw.wholeMatch(of: end)?.1 ?? raw.wholeMatch(of: named)?.1 else { return nil }

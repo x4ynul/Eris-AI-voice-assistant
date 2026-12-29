@@ -160,6 +160,7 @@ final class Link {
         lastOutput = Date()
         write(Codex.result(of: step.id, text, worked: worked))
         isBusy = false
+        onEvent?(.finished([step.use]))
         if !steps.isEmpty { receive(steps.removeFirst()) }
     }
 
@@ -449,6 +450,7 @@ final class Brain {
                 if !step.id.isEmpty { job.hasActed = true }
                 if let approval = self.check(step, job, link) { onEvent(job, .ask(approval)) }
                 return
+            case .finished(let uses): return Activity.noteLooks(of: job.group, after: uses)
             case .used where job.inPrivate, .plan where job.inPrivate: return
             case .size(let new, let all, let id):
                 if !job.isBackground, all > 0 { self.size = all }
@@ -767,7 +769,7 @@ final class Brain {
         let old = FileManager.default.contents(atPath: path)
         if old == nil, FileManager.default.fileExists(atPath: path) { return nil } // it can't be read, so nobody knows what it was
         let mode = (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
-        return Undo(files: [.init(path: path, old: old, mode: mode)], isSecret: Guard.isSecret(path) || Guard.isSecret(file))
+        return Undo(files: [.init(path: path, old: old, mode: mode)], use: step.use, isSecret: Guard.isSecret(path) || Guard.isSecret(file))
     }
 
     func reply(_ isAllowed: Bool, to approval: Approval, for span: Span? = nil) {
