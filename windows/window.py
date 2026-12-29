@@ -733,6 +733,17 @@ class SettingsPanel(Glass):
         by_itself.column.addWidget(self.level_note)
         self.brief_row = QWidget()
         lines = column(self.brief_row)
+        before = Switch("", "Before an event", lambda on: moments.turn("meeting", on))
+        before.setChecked("meeting" not in settings.get("mutedKinds"))
+        lines.addLayout(row("Before an event", before))
+        lines.addWidget(text("Ten minutes before, with its place. Aloud it doesn't name the event. This needs “Read my calendar”, under AI, and Outlook open.", SMALL, wrap=True))
+        self.routine_row = QWidget()
+        inner = column(self.routine_row)
+        suggests = Switch("", "Suggest routines", lambda on: moments.turn("routine", on))
+        suggests.setChecked("routine" not in settings.get("mutedKinds"))
+        inner.addLayout(row("Suggest routines", suggests))
+        inner.addWidget(text("When you start the same skill at about the same time on three days.", SMALL, wrap=True))
+        lines.addWidget(self.routine_row)
         lines.addLayout(row("Briefing in the morning", Switch("briefMorning", "Briefing in the morning")))
         lines.addWidget(text("Once, when you first use Eris in a day, if Outlook is open. Aloud it only says how much there is.", SMALL, wrap=True))
         by_itself.column.addWidget(self.brief_row)
@@ -773,6 +784,7 @@ class SettingsPanel(Glass):
 
     def _level_changed(self):
         self.brief_row.setVisible(moments.level() != "off")
+        self.routine_row.setVisible(moments.level() == "more")
         rest = "t most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked."
         self.level_note.setText({"off": "By itself, Eris only tells you about timers, reminders and schedules that you set.", "important": "A" + rest, "more": "Also suggestions. A" + rest}[moments.level()])
 

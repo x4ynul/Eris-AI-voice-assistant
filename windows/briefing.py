@@ -38,6 +38,18 @@ def events(first, last, is_asked=False):
     return [Event(one["title"], datetime.fromisoformat(one["start"]), datetime.fromisoformat(one["end"]), one["allDay"], one["place"]) for one in found], None
 
 
+def look(first, last, done, post):
+    """Unasked. Calls done(events or None, why not) on the main thread."""
+    def work():
+        try:
+            found = events(first, last)
+        except Exception as problem:  # the next look may work
+            log.add("the calendar was not read", problem)
+            found = None, "I couldn't look in your calendar."
+        post(lambda: done(*found))
+    threading.Thread(target=work, daemon=True).start()
+
+
 def gather(now, is_asked, done, post):
     """Calls done(events or None, why not, unread mail or None) on the main thread."""
     why = closed()

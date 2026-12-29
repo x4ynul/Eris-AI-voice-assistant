@@ -2,6 +2,7 @@
 
 A skill runs only as the user approved it: any other text, whoever wrote it, waits for a new approval. Used on the main thread only."""
 import hashlib, re, sqlite3, time
+from datetime import datetime
 from dataclasses import dataclass
 import guard, log, privacy, quick, recall, settings, skill, wakeword
 
@@ -265,6 +266,27 @@ def keep_timers(running):
 
 # Asking for the same again
 
+def routine(id, now=None):
+    """Once, when the user started a skill at about the same time on three days within two weeks: when it could start by itself."""
+    import ahead  # it needs this module
+    now, key = now or time.time(), hashlib.sha256(f"routine {id}".encode()).hexdigest()
+    if privacy.is_on:
+        return None
+    try:
+        database = _open()
+        with database:
+            if database.execute("select 1 from wishes where key = ? and at < 0", (key,)).fetchone():
+                return None  # offered before
+            database.execute("insert into wishes values (?, ?)", (key, now))
+            starts = [datetime.fromtimestamp(at) for at, in database.execute("select at from wishes where key = ? and at > ?", (key, now - 14 * 86400))]
+            if found := ahead.routine(starts, datetime.fromtimestamp(now)):
+                database.execute("delete from wishes where key = ?", (key,))
+                database.execute("insert into wishes values (?, -1)", (key,))
+            return found
+    except (sqlite3.Error, OSError):
+        return None  # only an offer less
+
+
 def is_habit(request, now=None):
     """True once, when the same words came for the third time in two weeks. Only a fingerprint of them is kept."""
     said, now = wakeword.remainder(request), now or time.time()
@@ -330,6 +352,7 @@ def check():
             agent = teach.unpack(b"---\r\nname: pdf-helper\r\ndescription: Reads PDFs\r\n---\r\n\r\n# How\r\nRead it.")
             assert (agent.name, agent.about, [step.act for step in agent.steps]) == ("Pdf helper", "Reads PDFs", ["ai"])
             # The third time is a habit, once.
+            assert [routine("a", 1.7e9 + day * 86400) is not None for day in range(5)] == [False, False, True, False, False]
             assert [is_habit("Show me the train times home", 1e9 + day * 86400) for day in range(6)] == [False, False, True, False, False, False] and not is_habit("Stop now")
             assert b"train" not in _file().read_bytes()
             # What approving covers.

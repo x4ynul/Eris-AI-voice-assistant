@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, moments, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, moments, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -128,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, resume, reading, selected, fault, infront, elements, fileindex):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -255,6 +255,7 @@ def main():
             self.dictated = None
             self.last_answer = ""
             self.announcements = []  # answers that arrived while the user was talking or being answered
+            self.calendar = ahead.Calendar(self.remark, self.post)
             self.aloud = {}  # what to say for an announcement instead of its text. Empty: nothing
             self.rings = []  # timers that went off; unlike other news, "stop" doesn't drop them
             self.asked = None  # the approval on screen
@@ -354,6 +355,7 @@ def main():
             if self.is_skilled:
                 self.triggers.tick()
                 self._try_again()
+                self.calendar.tick()
             fileindex.index.look_again()
 
         def _check_ai(self):
@@ -788,6 +790,8 @@ def main():
             self.show("thinking", name)
             if problem := self.worker.start(kept.skill, values, self.BY_USER):
                 return self.report(problem)
+            if not values:
+                self._offer_routine(kept.skill)
 
             def leave():  # a long one goes on in the background
                 if self.state.phase == "thinking" and not (self.brain.foreground or self.is_listening or self.speaker.is_speaking):
@@ -834,6 +838,13 @@ def main():
                 if is_allowed and (problem := self.worker.start(new, reason=job.prompt, is_approved=False)):
                     self.tell(problem)
             self._put(job, f"start these {len(new.steps)} parts", (self.DOUBTFUL if is_doubtful else "") + new.words, answered, level=1)
+
+        def _offer_routine(self, one):
+            """Nothing is noted unless the user wants such suggestions."""
+            if one.schedule or one.event or moments.decide("routine", set()) == "no":
+                return
+            if (schedule := forge.routine(one.id)) and (text := ahead.suggestion(one, schedule)):
+                QTimer.singleShot(1000, lambda: self.remark(Remark("routine", text, until=datetime.now() + timedelta(hours=1))))
 
         def _offer_skill(self, words):
             """After the same request for the third time."""
@@ -1730,6 +1741,7 @@ def main():
         def _used(self):
             """The first use of a day, once what the user said has been dealt with."""
             QTimer.singleShot(0, lambda: briefing.is_wanted() and self._brief(None))
+            self.calendar.used()
 
         def _brief(self, words):
             """"Brief me", or by itself without words."""
@@ -1934,6 +1946,7 @@ if __name__ == "__main__":
             forge.check_shared(shared / "skills.json")
             moments.check_shared(shared / "presence.json")
             briefing.check_shared(shared / "presence.json")
+            ahead.check_shared(shared / "presence.json")
             takeback.check_shared(shared / "chronos.json")
             timeline.check_shared(shared / "chronos.json")
             summary.check_shared(shared / "chronos.json")
