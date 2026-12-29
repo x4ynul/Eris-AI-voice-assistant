@@ -32,6 +32,7 @@ struct Undo: Codable {
     var items: [Timeline.Change]? // decisions and bookmarks
     var use = "" // of the tool, so that its end can be told
     var isSecret = false // then it is never written down, and only works until the app quits
+    var selection: Selected.Change? // the text the user had selected
 
     /// The file that this is about.
     var path: String? { files.first?.path ?? moved?.to }
@@ -49,6 +50,7 @@ struct Undo: Codable {
             return Files.back([moved.from, moved.to], isCopy: moved.isCopy) ? nil : "Couldn't undo it"
         }
         if let items { return Timeline.takeBack(items) }
+        if let selection { return selection.takeBack() }
         if files.contains(where: { $0.note != nil }) { return "Couldn't undo it, because my notes have moved since" }
         if files.contains(where: { Self.look($0.path) != nil && FileManager.default.contents(atPath: $0.path) != $0.old && !isMine($0.path) }) { return Self.changed }
         return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"

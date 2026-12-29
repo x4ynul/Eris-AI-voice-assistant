@@ -49,8 +49,9 @@ is_checking = False  # then nothing is written down
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
     Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns, `items` are decisions and bookmarks. `moved` is (from, to, whether it is a copy)."""
-    def __init__(self, old, now=None, notes=None, items=None, is_secret=False, moved=None, use=""):
+    def __init__(self, old, now=None, notes=None, items=None, is_secret=False, moved=None, use="", selection=None):
         self.old, self.now, self.notes, self.items, self.moved = old, now, notes, items, moved
+        self.selection = selection  # selected.Change: the text the user had selected
         self.use = use  # of the tool, so that its end can be told
         self.is_secret = is_secret  # a secret one is never written down, and only works until the app quits
 
@@ -65,6 +66,8 @@ class Undo:
         """Why it could not be done, or None. is_mine knows whether a file still looks the way Eris left it: newer work of the user stays."""
         if self.notes:
             return memory.take_back(self.notes)
+        if self.selection:
+            return self.selection.take_back()
         if self.items:  # decisions and bookmarks
             import kept
             return kept.take_back(self.items)

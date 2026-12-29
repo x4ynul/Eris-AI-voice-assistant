@@ -3,8 +3,8 @@ import Network
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
-    private let state = OrbState()
-    private let brain = Brain()
+    let state = OrbState()
+    let brain = Brain()
     private let listener = Listener()
     private let speaker = Speaker()
     private var statusItem: NSStatusItem?
@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let triggers = Triggers()
     private var reminds = Settings.remindsDeadlines, isReady = false, noted: AnyCancellable?
     private var rings: [String] = [] // timers that went off; unlike other news, "stop" doesn't drop them
-    private var looking = 0 // changes when a picture that is still being taken is no longer wanted
+    var looking = 0 // changes when a picture that is still being taken is no longer wanted
+    var rewriting: Job?, found: Fault.Spot? // the text the user selected; where an error was seen
     private var wasInterrupted = false // the user started talking over an answer
     private let network = NWPathMonitor()
     private var quitSignal: DispatchSourceSignal?
@@ -425,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Shows the oldest action that needs consent. Returns false if there is none, or the user is busy talking.
     @discardableResult
-    private func askForConsent() -> Bool { // shows both ends of a long command, so that nothing hides at the end
+    func askForConsent() -> Bool { // shows both ends of a long command, so that nothing hides at the end
         guard !isListening, !isTeaching, let approval = brain.asking else { return false }
         if approval.isAboutNote, !rings.isEmpty || !announcements.isEmpty { return false } // the answer comes first
         if asked !== approval || state.phase != .asking { approval.shownAt = Date() }
@@ -543,7 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || quick(text) || inFront(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -577,7 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -629,8 +630,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// "Look at this": sends one picture of the front window along with the request.
-    private func look(_ text: String, typed: Bool = false) -> Bool {
-        guard Look.isAsked(text) else { return false }
+    func look(_ text: String, typed: Bool = false, isSure: Bool = false) -> Bool {
+        guard isSure || Look.isAsked(text) else { return false }
         fallSilent()
         let current = looking
         show(.thinking, text, replacing: typed)
@@ -641,24 +642,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 guard looking == current else { return } // stopped, or something else was asked
                 Activity.add(text, "Looked at a window", picture.app)
                 ask(text, typed: typed, picture: picture)
-            } catch _ where looking != current { return
-            } catch Look.Problem.notAllowed {
-                _ = refuseToLook(text, "I need your permission to see a window. Turn me on under Screen Recording in System Settings, then open me again.")
-            } catch Look.Problem.isPrivate(let app) {
-                _ = refuseToLook(text, "I don't look at \(app), because it holds passwords.")
-            } catch Look.Problem.isExcluded(let app) {
-                _ = refuseToLook(text, "I don't look at \(app), because it's on your list of excluded apps.")
-            } catch Look.Problem.noWindow {
-                _ = refuseToLook(text, "I can't see an open window to look at.")
-            } catch {
-                Diagnostics.add("a window was not looked at", "Looking at a window: \(error)")
-                _ = refuseToLook(text, "I couldn't look at that window.")
-            }
+            } catch { if looking == current { _ = refuseToLook(text, Look.words(for: error)) } }
         }
         return true
     }
 
-    private func refuseToLook(_ text: String, _ reason: String) -> Bool {
+    func refuseToLook(_ text: String, _ reason: String) -> Bool {
         state.deepNext = false
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: reason)]
         report(reason)
@@ -819,7 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // the window and the voice come first
             guard let self else { return }
             self.state.skills = Forge.all()
-            self.timers.load().forEach(self.tell)
+            self.timers.load().forEach { self.tell($0) }
             self.worker.resume()
             self.triggers.begin()
             self.isReady = true
@@ -975,7 +964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if reply.isPrivate { both.forEach(Talks.leaveOut) } // it isn't to be kept as plain text
         state.log += both
     }
-    private func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
+    func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
         fallSilent()
         if let mark = reply.go, let talk = Timeline.talk(of: mark) {
             open(talk)
@@ -1017,7 +1006,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         return true
     }
-    private func answer(_ text: String, _ reply: String) -> Bool {
+    func answer(_ text: String, _ reply: String) -> Bool {
         fallSilent()
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: reply)]
         report(reply)
@@ -1093,7 +1082,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Answering
 
     /// Stops speaking and listening, because something was typed.
-    private func fallSilent() {
+    func fallSilent() {
         looking += 1
         (dictated, state.timeline) = (nil, nil)
         cutShort()
@@ -1110,27 +1099,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Returns false if the request was turned down.
     @discardableResult
-    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil) -> Bool {
+    func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil, read: String? = nil) -> Bool {
         fallSilent()
-        if mayStay, picture == nil, answerHere(text, typed: typed) { return true }
+        found = nil
+        if mayStay, picture == nil, read == nil, answerHere(text, typed: typed) { return true }
         if brain.isFull { // one that was talked over is over
             return refuse(text, typed, Settings.mode.refusal)
         }
-        if brain.provider(for: text).needsInternet, brain.isOffline(), !brain.canStayHere() {
+        if brain.provider(for: text, with: read).needsInternet, brain.isOffline(), !brain.canStayHere() {
             return refuse(text, typed, "I can't reach the internet right now.")
         }
         if !isSilent { speaker.warm() }
         beginAnewIfOld()
         let log = state.log
-        state.log.append(Entry(fromUser: true, text: text, ai: brain.provider(for: text).company))
+        state.log.append(Entry(fromUser: true, text: text, ai: brain.provider(for: text, with: read).company))
         let deep = state.deepNext || Brain.asksForDeepDive(text)
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, data: advice == nil && picture == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil) { [weak self] in self?.handle($0, $1, typed: typed) }
-        (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, read: read, data: advice == nil && picture == nil && read == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil) { [weak self] in self?.handle($0, $1, typed: typed) }
+        (job.screen, job.talk, job.isAboutOutside) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil, read != nil)
         stepAside(from: job, after: 15)
-        if advice == nil, picture == nil { offerSkill(after: text) }
+        if advice == nil, picture == nil, read == nil { offerSkill(after: text) }
         return true
     }
 
@@ -1161,7 +1151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Another conversation may be on screen by the time an answer arrives.
     private func log(_ text: String, for job: Job) {
-        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, ai: job.company)
+        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, isOutside: job.isAboutOutside ? true : nil, ai: job.company)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
             state.log.append(entry)
@@ -1257,9 +1247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// News that nobody asked for. It waits until nothing else is being said.
-    private func tell(_ news: String) {
+    func tell(_ news: String, isLogged: Bool = true) {
         guard !announcements.contains(news) else { return } // three notes in one reply fail for the same reason
-        state.log.append(Entry(fromUser: false, text: news))
+        if isLogged { state.log.append(Entry(fromUser: false, text: news)) }
         announcements.append(news)
         if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil { settle() }
     }
@@ -1271,7 +1261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Nothing left to say: give any waiting news, listen for a reply, or leave.
-    private func settle(after delay: Double = 4) {
+    func settle(after delay: Double = 4) {
         if askForConsent() { return }
         if !rings.isEmpty || !announcements.isEmpty {
             let news = rings.isEmpty ? announcements.removeFirst() : rings.removeFirst()
@@ -1290,7 +1280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         updateStandby()
     }
 
-    private func show(_ phase: Phase, _ caption: String, replacing: Bool = true) {
+    func show(_ phase: Phase, _ caption: String, replacing: Bool = true) {
         hideWork?.cancel()
         state.phase = phase
         if replacing, caption != state.caption { state.captionID += 1 }
@@ -1340,7 +1330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         listener.stop()
         isStopping = true
         if state.phase == .asking, let asked { brain.reply(false, to: asked) }
-        if let job = brain.foreground { brain.cancel(job) }
+        for job in [brain.foreground, rewriting].compactMap({ $0 }) { brain.cancel(job) }
         speaker.stop()
         hide(atOnce: true)
         isStopping = false
@@ -1425,6 +1415,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
+        try readingCheck(CommandLine.arguments[i + 1] + "/vision.json")
+        selectedCheck()
+        try inFrontCheck()
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.
