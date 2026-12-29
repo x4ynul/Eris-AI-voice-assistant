@@ -1562,6 +1562,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try connectionsCheck(CommandLine.arguments[i + 1])
         try useCheck(CommandLine.arguments[i + 1] + "/connect.json")
         try extensionsCheck(CommandLine.arguments[i + 1])
+        try mannerCheck(CommandLine.arguments[i + 1] + "/presence.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

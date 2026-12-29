@@ -2,7 +2,7 @@ import Foundation
 
 /// What Eris knows and how it should treat the user, as one file to take along. The same on the Mac and on Windows.
 struct Portable: Codable {
-    struct Identity: Codable { var assistantName: String?, userName: String?, silentPhrase: String?, pace: Double? }
+    struct Identity: Codable { var assistantName: String?, userName: String?, silentPhrase: String?, pace: Double?, manner: String? }
     var format = "eris-memory"
     var version = 1
     var identity: Identity?
@@ -25,7 +25,7 @@ struct Portable: Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let notes = Memory.all().filter { withPrivate || !$0.isPrivate }.map { note in var note = note; (note.key, note.past) = (nil, []); return note } // the past may hold what the user took out
-        return try encoder.encode(Portable(identity: Identity(assistantName: Settings.assistantName, userName: Settings.userName, silentPhrase: Settings.store.string(forKey: "silentPhrase"), pace: Settings.pace), notes: notes))
+        return try encoder.encode(Portable(identity: Identity(assistantName: Settings.assistantName, userName: Settings.userName, silentPhrase: Settings.store.string(forKey: "silentPhrase"), pace: Settings.pace, manner: Manner.now == .own ? nil : Manner.now.rawValue), notes: notes))
     }
 
     /// Anyone could have written the file, so everything in it is cut to size, and nothing counts as said by the user.
@@ -59,5 +59,6 @@ struct Portable: Codable {
         if let name = identity?.userName.map(Memory.shown).map(Memory.clean), !name.isEmpty { store.set(name, forKey: "userName") }
         if let phrase = identity?.silentPhrase, Silent.allows(WakeWord.words(phrase)) { store.set(phrase, forKey: "silentPhrase") }
         if let pace = identity?.pace { store.set(pace, forKey: "pace") }
+        if let manner = identity?.manner.flatMap(Manner.init), manner != .own { store.set(manner.rawValue, forKey: "manner") } // the user's own text stays out: anyone could have written the file
     }
 }

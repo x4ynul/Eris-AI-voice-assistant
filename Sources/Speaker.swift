@@ -64,7 +64,7 @@ final class Speaker {
         guard isSpeakable(text), !Settings.silentMode else { return leaveOnScreen() }
         utterances += 1
         send(["gen": generation, "text": text.filter { !"*`#".contains($0) },
-              "voice": Settings.voice, "pace": Settings.pace])
+              "voice": Settings.voice, "pace": Settings.speed])
     }
 
     func stop() {
@@ -157,7 +157,7 @@ final class Speaker {
     private var recording: (file: URL, sound: Data)?
     static var kept = URL.applicationSupportDirectory.appending(path: "Eris/sounds")
     static func file(for text: String) -> URL {
-        kept.appending(path: SHA256.hash(data: Data("\(Settings.voice)|\(Settings.pace)|\(text)".utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
+        kept.appending(path: SHA256.hash(data: Data("\(Settings.voice)|\(Settings.speed)|\(text)".utf8)).prefix(12).map { String(format: "%02x", $0) }.joined())
     }
     /// A damaged file could be silent, or very loud.
     static func isSound(_ data: Data) -> Bool {
