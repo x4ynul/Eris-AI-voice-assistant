@@ -68,6 +68,7 @@ struct MicrophonePicker: View {
             if !id.isEmpty, here == nil {
                 Text("“\(name)” isn't connected. Until it is back, I use the microphone that macOS uses.").font(.system(size: 11)).foregroundStyle(warning).fixedSize(horizontal: false, vertical: true)
             }
+            MicrophoneTestRow(test: .shared)
         }
         .onAppear(perform: look)
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in look() }

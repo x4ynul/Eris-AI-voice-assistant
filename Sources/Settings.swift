@@ -34,7 +34,7 @@ enum Settings {
     /// The best one that fits into this Mac's memory next to everything else.
     static let localModel = ProcessInfo.processInfo.physicalMemory >= 16 << 30 ? "gpt-oss:20b" : "qwen3:4b"
     static let defaults: [String: Any] = [
-        "onboarded": false, "assistantName": "Eris", "userName": "",
+        "onboarded": false, "tourOpen": false, "tourDone": [String](), "assistantName": "Eris", "userName": "",
         "voice": "lily", "voiceName": "", "pace": 1.05, "manner": Manner.butler.rawValue, "ownManner": "", "pronunciations": [String: String](),
         "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": localModel, "backup": "", "keepPrivate": true,
         "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",

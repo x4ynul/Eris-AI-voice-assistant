@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, fileindex, find, health, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, helping, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -538,7 +538,8 @@ class SettingsPanel(Glass):
         def changed():
             explained.setText(settings.mode()["note"])
             app.keep_ready()
-        power.stack("Mode", self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed))
+        self.modes = self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed)
+        power.stack("Mode", self.modes)
         explained = power.note(settings.mode()["note"])
         def sounds():
             own.setVisible(manner.now() == "own")
@@ -552,7 +553,8 @@ class SettingsPanel(Glass):
         voice.column.addWidget(VoicePicker(app))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
         from pronunciationcard import PronunciationCard  # it needs this module
-        return self._page(names, power, sound, voice, PronunciationCard())
+        from helpcard import HelpRows  # it needs this module
+        return self._page(names, power, sound, voice, PronunciationCard(), HelpRows(app))
 
     def _read_login(self):
         self.login.blockSignals(True)
@@ -629,7 +631,8 @@ class SettingsPanel(Glass):
                 settings.put("backup", "")
             empty(others)
             others.addWidget(self._choice("If it can't answer", "backup", [("", "Any other"), ("none", "None"), *((p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS if p != chosen and ai.is_set_up(p))]))
-        brain.column.addWidget(self._choice("AI", "provider", [(p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS], lambda: (show(), status.check())))
+        which = self._choice("AI", "provider", [(p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS], lambda: (show(), status.check()))
+        brain.column.addWidget(which)
         brain.row("Status", status)
         model_label = text("Model")
         brain.column.addWidget(model_label)
@@ -665,7 +668,12 @@ class SettingsPanel(Glass):
             notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "
                        "and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
         show()
-        return self._page(brain, special, used, rivals, diary, notes)
+
+        def suited():
+            which.buttons[list(ai.PROVIDERS).index(settings.get("provider"))].setChecked(True)
+            self.modes.buttons[list(settings.MODES).index(settings.get("mode"))].setChecked(True)
+        from suitedcard import SuitedCard  # it needs this module
+        return self._page(SuitedCard(app, suited), brain, special, used, rivals, diary, notes)
 
     def show_private(self):
         """It can also be switched by voice and from the menu."""
@@ -838,6 +846,9 @@ class ConversationPanel(Glass):
         self.saved.toggled.connect(self._show_saved)
         self.title = heading("Conversation")
         outer.addLayout(row(self.title, self.saved, self.new))
+        from helpcard import HelpCard  # it needs this module
+        self.help = HelpCard(app)
+        outer.addWidget(self.help)
         inside = QWidget()
         inside.setObjectName("clear")
         self.lines = column(inside, 14, (0, 4, 6, 8))
@@ -858,6 +869,7 @@ class ConversationPanel(Glass):
         self.title.setText("Saved conversations" if on else "Conversation")
         self.area.setVisible(not on)
         self.talks.setVisible(on)
+        self.help.setVisible(not on and bool(helping.is_checking or settings.get("tourOpen")))
         self.hint.setVisible(not on and not self._said)
 
     def _refresh(self):
@@ -1162,6 +1174,12 @@ class Onboarding(QWidget):
         left.addStretch()
         left.addWidget(orb, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addWidget(big, 0, Qt.AlignmentFlag.AlignHCenter)
+        left.addSpacing(14)
+        choices = {}
+        from suitedcard import SuitedCard  # it needs this module
+        suited = SuitedCard(app, lambda: settings.get("provider") in choices and choices[settings.get("provider")].setChecked(True), is_first=True)
+        suited.setFixedWidth(380)
+        left.addWidget(suited, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addStretch()
 
         panel = Glass()
@@ -1185,7 +1203,8 @@ class Onboarding(QWidget):
                 continue  # it needs an address, which has its place in the settings
             choice = self.Choice(title, detail)
             choice.setChecked(settings.get("provider") == provider)
-            choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check()))
+            choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check(), suited.show_advice()))
+            choices[provider] = choice
             lines.addWidget(choice)
         lines.addLayout(row("Status", status))
         lines.addSpacing(8)
@@ -1324,6 +1343,7 @@ class MainWindow(QMainWindow):
         if self.stage:
             self.private_button.setChecked(privacy.is_on)
             self.settings_panel.show_private()
+            helping.on_change()  # the tour ticks nothing off then
             self.rename()
 
     def _back_to_orb(self):

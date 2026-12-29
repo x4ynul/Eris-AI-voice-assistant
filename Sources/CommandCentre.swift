@@ -339,6 +339,7 @@ private struct ConversationPanel: View {
                 .accessibilityLabel("New conversation")
                 .disabled(state.log.isEmpty)
             }
+            if !showsTalks { HelpCards(state: state) }
             if showsTalks {
                 TalkList(state: state) {
                     actions.open($0)
