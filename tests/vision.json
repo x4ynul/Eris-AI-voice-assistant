@@ -1,2 +1,73 @@
 {
+  "front": {
+    "yes": {
+      "Eris, explain what I selected": "answer selection",
+      "Explain the selected text in simple words": "answer selection",
+      "Please summarise the selection": "answer selection",
+      "What does the text I've selected mean?": "answer selection",
+      "What does the highlighted sentence mean?": "answer selection",
+      "Translate the selection into German": "rewrite selection",
+      "Can you translate what I've highlighted to French, please?": "rewrite selection",
+      "Shorten the selected text": "rewrite selection",
+      "Fix the spelling of this selection": "rewrite selection",
+      "Correct the grammar and spelling in the selected paragraph": "rewrite selection",
+      "Check the selected text for typos": "rewrite selection",
+      "Make the selected text more polite": "rewrite selection",
+      "Rewrite the selection in a friendly tone": "rewrite selection",
+      "Read me the selected text": "say selection",
+      "What have I selected?": "say selection",
+      "What's on my clipboard?": "say clipboard",
+      "Eris, what is in the clipboard": "say clipboard",
+      "What did I just copy?": "say clipboard",
+      "Translate what I copied": "rewrite clipboard",
+      "Translate my clipboard into Spanish": "rewrite clipboard",
+      "Explain what I just copied": "answer clipboard",
+      "Summarize the text I copied": "answer clipboard",
+      "Copy that": "copy answer",
+      "Copy your last answer to the clipboard": "copy answer",
+      "Put that on my clipboard, please": "copy answer",
+      "Copy the text in this window": "copy window",
+      "Copy all the text on my screen": "copy window",
+      "What does ~/Desktop/Receipt 3.png say?": "say picture ~/Desktop/Receipt 3.png",
+      "What does the picture receipt say?": "say picture receipt",
+      "Eris, read me the text in scan.jpg": "say picture scan.jpg",
+      "What does the photo menu dot jpeg say": "say picture menu.jpeg",
+      "Copy the text from the screenshot \"Error 1.png\"": "copy picture Error 1.png",
+      "Translate the text in menu.heic into English": "rewrite picture menu.heic",
+      "Summarise the text in letter.png": "answer picture letter.png",
+      "What does this error mean?": "error",
+      "Eris, why am I getting this error?": "error",
+      "How do I fix this error": "error",
+      "Explain this error message to me": "error",
+      "What does that error mean?": "error?",
+      "Why does it say that?": "error?",
+      "Show me where": "show",
+      "Show me where the error is": "show",
+      "Where is it on the screen?": "show"
+    },
+    "no": [
+      "Explain natural selection", "Explain the selection of the jury", "Translate this", "Translate that into German", "Translate this into French: good morning",
+      "Shorten the selected text and send it to Anna", "Save the selected text as a file", "Make a selection of songs", "Shorten your answer", "Fix the spelling", "Select the first line",
+      "Clear the clipboard", "What is a clipboard?", "Buy a clipboard", "Translate the selection into a pdf", "Copy that file to my desktop", "Copy the folder", "Copy this", "Copy that and paste it into Notes",
+      "What did I copy yesterday?", "Copy the text in chapter two", "What does the picture say?", "What does the picture on the wall say?", "What does the sign say", "Delete receipt.png", "Open scan.jpg",
+      "What does that mean?", "What does error 404 mean?", "Why does he say that?", "Why did it say that yesterday?", "Show me where Lisbon is", "Where is my phone?", "Where are you?", "Show me the way",
+      "Explain the selected text\nand this one", "Don't translate the selected text", "What does this mean", "Is there an error in my code?"
+    ],
+    "look": [
+      "Look at this error and tell me how to fix it", "Translate this text into French", "Summarise this page", "What does this picture say", "Fix this paragraph", "What's wrong with this error?", "What's on my screen?", "Explain this window", "What does this message mean?"
+    ],
+    "hidden": {
+      "New Incognito Tab - Google Chrome (Incognito)": true, "[InPrivate] - Shop - Microsoft\u200b Edge": true, "Shop — Mozilla Firefox Private Browsing": true, "Shop — Private Browsing": true, "Shop - Brave (Private)": true,
+      "What is incognito mode? - Google Chrome": false, "Private browsing explained - Safari": false, "Private letters": false, "": false
+    },
+    "faults": [
+      {"pieces": [["Shop", false], ["The disk is full.", true], ["Error 28: nothing was saved.", true]], "found": ["The disk is full.\nError 28: nothing was saved.", 2, 0]},
+      {"pieces": [["Do you want to save?", true]], "found": ["Do you want to save?", 0, 0]},
+      {"pieces": [["Settings", false], ["The password is invalid.", false], ["Connection failed", false]], "found": ["Connection failed", 2, 0]},
+      {"pieces": [["$ make\ncc a.c\na.c:3: error: expected ';'\n  int x\n        ^\n1 warning\nmake: stopped\nend", false]], "found": ["$ make\ncc a.c\na.c:3: error: expected ';'\n  int x\n        ^\n1 warning\nmake: stopped", 0, 2]},
+      {"pieces": [["Build succeeded, 0 errors", false], ["We couldn’t load the page", false]], "found": ["We couldn’t load the page", 1, 0]},
+      {"pieces": [["Hello", false], ["All good, no problems", false]], "found": null},
+      {"pieces": [], "found": null}
+    ]
+  }
 }

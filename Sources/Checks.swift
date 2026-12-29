@@ -673,7 +673,7 @@ func interruptionCheck() {
 
 /// Which requests send a picture of the front window. It has to be clear that the user wants that.
 func lookCheck() {
-    for yes in ["Eris, look at this", "Look at this error and tell me how to fix it", "What's on my screen?", "What am I looking at", "Can you see this?", "Summarise this page", "What does this error mean?", "Look at my screen", "Translate this email please", "What's wrong with this code", "Look at this, what is it?", "Is this email a scam?", "Summarise the page I'm on", "Translate this text into French"] {
+    for yes in ["Eris, look at this", "Look at this error and tell me how to fix it", "What's on my screen?", "What am I looking at", "Can you see this?", "Summarise this page", "What does this message mean?", "Look at my screen", "Translate this email please", "What's wrong with this code", "Look at this, what is it?", "Is this email a scam?", "Summarise the page I'm on", "Translate this text into French"] {
         precondition(Look.isAsked(yes, name: "Eris", learned: []), yes)
     }
     for no in ["Explain this", "Look at that restaurant in Leeds we talked about", "What is this song", "Look at the weather", "Look at the file on my desktop", "Read this", "What does photosynthesis mean", "Open the page", "Look up this address", "Summarise the news", "Turn off my screen", "What does that mean?", "What does this mean?", "Don't look at my screen", "Do you see what I'm saying?", "Translate this text into French: good morning", "Look at that website we talked about", "Is there a crack on my screen?", "Describe this picture you made", "Explain this table tennis rule", "Remind me to look at that", "Can you see this working?"] {

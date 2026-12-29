@@ -1,6 +1,6 @@
 """“Look at this”: one picture of the window in front, taken only when the user asks for it. It is never written to a file."""
 import base64, os, re, subprocess, sys
-import privacy, wakeword
+import privacy, reading, wakeword
 import provider as ai
 
 _THING = r"(?:page|window|screen|tab|error|error message|message|email|article|document|spreadsheet|pdf|picture|photo|image|chart|graph|table|form|website|site|code|dialog|text|paragraph|slide)"
@@ -26,7 +26,7 @@ def is_asked(text, name=None, learned=None):
     if re.search(r":\s+\S|\n\s*\S", text) or len(said.split()) > 20 or re.search(
             r"\b(don t|dont|do not|not|never|stop|remind|remember|why did|did|you made|you just|we|he|she|they|yesterday|earlier)\b", said):
         return False
-    return bool(_ASKS.match(said))
+    return bool(_ASKS.match(said)) and not reading.wish(text, name, learned)  # those have a way of their own
 
 
 def is_private(*texts):
@@ -123,7 +123,7 @@ def note(picture, provider):
 def check():
     assert "Total 5" in note((b"x", "Shop", "Total 5"), "local") and "Total 5" not in note((b"x", "Shop", "Total 5"), "claude") and "Say so" in note((b"x", "Shop", None), "local")
     asked = lambda text: is_asked(text, "Eris", [])
-    for yes in ["Eris, look at this", "Look at this error and tell me how to fix it", "What's on my screen?", "What am I looking at", "Can you see this?", "Summarise this page", "What does this error mean?",
+    for yes in ["Eris, look at this", "Look at this error and tell me how to fix it", "What's on my screen?", "What am I looking at", "Can you see this?", "Summarise this page", "What does this message mean?",
                 "Translate this email please", "What's wrong with this code", "Look at this, what is it?", "Is this email a scam?", "Summarise the page I'm on", "Translate this text into French"]:
         assert asked(yes), yes
     for no in ["Explain this", "Look at that restaurant in Leeds we talked about", "What is this song", "Look at the file on my desktop", "Read this", "Open the page", "Summarise the news", "Turn off my screen",
