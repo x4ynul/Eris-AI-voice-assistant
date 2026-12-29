@@ -39,7 +39,7 @@ enum Settings {
         "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": localModel, "backup": "", "keepPrivate": true,
         "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
-        "microphone": "", "microphoneName": "", "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
+        "microphone": "", "microphoneName": "", "language": "", "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
         "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false, "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
@@ -96,6 +96,8 @@ enum Settings {
     /// The chosen one, or empty for the one macOS uses.
     static var microphone: String { string("microphone") }
     static var microphoneName: String { string("microphoneName") }
+    /// The language that is listened for, such as "fr-FR", or empty for English.
+    static var language: String { string("language") }
     static var wakeWord: Bool { store.bool(forKey: "wakeWord") }
     /// Whether calling the name, or "stop", works while it is talking. Needs the wake word.
     static var interrupt: Bool { store.bool(forKey: "interrupt") }

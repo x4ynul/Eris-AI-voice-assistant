@@ -429,6 +429,7 @@ final class Brain {
         if let advice = request.advice {
             context.append(advice)
         }
+        if let language = Languages.note(for: prompt) { context.append(language) }
         // Only for what the user asks for: not in a skill, not in a private session, and not beside steps in a window.
         if job.parent == nil, !job.inPrivate, job.window == nil, request.advice == nil {
             job.offers = Use.fitting(prompt, in: Use.offers())

@@ -11,6 +11,7 @@ class MicrophoneCard(Card):
         self.choice = Button("Microphone", self._open)
         self.row("Microphone", self.choice)
         self.hint = self.note("")
+        self.note("I listen for English only: the speech recognition I use on Windows knows no other language. You can type in others.")
         self._show()
 
     def _all(self):

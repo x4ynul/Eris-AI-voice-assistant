@@ -1565,6 +1565,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try extensionsCheck(CommandLine.arguments[i + 1])
         try voiceCheck(CommandLine.arguments[i + 1] + "/presence.json")
         microphoneCheck()
+        languageCheck()
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

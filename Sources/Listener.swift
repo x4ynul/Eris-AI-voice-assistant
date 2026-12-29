@@ -33,7 +33,7 @@ enum Interruption {
     private static let fillers: Set<String> = ["ok", "okay", "no", "please", "wait", "hey", "oh", "just", "now", "right", "alright", "thanks", "stop", "can", "you"]
 
     /// The place of the first word that was meant for the assistant, or nil.
-    static func start(in text: String, while saying: String, isFinal: Bool = false, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> Int? {
+    static func start(in text: String, while saying: String, isFinal: Bool = false, name: String = Settings.assistantName, learned: [String] = Settings.heardAs, stops others: [String] = Languages.stops()) -> Int? {
         let shown = text.split(separator: " ").map(String.init), heard = shown.map(WakeWord.words), own = WakeWord.words(saying), ownWords = Set(own.split(separator: " ").map(String.init))
         /// Where the user's own words begin: after the last two words in a row that the assistant said.
         func opening(before end: Int) -> Int {
@@ -49,7 +49,7 @@ enum Interruption {
             if WakeWord.corrected(text, name: name, learned: learned) != text { return 0 }
         }
         // "Stop" alone is enough, but "the next bus stop" and "they didn't stop" are not for the assistant.
-        for stop in stops.sorted(by: { $0.count > $1.count }) where !" \(own) ".contains(" \(stop) ") {
+        for stop in (stops + others).sorted(by: { $0.count > $1.count }) where !" \(own) ".contains(" \(stop) ") {
             let end = heard.count - stop.split(separator: " ").count
             if end >= 0, heard[end...].joined(separator: " ") == stop, heard[opening(before: end)..<end].allSatisfy(fillers.contains) { return end }
         }
@@ -154,10 +154,10 @@ enum Halt: Equatable {
     case everything // stop all work, also in the background
     case cancel(String) // give up on a task; the words say which, or are empty for the latest
 
-    init?(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) {
+    init?(_ text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs, stops: [String] = Languages.stops()) {
         func without(_ fillers: [String], _ words: [String]) -> [String] { words.filter { !fillers.contains($0) } }
         let said = without(["please", "hey", "ok", "okay", "just", "now"], WakeWord.remainder(of: text, name: name, learned: learned).split(separator: " ").map(String.init))
-        if said.joined(separator: " ").contains(#/^((wait|no|can you|could you|i said) )*((stop|abort|halt)( (it|working|right|here|stop|abort))*|(stop|abort|cancel|end|kill)( doing)? (everything|it all|all)( (of|the|my|it|that|them|this|tasks?|jobs?|work|background|running|you re doing|you are doing|in|right))*)$/#) {
+        if stops.contains(said.joined(separator: " ")) || said.joined(separator: " ").contains(#/^((wait|no|can you|could you|i said) )*((stop|abort|halt)( (it|working|right|here|stop|abort))*|(stop|abort|cancel|end|kill)( doing)? (everything|it all|all)( (of|the|my|it|that|them|this|tasks?|jobs?|work|background|running|you re doing|you are doing|in|right))*)$/#) {
             self = .everything
         } else if ["stop talking", "be quiet", "quiet", "shush", "shut up", "enough", "that enough", "thats enough", "never mind", "nevermind",
             "forget it", "stop speaking", "hold on", "wait"].contains(said.joined(separator: " ")) {
@@ -186,8 +186,17 @@ final class Listener {
     private let preparing = DispatchQueue(label: "echo cancelling")
     private var attempt = 0 // changes when a microphone that is still being opened is no longer wanted
     /// The user's own kind of English if this Mac can recognise it, so that an Indian or British accent is not taken for a mumbling American.
-    private let recognizer = Locale.preferredLanguages.filter { $0.hasPrefix("en") }.lazy
+    private let english = Locale.preferredLanguages.filter { $0.hasPrefix("en") }.lazy
         .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }.first { $0.supportsOnDeviceRecognition } ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    /// The one for the chosen language. Without it, it is looked for again after a minute: macOS may still be loading it.
+    private var other: (language: String, recognizer: SFSpeechRecognizer?, at: Date)?
+    private var recognizer: SFSpeechRecognizer? {
+        let language = Settings.language
+        guard !language.isEmpty else { return english }
+        if let other, other.language == language, other.recognizer != nil || -other.at.timeIntervalSinceNow < 60 { return other.recognizer ?? english }
+        other = (language, Languages.recognizer(for: language), Date())
+        return other?.recognizer ?? english
+    }
     private var mode = Mode.off
     private var hasTap = false
     private var microphone: AudioDeviceID? // the one that is open, if it isn't the one macOS uses
@@ -454,7 +463,7 @@ final class Listener {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.addsPunctuation = true
         request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
-        request.contextualStrings = [Settings.assistantName, "Hey \(Settings.assistantName)", Settings.silentPhrase, "\(Settings.assistantName), \(Settings.silentPhrase)"]
+        request.contextualStrings = [Settings.assistantName, "Hey \(Settings.assistantName)", Settings.silentPhrase, "\(Settings.assistantName), \(Settings.silentPhrase)"] + Languages.stops()
         missed.forEach(request.append)
         unheard = 0
         self.request = request
