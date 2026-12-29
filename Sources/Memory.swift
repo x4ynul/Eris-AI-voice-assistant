@@ -118,7 +118,7 @@ enum Memory {
     // MARK: The database
 
     private static var database: Database?
-    private static var isFailing = false // the user has been told
+    private(set) static var isFailing = false // the user has been told
 
     private static func open() throws -> Database {
         if let database { return database }
@@ -328,6 +328,8 @@ enum Memory {
         }
     }
     private static var batch: Batch?
+    /// The note that a new one of this name would go into.
+    static func finder() -> (String) -> Note? { all().reduce(into: Batch()) { $0.add($1) }.find }
     /// Returns how many could not be saved.
     static func add(_ new: [Note]) -> Int {
         batch = all().reduce(into: Batch()) { $0.add($1) }

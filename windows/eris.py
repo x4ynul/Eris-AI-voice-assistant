@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
+import activity, ahead, backup, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -127,6 +127,7 @@ def self_check():
     compare.check()
     memory.check()
     portable.check()
+    backup.check()
     brainview.check()
     for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch, overview, projects, wave):
         part.check()
@@ -2067,6 +2068,7 @@ if __name__ == "__main__":
             suited.check_shared(shared / "interface.json")
             palette.check_shared(shared / "interface.json")
             reach.check_shared(shared / "interface.json")
+            backup.check_shared(shared)
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

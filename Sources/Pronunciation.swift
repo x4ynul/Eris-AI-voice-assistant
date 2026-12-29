@@ -84,12 +84,15 @@ enum Pronunciation {
 
     // MARK: Changing
 
+    static func problem(_ word: String, _ sound: String) -> String? {
+        guard word.contains(where: { $0.isLetter || $0.isNumber }), word.count <= 40, sound.count <= 60 else { return "That is too long, or not a word." }
+        return sound.contains(where: \.isLetter) && isSpeakable(sound) ? nil : "Write how it sounds in English letters. My voice knows no others."
+    }
     /// What is wrong, or nil.
     static func add(_ word: String, as sound: String) -> String? {
         func clean(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         let word = clean(word), sound = clean(sound)
-        guard word.contains(where: { $0.isLetter || $0.isNumber }), word.count <= 40, sound.count <= 60 else { return "That is too long, or not a word." }
-        guard sound.contains(where: \.isLetter), isSpeakable(sound) else { return "Write how it sounds in English letters. My voice knows no others." }
+        if let problem = problem(word, sound) { return problem }
         var list = all
         if let old = list.keys.first(where: { $0.lowercased() == word.lowercased() }) { list[old] = nil }
         guard list.count < most else { return "I know \(most) words already. Remove one in the settings first, under Voice." }

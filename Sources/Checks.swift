@@ -245,6 +245,7 @@ func selfCheck() {
     privateNoteCheck()
     tidyCheck()
     portableCheck()
+    backupCheck()
     scheduleCheck()
     forgeCheck()
     workerCheck()

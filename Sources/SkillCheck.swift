@@ -1,7 +1,7 @@
 import AppKit
 
 /// Gives the skills an empty place of their own: nothing here may reach the user's.
-private func withEmptyForge(_ work: (URL) throws -> Void) rethrows {
+func withEmptyForge(_ work: (URL) throws -> Void) rethrows {
     let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Forge.file, Forge.onChange, Forge.onFailure)
     try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     (Forge.file, Forge.onChange, Activity.isChecking) = (place.appending(path: "forge.db"), {}, true)

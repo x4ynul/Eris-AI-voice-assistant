@@ -695,6 +695,7 @@ class SettingsPanel(Glass):
         self.private.blockSignals(False)
 
     def _privacy(self):
+        from backupcard import BackupCard  # it needs window.py
         session, saved, app = Card(), Card(), self.app
         self.private = Switch("", "Private session", app.set_private)
         self.show_private()
@@ -721,7 +722,7 @@ class SettingsPanel(Glass):
         show()
         saved.note("Deleting a conversation also deletes the copy that Claude Code keeps. For conversations from before version 1.2.3 Eris doesn't know which one that is; "
                    "Claude Code removes those itself, normally after 30 days.")
-        return self._page(session, saved, ExcludedApps(), IndexedFolders(app), GrantList(app))
+        return self._page(session, saved, ExcludedApps(), IndexedFolders(app), GrantList(app), BackupCard(app))
 
     def _show_files(self):
         if sys.platform == "win32":

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// Gives the notes an empty place of their own while `work` runs. The self-check runs in the user's account, so nothing in here may reach their notes, keychain or list of activity.
-private func withEmptyMemory(_ work: (URL) throws -> Void) rethrows {
+func withEmptyMemory(_ work: (URL) throws -> Void) rethrows {
     let place = URL.temporaryDirectory.appending(path: "eris-check-\(UUID().uuidString)"), real = (Memory.folder, Memory.file, Vault.key)
     (Memory.folder, Memory.file, Vault.key) = (place.appending(path: "none"), place.appending(path: "memory.db"), SymmetricKey(size: .bits256))
     UserDefaults.standard.setVolatileDomain(["remember": true], forName: UserDefaults.argumentDomain)

@@ -101,14 +101,20 @@ def reply(text):
 
 # Changing
 
-def add(word, sound):
-    """What is wrong, or None."""
+def problem(word, sound):
     from speaker import is_speakable
-    word, sound = " ".join(word.split()), " ".join(sound.split())
     if not any(c.isalnum() for c in word) or len(word) > 40 or len(sound) > 60:
         return "That is too long, or not a word."
     if not any(c.isalpha() for c in sound) or not is_speakable(sound):
         return "Write how it sounds in English letters. My voice knows no others."
+    return None
+
+
+def add(word, sound):
+    """What is wrong, or None."""
+    word, sound = " ".join(word.split()), " ".join(sound.split())
+    if wrong := problem(word, sound):
+        return wrong
     kept = {one: how for one, how in everything().items() if one.lower() != word.lower()}
     if len(kept) >= MOST:
         return f"I know {MOST} words already. Remove one in the settings first, under Voice."
