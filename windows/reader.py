@@ -83,7 +83,8 @@ class _Zip:
             self._zip = zipfile.ZipFile(file)
         except (zipfile.BadZipFile, NotImplementedError, struct.error, ValueError, OSError):
             raise Trouble(_DAMAGED) from None
-        self.names, self._room = set(self._zip.namelist()), UNPACKED
+        self.names, self._room, parts = set(self._zip.namelist()), UNPACKED, self._zip.infolist()
+        self.is_odd = len(parts) != len(self.names) or any(one.external_attr >> 28 == 0xA or one.orig_filename != one.filename for one in parts)  # a link, a name twice, or one that hides something
         if any(one.flag_bits & 1 for one in self._zip.infolist()):
             raise Trouble("it needs a password")
 

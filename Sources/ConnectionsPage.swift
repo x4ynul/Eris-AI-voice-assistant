@@ -12,6 +12,7 @@ struct ConnectionsPage: View {
             }
             ForEach(all) { one in card { ConnectionRow(state: state, one: one) } }
             card { NewConnection() }
+            card { ExtensionsCard() }
         }
         .onReceive(NotificationCenter.default.publisher(for: Use.changed)) { _ in all = Connections.all }
     }
@@ -89,7 +90,7 @@ struct ConnectionRow: View {
         if Use.isApproved(one) {
             if !one.tools.isEmpty { note("The names and descriptions come from \(Elements.clean(one.name, 60)) itself. A tool is off until you switch it on, and again when it changes. I ask before each use and show what is sent, unless you allowed that tool for longer.") }
             ForEach(one.tools) { tool in ToolRow(state: state, offer: Use.Offer(connection: one, tool: tool)) { problem = $0 } }
-            note(Connections.words(one)).textSelection(.enabled)
+            note(Connections.words(one) + (one.keyName.isEmpty ? "" : "\nWhile it runs, other programs on this Mac can read its key.")).textSelection(.enabled)
             HStack {
                 SecureField(hasKey ? "A key is saved" : "Key, if it needs one", text: $key).textFieldStyle(.plain).onSubmit(save).accessibilityLabel("Key for \(Elements.clean(one.name, 60))")
                 if !key.isEmpty { Chip(title: "Save", action: save) } else if hasKey { Chip(title: "Remove key") { set(nil) } }
@@ -208,7 +209,7 @@ struct NewConnection: View {
             }
             if !problem.isEmpty { note(problem, warning) }
             Chip(title: "Add", action: add)
-            note("Nothing starts yet: first you see word for word what it does. " + (isProgram ? "I don't download or install programs. It runs in a box, apart from your files." : "The key stays in your keychain and only goes to this address. Services where you have to sign in with a browser don't work yet."))
+            note("Nothing starts yet: first you see word for word what it does. " + (isProgram ? "I don't download or install programs. It runs in a box, apart from your files. While it runs, other programs on this Mac can read its key." : "The key stays in your keychain and only goes to this address. Services where you have to sign in with a browser don't work yet."))
         }
     }
 

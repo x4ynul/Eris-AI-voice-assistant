@@ -1,0 +1,8 @@
+{
+  "format": "eris-skill",
+  "version": 1,
+  "name": "File Markdown downloads",
+  "description": "Moves new Markdown files from Downloads into the inbox of your vault.",
+  "event": { "file": "~/Downloads", "ending": "md" },
+  "steps": [{ "move": "{{file}}", "to": "{{vault}}/Inbox" }]
+}

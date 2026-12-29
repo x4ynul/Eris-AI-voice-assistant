@@ -134,7 +134,7 @@ enum Connections {
         case .address(let url): return "Sends what you ask for, and your key if you enter one, to:\n\(url)"
         case .program(let command, let arguments, let folder):
             func quoted(_ word: String) -> String { word.wholeMatch(of: #/[A-Za-z0-9_@%+=:,.\/\-]+/#) != nil ? word : "'" + word.replacing("'", with: "'\\''") + "'" }
-            return "Runs this on your Mac:\n\(([command] + arguments).map(quoted).joined(separator: " "))\nIt can read and change \(folder.isEmpty ? "only a folder of its own" : "a folder of its own, and:\n\(folder)")\n"
+            return "Runs this on your Mac:\n\(([command] + arguments).map(quoted).joined(separator: " "))\nIt can read and change \(folder.isEmpty ? "only a folder of its own" : "a folder of its own, and:\n\(folder)")\(folder.isEmpty ? "." : "")\n"
                 + (connection.mayUseNetwork ? "It may use the internet." : "It can't use the internet.")
         }
     }
@@ -299,7 +299,7 @@ enum Connections {
             var given = ["HOME": own.path, "TMPDIR": own.path + "/tmp", "PATH": (program as NSString).deletingLastPathComponent + ":" + paths, "LANG": "en_US.UTF-8"]
             // shortcut: programs of the same user can read these variables while it runs, and no box of macOS keeps them from it. Servers know no other way to get a key.
             if let key, !connection.keyName.isEmpty { given[connection.keyName] = key }
-            let words = Guard.box([program] + arguments, folders: [own.path] + (folder.isEmpty ? [] : [folder]), files: ([program] + arguments).filter { $0.hasPrefix("/") && !Guard.isSecret(Guard.full($0)) }, mayUseNetwork: connection.mayUseNetwork)
+            let words = Guard.box([program] + arguments, folders: [own.path] + (folder.isEmpty ? [] : [folder]), files: ([program] + arguments).filter { $0.hasPrefix("/") && !Guard.isSecret(Guard.full($0)) }, readOnly: connection.extension.isEmpty ? [] : [Extension.home(of: connection.extension).path], mayUseNetwork: connection.mayUseNetwork)
             wire = try Mcp.ProgramWire(words, environment: given, folder: folder.isEmpty ? own : URL(fileURLWithPath: folder))
         }
         let client = Mcp(wire)

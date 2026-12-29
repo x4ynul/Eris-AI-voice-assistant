@@ -36,7 +36,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
 | Vision | `Look`, `Reading` (the sentences, and what counts as an error), `InFront`, `Selected` (and the clipboard), `Fault` (and the mark on the screen), `FileIndex`, `Find`, `Reader` (files) | `look.py`, `reading.py`, `infront.py`, `selected.py`, `fault.py`, `mark.py`, `fileindex.py`, `find.py`, `reader.py` |
-| Connect | `Diary` (calendar and email, read only), `Connections` (what the user connected, keys, health), `Mcp` (the protocol) | `diary.py` (Outlook), `connections.py`, `mcp.py` |
+| Connect | `Diary` (calendar and email, read only), `Connections` (what the user connected, keys, health), `Mcp` (the protocol), `Use` (tools in a conversation), `ConnectionsPage`, `Extension` (the form), `Extensions` (what is installed), `ExtensionsCard` | `diary.py` (Outlook), `connections.py`, `mcp.py`, `use.py`, `connectionspage.py`, `extension.py`, `extensions.py`, `extensionscard.py` |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
 | Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
 
@@ -51,6 +51,7 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Skills with their last 20 versions, and work that is not finished (SQLite) | `~/Library/Application Support/Eris/forge.db` | `%LOCALAPPDATA%\Eris\forge.db` |
 | Workspaces (50), decisions and bookmarks (500 each) (SQLite) | `~/Library/Application Support/Eris/chronos.db` | `%LOCALAPPDATA%\Eris\chronos.db` |
 | Names, dates and words of the files in folders the user chose (SQLite, 20,000 files), off until then | `~/Library/Application Support/Eris/files.db` | `%LOCALAPPDATA%\Eris\files.db` |
+| Files of the extensions, and what the user filled in for them | `~/Library/Application Support/Eris/extensions` | `%LOCALAPPDATA%\Eris\extensions` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | Connections (20), with their tools and what was approved, without keys | `~/Library/Application Support/Eris/connections.json` | `%LOCALAPPDATA%\Eris\connections.json` |
@@ -104,3 +105,5 @@ All of it is plain text that only the user's account can reach. Only private not
 31. **Eris itself talks to connections, not the AI** (phase 7). So every AI can use them, and each step goes through `Guard`. MCP inside Claude and Codex stays off. The client is our own, without a package.
 32. **A connection is approved word for word, a tool as it was seen** (phase 7). The approval belongs to the exact command or address, a tool's to all that the server said about it. If either changes, it is off again.
 33. **A program of a connection has a smaller box than a command** (phase 7). It may use the internet if the user allows it, so it reads nothing of the user's but the files it was started with and one folder that the user names. Its key reaches it as an environment variable, because servers know no other way. Other programs of the same user can read that while it runs. A key for an address never leaves Eris except to that address.
+34. **An extension is data, and has to name what it uses** (phase 7). It can bring skills and connections, never code that runs inside Eris. What it uses and doesn't name is refused, and so is what it names and doesn't use, so the list the user sees is neither short nor padded. The one OK approves each skill and connection through the approval these have anyway. Nothing is unpacked before all names have been checked: the files are read into memory first.
+35. **No store** (phase 7). The reviewed extensions come along with Eris, in `extensions/`. A list that Eris would load from the internet could change after the review.

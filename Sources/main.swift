@@ -1561,7 +1561,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try filesCheck(CommandLine.arguments[i + 1] + "/vision.json")
         try connectionsCheck(CommandLine.arguments[i + 1])
         try useCheck(CommandLine.arguments[i + 1] + "/connect.json")
+        try extensionsCheck(CommandLine.arguments[i + 1])
     }
+} else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
+    exit(Extension.check(CommandLine.arguments[i + 1]))
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.
     let listener = Listener()

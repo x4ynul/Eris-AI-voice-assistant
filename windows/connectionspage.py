@@ -44,6 +44,8 @@ class ConnectionsPage(QWidget):
         self.list = column(spacing=12)
         lines.addLayout(self.list)
         lines.addWidget(NewConnection())
+        from extensionscard import ExtensionsCard  # it needs window.py
+        lines.addWidget(ExtensionsCard())
         use.on_change = self.refresh
         self._grants = permissions.valid()
         app.state.changed.connect(self._look_at_grants)
@@ -139,7 +141,7 @@ class ConnectionCard(Card):
                       "I ask before each use and show what is sent, unless you allowed that tool for longer.")
         for tool in one.tools:
             self._tool(tool)
-        self.note(connections.words(one))
+        self.note(connections.words(one) + ("\nWhile it runs, other programs on this PC can read its key." if one.key_name else ""))
         self.key, has_key = _line("", f"Key for {self.name}", is_key=True), connections.has_key(one.id)
         self.key.setPlaceholderText("A key is saved" if has_key else "Key, if it needs one")
         self.key.returnPressed.connect(self._save)
@@ -254,7 +256,7 @@ class NewConnection(Card):
         self.place.setText(self.folder or "It sees only a folder of its own")
         self.problem.setVisible(bool(self.problem.text()))
         self.hint.setText("Nothing starts yet: first you see word for word what it does. " + (
-            "I don't download or install programs." if self.is_program
+            "I don't download or install programs. It runs in a box, apart from your files. While it runs, other programs on this PC can read its key." if self.is_program
             else "Windows seals the key, and it only goes to this address. Services where you have to sign in with a browser don't work yet."))
 
     def _pick(self):

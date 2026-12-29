@@ -826,7 +826,7 @@ def holds_secrets(text):
     text = _folded(re.sub(ANSWER + "$", "", text.replace("/", "\\"), flags=re.I))
     return bool(re.search(r"""\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.gnupg|\.netrc|(?:^|[\s\\/"'])\.env\b|\benv:(?=[\s\\/"'*]|$)|\bid_(?:rsa|ed25519|ecdsa)|git-credentials|\.envrc\b|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\\gcloud\\|\\user\ data\\|firefox\\profiles|\.npmrc|\.kube
         |login\ data|\\(?:network\\)?cookies\b|cookies\.sqlite|logins\.json|key4\.db|credentials\.json|\\credentials\b|environment::|\\protect\\|\\vault\\|\.claude\b|\.codex\b|auth\.json|github\ cli
-        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo|memory|forge|chronos|files\.db|connections|permissions)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
+        |\.(?:pst|ost|kdbx)\b|consolehost_history|\\(?:local\\)?eris\\(?:conversations|activity|settings|undo|memory|forge|chronos|files\.db|connections|extensions|permissions)|appdata\\local\\eris\b|\\sam\b""", text, re.I | re.X))
 
 
 def carries_data(url):

@@ -1,0 +1,11 @@
+{
+  "format": "eris-skill",
+  "version": 1,
+  "name": "Vault note",
+  "description": "Writes a new note into the inbox of your vault.",
+  "phrases": ["vault note {{words}}"],
+  "inputs": [{ "name": "words", "question": "What should the note say?" }],
+  "steps": [
+    { "ai": "Write a new Markdown file with a short, fitting name in the folder {{vault}}/Inbox. It says, in my words: {{words}} Change no other file." }
+  ]
+}

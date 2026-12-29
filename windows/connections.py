@@ -154,7 +154,7 @@ def _shut(old):
     if sys.platform == "win32" and isinstance(old.kind, Program):
         def work():
             try:
-                box.close_to(old.id, [path for path in (old.kind.folder, *_readable(old.kind)) if path])
+                box.close_to(old.id, [path for path in (old.kind.folder, *_readable(old)) if path])
             except (OSError, ValueError, box.subprocess.SubprocessError) as problem:
                 log.add("the box of a connection was not closed", problem)
         threading.Thread(target=work, daemon=True).start()
@@ -211,7 +211,7 @@ def words(connection):
     if isinstance(connection.kind, Address):
         return f"Sends what you ask for, and your key if you enter one, to:\n{connection.kind.url}"
     kind = connection.kind
-    return (f"Runs this on your PC:\n{box.subprocess.list2cmdline([kind.command, *kind.arguments])}\nIt can read and change " + (f"a folder of its own, and:\n{kind.folder}" if kind.folder else "only a folder of its own")
+    return (f"Runs this on your PC:\n{box.subprocess.list2cmdline([kind.command, *kind.arguments])}\nIt can read and change " + (f"a folder of its own, and:\n{kind.folder}" if kind.folder else "only a folder of its own.")
             + ("\nIt may use the internet." if connection.may_use_network else "\nIt can't use the internet."))
 
 
@@ -442,10 +442,13 @@ def _program(command, arguments):
     return [path, *([str(script)] if is_npx else []), *arguments]
 
 
-def _readable(kind):
-    """Files that it was started with, and the folder of a program that Windows keeps in the home folder."""
+def _readable(one):
+    """Files that it was started with, the folder of a program that Windows keeps in the home folder, and the files of the extension that brought it."""
     found = []
-    for word in _program(kind.command, kind.arguments) or []:
+    if one.extension:
+        import extension  # it needs this module
+        found.append(str(extension.home(one.extension)))
+    for word in _program(one.kind.command, one.kind.arguments) or []:
         if os.path.isabs(word) and os.path.isfile(word) and not guard.holds_secrets(guard.full(word)):
             place = re.match(r"(?i).:\\Users\\[^\\]+\\AppData\\Local\\Programs\\[^\\]+(?:\\Python\d[^\\]*)?(?=\\)", word)
             found.append(place[0] if place else word)
@@ -462,7 +465,7 @@ def _run(one, key):
     try:
         own.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
-            box.open_to(one.id, [own, *([one.kind.folder] if one.kind.folder else [])], _readable(one.kind))
+            box.open_to(one.id, [own, *([one.kind.folder] if one.kind.folder else [])], _readable(one))
     except (OSError, box.subprocess.SubprocessError) as problem:
         log.add("the box of a connection did not open", problem)
         raise Problem(f"I couldn't prepare the box for {one.name}.") from None
