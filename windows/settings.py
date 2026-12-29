@@ -22,7 +22,7 @@ LOCAL_MODEL = "gpt-oss:20b" if gigabytes() >= 15 else "qwen3:4b"  # a part of it
 
 DEFAULTS = {
     "onboarded": False, "assistantName": "Eris", "userName": "",
-    "voice": "lily", "voiceName": "", "pace": 1.05,
+    "voice": "lily", "voiceName": "", "pace": 1.05, "pronunciations": {},
     "mode": "balanced", "provider": "claude", "claudeModel": "sonnet", "chatgptModel": "", "localModel": LOCAL_MODEL, "backup": "", "keepPrivate": True,
     "customModel": "", "serviceAddress": "", "serviceKey": "", "connectionKeys": {}, "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
     "effort": "low", "keepListening": True,
@@ -30,7 +30,7 @@ DEFAULTS = {
     "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
     # heardAs: other spellings the recogniser gives for the name, learned from "Teach".
     # interrupt: calling the name, or "stop", also works while it is talking. Off, because without headphones it hears itself.
-    "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
+    "microphone": "", "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
     # The pop-up: a colour as six hex digits, or empty for the original ones, and a place from the bottom left (0, 0)
     # to the top right (1, 1) of the screen.
     "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,

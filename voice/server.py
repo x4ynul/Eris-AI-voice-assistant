@@ -1,4 +1,4 @@
-"""Speaks for the assistant. Reads JSON lines {"gen": n, "text": "...", "voice": "bf_lily", "pace": 1.05} and writes audio frames.
+"""Speaks for the assistant. Reads JSON lines {"gen": n, "text": "...", "voice": "bf_lily", "pace": 1.05, "language": "fr-fr"} and writes audio frames.
 
 Frame: uint32 gen, uint32 sample count, then float32 samples at 24 kHz. Count 0 ends an utterance.
 A line without text only raises gen, which drops everything older (that is how it stops talking).
@@ -95,7 +95,7 @@ threading.Thread(target=read, daemon=True).start()
 kokoro = Kokoro(f"{folder}/kokoro-v1.0.onnx", f"{folder}/voices-v1.0.bin")
 
 
-def speak(text, voice, pace):
+def speak(text, voice, pace, language=""):
     name = voice.removeprefix("added:")
     try:
         if voice != name and re.fullmatch(r"[\w-]+", name):
@@ -106,8 +106,8 @@ def speak(text, voice, pace):
     except Exception as error:  # removed, or damaged
         print(error, file=sys.stderr)
         name, style = "bf_lily", kokoro.get_voice_style("bf_lily")
-    # The first letter of a name says where the voice is from. All of them speak English here.
-    return kokoro.create(text, voice=style, speed=pace, lang="en-gb" if name.startswith("b") and name[1:3] in ("f_", "m_") else "en-us")[0]
+    # The first letter of a name says where the voice is from. All of them speak English, unless the line names a language.
+    return kokoro.create(text, voice=style, speed=pace, lang=language or ("en-gb" if name.startswith("b") and name[1:3] in ("f_", "m_") else "en-us"))[0]
 
 
 speak("Ready.", "bf_lily", 1.0)  # the first run is slow, so get it over with
@@ -126,7 +126,7 @@ while True:
             parts.insert(0, part[phrase.end():].strip())
             part = phrase.group()
         try:
-            samples = speak(part, job["voice"], job["pace"])
+            samples = speak(part, job["voice"], job["pace"], job.get("language", ""))
             send(gen, samples)
             heard_until = max(heard_until, time.monotonic()) + len(samples) / 24000
         except Exception as error:

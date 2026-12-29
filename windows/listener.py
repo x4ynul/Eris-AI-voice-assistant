@@ -2,7 +2,7 @@
 import queue, sys, threading, time
 from collections import deque
 import numpy as np
-import log, settings, wakeword
+import log, microphones, settings, wakeword
 
 RATE, BLOCK = 16000, 512
 SECONDS = BLOCK / RATE
@@ -95,6 +95,12 @@ class Listener:
             self.on_retry()
         if self._mode not in ("active", "standby", "interrupting") or self._completion or not self._is_stuck():
             return
+        self.reopen()
+
+    def reopen(self):
+        """On the microphone that is right now, if one is open."""
+        if self._mode == "off" or self._completion:
+            return
         self._close_microphone()
         if self._mode != "active":
             self._reset()  # while active, keep what was said
@@ -136,7 +142,7 @@ class Listener:
             self._post(lambda: self.hear(block))
         self._last_loud = self._last_block = time.monotonic()
         try:
-            self._stream = open_stream(sd.InputStream, samplerate=RATE, blocksize=BLOCK, callback=callback)
+            self._stream = open_stream(sd.InputStream, pick=microphones.current, samplerate=RATE, blocksize=BLOCK, callback=callback)
         except (sd.PortAudioError, ValueError):
             return ("I can't open the microphone. Check that one is connected, and that Windows Settings, "
                     "Privacy and security, Microphone lets desktop apps use it.")

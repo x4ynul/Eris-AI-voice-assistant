@@ -954,8 +954,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         return true
     }
-    /// "What can Notion do?", "disconnect Notion".
+    /// "What can Notion do?", "disconnect Notion". And "say Nguyen as Win".
     private func connections(_ text: String, typed: Bool = false) -> Bool {
+        if let said = Pronunciation.reply(to: text) { return replied(text, Timeline.Reply(text: said), typed: typed) }
         guard let (said, isOutside) = Use.reply(to: text) else { return false }
         return replied(text, Timeline.Reply(text: said, isOutside: isOutside), typed: typed)
     }
@@ -1562,6 +1563,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try connectionsCheck(CommandLine.arguments[i + 1])
         try useCheck(CommandLine.arguments[i + 1] + "/connect.json")
         try extensionsCheck(CommandLine.arguments[i + 1])
+        try voiceCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        microphoneCheck()
+        languageCheck()
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

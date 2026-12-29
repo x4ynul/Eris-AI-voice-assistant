@@ -1,0 +1,34 @@
+{
+  "voice": {
+    "list": {"Nguyen": "Win", "US": "you ess", "résumé": "rezoomay", "C#": "see sharp", "New York": "Noo Yawk", "York": "Yark", "Win": "Loss", "O'Brien": "Oh Bryan"},
+    "spoken": [
+      ["Mr Nguyen's here, nguyen.", "Mr Win's here, Win."],
+      ["Nguyễn called.", "Win called."],
+      ["Tell us about the US.", "Tell us about the you ess."],
+      ["Resume the music, then send your Résumé.", "Resume the music, then send your rezoomay."],
+      ["**Nguyen** knows C#, not C.", "**Win** knows see sharp, not C."],
+      ["New York and York, not Yorkshire.", "Noo Yawk and Yark, not Yorkshire."],
+      ["O’Brien paid 3 USD.", "Oh Bryan paid 3 USD."],
+      ["Nothing of that is here.", "Nothing of that is here."],
+      ["", ""]
+    ],
+    "wishes": [
+      ["Say Nguyen as Win", "Nguyen", "Win"],
+      ["Please say GIF as jif.", "GIF", "jif"],
+      ["say quinoa as keenwah", "quinoa", "keenwah"],
+      ["Say Van Gogh as van goff", "Van Gogh", "van goff"],
+      ["Say Nguyen as when.", "Nguyen", "when"],
+      ["pronounce gnocchi like nyokee", "gnocchi", "nyokee"],
+      ["Can you pronounce the name Siobhan as shiv awn?", "Siobhan", "shiv awn"],
+      ["Pronounce “Worcester” as “Wooster”", "Worcester", "Wooster"],
+      ["forget how to say Nguyen", "Nguyen"],
+      ["Forget the pronunciation of new york.", "New York"],
+      ["Say Nguyen normally again", "Nguyen"]
+    ],
+    "others": [
+      "Say hello as loud as you can", "Say it as it is", "Say goodbye as Batman", "Say cheese like Tom", "Say Anna as often as you can", "Say Happy Birthday as Elvis", "Say something as Yoda",
+      "Say Merry Christmas as Santa", "How do you say Nguyen as a German?", "Don't say Nguyen as Win", "Say this as an email", "Say Nguyen as Win and play music", "Say grace as usual", "say the news as poetry",
+      "Pronounce it like a native", "Pronounce Nguyen like you did before", "Pronounce Nguyen", "Say goodbye normally", "forget how to say Anna", "Forget Nguyen", "say sorry as quickly as possible", "When I say Nguyen as Win, stop"
+    ]
+  }
+}
