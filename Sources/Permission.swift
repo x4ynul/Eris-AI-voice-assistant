@@ -16,17 +16,17 @@ enum Level: Int, Codable {
 }
 
 /// Something the user allowed for longer than once: to change files in one folder, to open one site after reading files, to control one app after reading,
-/// one command, word for word, or to press and type in the windows of one app. Nothing wider exists.
+/// one command, word for word, to press and type in the windows of one app, or one tool of a connection that only looks something up. Nothing wider exists.
 struct Grant: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case folder, site, app, command, window }
+    enum Kind: String, Codable { case folder, site, app, command, window, tool }
     let kind: Kind
-    let place: String // where the folder really is, the name of the site or app, or the command
+    let place: String // where the folder really is, the name of the site or app, the command, or what `Use.place` makes of a tool
     var since = Date()
     var until: Date? // nil if it stays until the user takes it back
     var isBrief = false // for this conversation. Never saved
 
     var id: String { "\(kind) \(place)" }
-    var name: String { kind == .folder ? (place as NSString).lastPathComponent : place }
+    var name: String { kind == .folder ? (place as NSString).lastPathComponent : kind == .tool ? Use.name(ofPlace: place) : place }
     var title: String {
         switch kind {
         case .site: "Open \(place) after reading your files"
@@ -34,6 +34,7 @@ struct Grant: Codable, Equatable, Identifiable {
         case .app: "Control \(place) after reading pages or files"
         case .command: "Run exactly: \(place)"
         case .window: "Press and type in \(place) when you ask for it"
+        case .tool: Use.title(ofPlace: place)
         }
     }
     var end: String {
@@ -65,6 +66,7 @@ enum Grants {
     static func allowsApp(_ name: String, isForgotten: Bool = false) -> Bool { usable(.app, isForgotten).contains { $0.place.lowercased() == name.lowercased() } }
     static func allowsWindow(_ app: String, isForgotten: Bool = false) -> Bool { usable(.window, isForgotten).contains { $0.place.lowercased() == app.lowercased() } }
     static func allowsCommand(_ command: String, isForgotten: Bool = false) -> Bool { usable(.command, isForgotten).contains { $0.place == command } }
+    static func allowsTool(_ place: String, isForgotten: Bool = false) -> Bool { usable(.tool, isForgotten).contains { $0.place == place } }
     static func allowsFile(_ path: String, isForgotten: Bool = false) -> Bool {
         usable(.folder, isForgotten).contains { path.lowercased().hasPrefix($0.place.lowercased() + "/") }
     }

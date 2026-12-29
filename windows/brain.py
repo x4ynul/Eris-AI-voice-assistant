@@ -2,7 +2,7 @@
 import os, queue, re, subprocess, sys, threading, time, uuid
 from datetime import datetime
 from pathlib import Path
-import activity, box, codex, diary, elements, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, touch, usage, wakeword
+import activity, box, codex, connections, diary, elements, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, touch, usage, use, wakeword
 import provider as ai
 
 BREAK = 15 * 60  # an old conversation costs tokens on every turn, so start fresh after a break
@@ -127,6 +127,10 @@ class Job:
         self.has_read_secret = False  # a private note
         self.window = self.deed = None  # where it may ask for a step, because the user did, and the step it asks for
         self.touches = 0
+        self.offers, self.wish = [], None  # tools of connections it may ask for, and the step it asks for
+        self.uses = self.slips = 0  # slips are blocks in a row that the app didn't take
+        self.is_use_over, self.calling = False, None  # the id of the connection that works on it
+        self.connections = set()  # those it has an answer from, now or earlier in the conversation
         self.is_touch = False  # one step that the app understood by itself
         self.saw_window = False  # its answer may hold what anybody wrote there
         self.sources = set()  # what it has read that others may have written, now or earlier in the conversation
@@ -371,6 +375,8 @@ class Brain:
         self._saw_outside = False  # and not only in the box
         self._began = time.time()  # this conversation
         self._sources = set()  # what was read in it that others may have written
+        self._connections = set()  # those that gave an answer in it
+        self._offers = []  # for the next request, if the AI asked something back
         self._saw_window = False  # in this conversation. A window can show anything, also words meant to trick the AI
 
     def tell(self, note):
@@ -657,6 +663,15 @@ class Brain:
             self._sources.add("files")
         if advice:
             context.append(advice)
+        # Only for what the user asks for: not in a skill, not in a private session, and not beside steps in a window.
+        if not job.parent and not job.in_private and not job.window and not advice:
+            job.offers = use.fitting(prompt, use.offers())
+            if job.offers:
+                context.append(use.note(job.offers))
+            elif not job.is_background and has_session:
+                job.offers = self._offers  # it was told of those
+        if not job.is_background:
+            self._offers = []
         job.may_teach = bool(advice) or not job.is_background and self._teaches and has_session
 
         if (role := routing.role(prompt)) and not deep:
@@ -668,7 +683,8 @@ class Brain:
         self._told_private = self._told_private or self._is_private(prompt) or bool(read) and not job.is_forgotten and self._is_private(read)
         job.is_about_private = self._told_private
         job.link = link
-        job.has_read_web, job.has_read_private = self._saw_window or self._saw_private, self._saw_private
+        job.has_read_web, job.has_read_private = self._saw_window or self._saw_private or bool(self._connections), self._saw_private
+        job.connections = set(self._connections)
         job.has_read_files, job.has_read_outside, job.has_read_secret = self._saw_files, self._saw_outside, self._saw_secret
         job.sources = set(self._sources)
         if job.has_read_others:
@@ -728,6 +744,9 @@ class Brain:
                 value += problem
                 on_event(job, "delta", problem)
             job.deed = touch.draft(value) if job.window else None
+            job.wish = use.draft(value, job.offers)
+            if not job.is_background:
+                self._offers = job.offers if not job.wish and "?" in value else []
             job.is_quiet = "<quiet" in value.lower()
             draft = teach.draft(value) if job.may_teach else None
             if not job.is_background:
@@ -736,19 +755,23 @@ class Brain:
                 job.mistake = self.on_draft(*draft, job, bool(job.sources))
             value = memory.visible(value, is_complete=True).strip()
             job.answer = value or job.answer
+            if job.is_use_over and job.wish:  # it was told to stop
+                job.wish = None
+                if not value:
+                    value = job.answer = "I couldn't finish that with your connection."
             if job.boxed:
                 job.unsaid = value
                 return
         elif kind == "delta" and job.boxed:
             return
         elif kind == "done":
-            if job.deed and not value:
+            if (job.deed or job.wish) and not value:
                 def send(note):
                     if not link.is_usable:
                         return self._finish(job, health.words("stopped", link.provider), on_event)
                     link.on_event = lambda kind, value: self._receive(job, kind, value, on_event)
                     link.send(f"[{note}]")
-                return self._touch_for(job, on_event, send)
+                return self._touch_for(job, on_event, send) if job.deed else self._use_for(job, on_event, send)
             if job.mistake and not value:
                 problem, job.mistake, job.was_corrected = job.mistake, None, True
                 link.on_event = lambda kind, value: self._receive(job, kind, value, on_event)
@@ -888,6 +911,92 @@ class Brain:
         if asked := self._touch(deed, item, window, job, came):
             on_event(job, "ask", asked)
 
+    # Connections
+
+    @staticmethod
+    def _carried(job, connection):
+        """What was read and could be carried away by what is sent to this connection. What came from the same one, it knows already."""
+        return ("a private note" if job.has_read_secret else "your calendar or email" if job.has_read_private else "your files" if job.has_read_files
+                else "from another connection" if job.connections - {connection} else "")
+
+    def _use(self, wish, job, on_event, done):
+        """One step in a connection. It always goes through guard; without a permission for the tool it waits for the user. Returns what it waits with."""
+        offer = wish.offer
+        step = use.step(wish, "" if wish.input == "{}" else self._carried(job, offer.connection.id))
+        concern = guard.verdict(step)
+        level, grant = guard.level(step, concern), guard.grant(step, concern)
+        note = lambda what, detail, is_held=False: activity.add(job.prompt, what, detail, is_held=is_held, level=level, is_private=job.in_private, group=job.group)  # never what was sent or came back
+
+        def act(how):
+            if not any(use.is_same(offer, now) for now in use.offers()):  # switched off or changed while the question was there
+                note(f"Held back: {concern}", "It changed since I asked", True)
+                return self._post(lambda: self._is_at_work(job) and done(use.CHANGED))
+            job.calling = offer.connection.id
+            on_event(job, "tool", f"Asking {elements.clean(offer.connection.name, 60)}")
+
+            def came(outcome):
+                job.calling = None
+                note("Used a connection" + how, offer.title + (". It reported a problem" if outcome.is_error else "") + ("" if offer.tool.reads_only else ". This can't be undone"))
+                if not self._is_at_work(job):
+                    return
+                job.connections.add(offer.connection.id)
+                if not job.is_forgotten:
+                    self._connections.add(offer.connection.id)
+                job.has_read_web = job.is_about_outside = True
+                self._heard_from("connection", job)
+                done(outcome)
+
+            def call():
+                try:
+                    outcome = connections.call(offer.connection.id, offer.tool.name, wish.input)
+                except Exception as problem:  # else the request would wait for ever
+                    log.add("a connection failed", type(problem).__name__)
+                    outcome = connections.Outcome("It didn't work.", True)
+                self._post(lambda: came(outcome))
+            threading.Thread(target=call, daemon=True).start()
+
+        def answered(is_allowed, span):
+            if not is_allowed:
+                note(f"Held back: {concern}", "You didn't allow it", True)
+                return self._post(lambda: self._is_at_work(job) and done(use.REFUSED))
+            if grant and span and not (span == "conversation" and job.is_forgotten):
+                permissions.add(grant, span)
+            act(", which you allowed")
+        job.has_acted = True
+        job.on_act()
+        if grant and permissions.allows(grant, job.is_forgotten):
+            return act(", as you allowed for this tool")
+        approval = guard.Approval(job, concern, step.detail, answered, level, grant, shows_all=True)
+        self.approvals.append(approval)
+        self.on_approvals_change()
+        return approval
+
+    def _use_for(self, job, on_event, send):
+        """The step the AI asks for. send tells it what came of it."""
+        wish, job.wish, job.uses = job.wish, None, job.uses + 1
+        is_last = job.uses >= use.MOST
+
+        def end(text):
+            job.is_use_over = True
+            send(f"{text} Ask for no more steps in connections, and tell the user in a sentence or two what you have.")
+        if isinstance(wish, str):
+            job.slips += 1
+            if is_last or job.slips > 1:
+                return end(f"The app didn't take that step either: {wish}")
+            return send(f"The app didn't take that step: {wish} Try once more, or say what's wrong.")
+        job.slips = 0
+
+        def came(outcome):
+            if outcome == use.REFUSED:
+                return end("The user didn't allow that step.")
+            if outcome == use.CHANGED:
+                return end("That connection was switched off or changed meanwhile, so nothing was sent.")
+            if is_last:
+                return end(f"{use.told(outcome, wish.offer)}\nThat was the last of {use.MOST} steps.")
+            send(f"{use.told(outcome, wish.offer)}\nGive the next block if the user's request needs one, or answer.")
+        if asked := self._use(wish, job, on_event, came):
+            on_event(job, "ask", asked)
+
     def _check(self, step, job, link):
         """Records an action, and holds it if it needs the user's consent."""
         if step.id and step.tool not in ("WebSearch", "WebFetch", "Read", "Grep", "Glob", "Task", "Agent", "TodoWrite"):
@@ -927,7 +1036,7 @@ class Brain:
             activity.add(job.prompt, "Read a note", command, level=2, is_private=job.in_private, group=job.group)
             return link.answer(step, None, diary.printing(memory.answer(command, job.in_private)))
         try:
-            concern = guard.verdict(step, job.said, job.has_read_web, job.has_read_private, after_files=job.has_read_files, sites=permissions.sites(job.is_forgotten)) if step.id else None
+            concern = guard.verdict(step, job.said, job.has_read_web, job.has_read_private, after_files=job.has_read_files or bool(job.connections), sites=permissions.sites(job.is_forgotten)) if step.id else None
             reads_files = guard.reads_files(step, self._began)
             level, grant, note = guard.level(step, concern), guard.grant(step, concern), ""
             if grant and grant.kind == "folder" and permissions.allows_file(guard.file(step), job.is_forgotten):
@@ -1097,6 +1206,8 @@ class Brain:
         job.on_cancel()
         if job.link:
             job.link.terminate()
+        if job.calling:
+            connections.stop(job.calling)
         activity.note_looks(job.group)
         self.decline(job)
 
@@ -1107,7 +1218,7 @@ class Brain:
         self._agreed, self._declined = set(), set()
         self._notes = []
         self._began = time.time()
-        self._sources = set()
+        self._sources, self._connections, self._offers = set(), set(), []
         permissions.end_conversation()
         self._told_private = self._teaches = False
         self._saw_window = self._saw_private = self._saw_secret = self._saw_files = self._saw_outside = False  # not sooner: a new session still gets the conversation so far

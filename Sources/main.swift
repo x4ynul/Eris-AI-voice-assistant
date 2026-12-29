@@ -165,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Activity.tidy()
         Grants.onChange = { [weak self] in self?.state.grants = Grants.all }
         Grants.onChange()
+        Connections.onChange = Use.tidy
         Talks.onChange = { [weak self] in self?.state.talks = Talks.all }
         Talks.onChange()
         Talks.onFailure = { [weak self] in self?.tell("\(notSaved("this conversation", $0)) It will be gone when I quit.") }
@@ -548,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || connections(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -582,7 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -952,6 +953,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             report("Nothing was done. What it would do now is in the conversation.")
         }
         return true
+    }
+    /// "What can Notion do?", "disconnect Notion".
+    private func connections(_ text: String, typed: Bool = false) -> Bool {
+        guard let (said, isOutside) = Use.reply(to: text) else { return false }
+        return replied(text, Timeline.Reply(text: said, isOutside: isOutside), typed: typed)
     }
     /// "What did I do yesterday?": what the app has kept answers that, without the AI.
     private func lookBack(_ text: String, typed: Bool = false) -> Bool {
@@ -1554,6 +1560,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try touchCheck(CommandLine.arguments[i + 1] + "/vision.json")
         try filesCheck(CommandLine.arguments[i + 1] + "/vision.json")
         try connectionsCheck(CommandLine.arguments[i + 1])
+        try useCheck(CommandLine.arguments[i + 1] + "/connect.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

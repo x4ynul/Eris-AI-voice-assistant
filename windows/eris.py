@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, connections, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, connections, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -297,6 +297,7 @@ def main():
             activity.tidy()
             box.start()
             permissions.on_change = lambda: self._set("grants", permissions.valid())
+            connections.on_change = lambda: self.post(use.tidy)  # it may come from the thread that waits for a server
             talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
             memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
             talks.on_delete, talks.on_gone = self.brain.forget, kept.forget
@@ -609,6 +610,11 @@ def main():
                 self.open_window()
                 self._set("timeline", reply.look)
             return True
+
+        def _connections(self, words, typed=False):
+            """"What can Notion do?", "disconnect Notion"."""
+            found = use.reply(words)
+            return bool(found) and self._replied(words, timeline.Reply(found[0], is_outside=found[1]), typed)
 
         def _workspace(self, words):
             """"Save this as my podcast setup". To open one is an everyday command."""
@@ -1209,7 +1215,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._connections(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -1238,7 +1244,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
                     or self.front.asked(words, typed=True) or self._touch(words, typed=True) or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1497,7 +1503,7 @@ def main():
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
             job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice,
                                  summary.data(when) if not (advice or picture or read) and (when := summary.wanted(words)) else None, read)
-            job.is_about_outside = bool(read)
+            job.is_about_outside = bool(read) or job.is_about_outside
             if not (advice or picture or read):
                 self._offer_skill(words)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
@@ -1821,6 +1827,7 @@ if __name__ == "__main__":
             reader.check_shared(shared / "vision.json")
             find.check_shared(shared / "vision.json")
             connections.check_shared(shared)
+            use.check_shared(shared / "connect.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

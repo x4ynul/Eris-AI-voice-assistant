@@ -260,7 +260,7 @@ class GrantList(Card):
         self.hint.setText(
             "This one is over for now, but could not be removed from the disk, so it may be back after a restart." if self._failed else
             "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time." if grants else
-            f"Nothing. When {settings.name()} asks to change files in a folder, open a site, control an app or run a command, this window offers to allow it for longer.")
+            f"Nothing. When {settings.name()} asks to change files in a folder, open a site, control an app, run a command or look something up in a connection, this window offers to allow it for longer.")
 
     def _take_back(self, grant):
         self._failed = not permissions.take_back(grant)
@@ -490,14 +490,15 @@ class PositionPad(QWidget):
 
 
 class SettingsPanel(Glass):
-    PAGES = ["Voice", "Orb", "AI", "Listening", "Privacy"]
+    PAGES = ["Voice", "Orb", "AI", "Listening", "Connections", "Privacy"]
 
     def __init__(self, app, centre):
         super().__init__()
         self.app = app
         outer = column(self, 14, (16, 16, 16, 12))
         outer.addWidget(heading("Settings"))
-        pages = [self._voice(), self._orb(), self._ai(), self._listening(), self._privacy()]
+        from connectionspage import ConnectionsPage  # it needs this module
+        pages = [self._voice(), self._orb(), self._ai(), self._listening(), self._page(ConnectionsPage(app)), self._privacy()]
         def show(index):
             centre.page = index
             for i, area in enumerate(pages):

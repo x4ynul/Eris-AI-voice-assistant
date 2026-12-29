@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the facts in a note came from. The app decides that by what the AI has read, not the AI. Their order is the one in which they are named.
 enum Source: String, Codable, CaseIterable {
-    case user, eris, old, imported, files, web, messages, window, talk
+    case user, eris, old, imported, files, web, messages, window, talk, connection
 
     var title: String {
         switch self {
@@ -15,13 +15,14 @@ enum Source: String, Codable, CaseIterable {
         case .messages: "your calendar or email"
         case .window: "a window"
         case .talk: "an earlier conversation"
+        case .connection: "one of your connections"
         }
     }
     var confidence: Confidence {
         switch self {
         case .user: .sure
         case .eris, .old, .imported, .files: .likely
-        case .web, .messages, .window, .talk: .unsure // anyone could have written it
+        case .web, .messages, .window, .talk, .connection: .unsure // anyone could have written it
         }
     }
     static func list(_ sources: some Collection<Source>) -> String { allCases.filter(sources.contains).map(\.title).joined(separator: " or ") }
@@ -708,7 +709,7 @@ enum Memory {
 
     /// A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts.
     static func visible(_ reply: String, isComplete: Bool = false) -> String {
-        let reply = Touch.visible(Teach.visible(reply))
+        let reply = Use.visible(Touch.visible(Teach.visible(reply)))
         if isComplete, reply.contains(#/<quiet/#.ignoresCase()) { // some models put quotes or a full stop around it
             let rest = visible(reply.replacing(#/<quiet>[^<]*<\/quiet>|<quiet[^>\n]*>?/#.ignoresCase(), with: ""), isComplete: true)
             return rest.contains { $0.isLetter || $0.isNumber } ? rest : ""
@@ -719,7 +720,7 @@ enum Memory {
         // It may have stopped in the middle of the tag's name.
         if let start = text.lastIndex(of: "<") {
             let end = text[start...].lowercased()
-            if ["<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill once>", "<act>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
+            if ["<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill once>", "<act>", "<use>"].contains(where: { $0.hasPrefix(end) }) { text = String(text[..<start]) }
         }
         return text
     }

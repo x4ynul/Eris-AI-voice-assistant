@@ -56,7 +56,7 @@ def _stays(acts):
             counts["command"] += 1
         elif act.what == "Did it without the AI":
             counts["everyday command"] += 1
-        elif act.what.startswith("mcp__"):
+        elif act.what.startswith(("mcp__", "Used a connection")):
             counts["other action"] += 1
         elif act.what.startswith((*_FILES, "Remembered something", "Forgot something")):
             if (act.what.lower(), act.detail) in gone:

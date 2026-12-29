@@ -72,17 +72,20 @@ struct Segments<Value: Hashable>: View {
     let options: [(name: String, value: Value)]
     @Binding var selection: Value
     @Namespace private var space
+    private var isTight: Bool { options.count > 5 } // then each gets the room its name needs, instead of the same
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: isTight ? 0 : 2) {
             ForEach(options, id: \.value) { option in
+                if isTight, option.value != options[0].value { Spacer(minLength: 0) }
                 let isChosen = option.value == selection
                 Button { selection = option.value } label: {
                     Text(option.name)
                         .font(.system(size: 11.5, weight: isChosen ? .semibold : .regular))
                         .foregroundStyle(.white.opacity(isChosen ? 1 : 0.62))
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .fixedSize(horizontal: isTight, vertical: false).padding(.horizontal, isTight ? 7 : 0)
+                        .frame(maxWidth: isTight ? nil : .infinity).padding(.vertical, 6)
                         .background {
                             if isChosen {
                                 Capsule().fill(accent.opacity(0.26))

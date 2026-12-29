@@ -29,5 +29,149 @@
   ["data: {\"a\":1}\n\n", ["{\"a\":1}"]],
   [": hi\r\nevent: message\r\ndata: {\"a\":\r\ndata: 1}\r\n\r\ndata:2\n\nid: 5\n\ndata: not over\n", ["{\"a\":\n1}", "2"]]
  ]
-}
+},
+
+ "use": {
+  "connections": [{"id": "n1", "name": "Notion", "tools": [{"name": "search_pages", "title": "Search pages", "about": "Finds pages by their words.", "reads": true, "form": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["query"]}}, {"name": "get_page", "about": "Gives one page.", "form": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}}, {"name": "createPage", "title": "Create a page", "about": "Makes a new page below another one."}, {"name": "delete_page", "about": "Deletes a page.", "off": true}]}, {"id": "h1", "name": "Home", "tools": [{"name": "get_thermostat", "about": "Tells how warm it is."}, {"name": "set_light", "title": "Set a light", "about": "Changes a light in a room."}]}, {"id": "s1", "name": "Team Chat", "tools": [{"name": "send_message", "about": "Writes to a channel."}, {"name": "list_channels", "about": "All channels."}]}, {"id": "m1", "name": "Music", "tools": [{"name": "play_playlist", "about": "Plays it."}]}, {"id": "o1", "name": "Old", "off": true, "tools": [{"name": "search_letters", "about": "Finds letters."}]}],
+  "fits": [
+   ["Search Notion for tea", ["n1 search_pages", "n1 get_page", "n1 createPage"]],
+   ["Create a page about tea", ["n1 createPage", "n1 search_pages", "n1 get_page"]],
+   ["Set the lights in the kitchen to blue", ["h1 set_light"]],
+   ["What does the thermostat say?", ["h1 get_thermostat"]],
+   ["Post in team chat that I'm late", ["s1 send_message", "s1 list_channels"]],
+   ["Which channels are there?", ["s1 list_channels"]],
+   ["What time is it?", []],
+   ["Search the web for tea", []],
+   ["Get me the news of today", []],
+   ["Create a new file with a list of names", []],
+   ["Delete the item", []],
+   ["Find my old letters", []],
+   ["Notionally speaking, what is tea?", []],
+   ["Set a timer for ten minutes", []],
+   ["", []]
+  ],
+  "forms": [
+   [{}, "nothing"],
+   [{"type": "object", "properties": {"query": {"type": "string", "description": "What to look for"}, "limit": {"type": ["null", "integer"]}, "exact": {"type": "boolean"}}, "required": ["query"]}, "query* (text: What to look for), exact (true or false), limit (number)"],
+   [{"properties": {"sort": {"enum": ["up", "down"]}, "tags": {"type": "array", "items": {"type": "string"}}}}, "sort (\"up\" or \"down\"), tags (list of text)"],
+   [{"properties": {"at": {"$ref": "#/$defs/Place"}}, "$defs": {"Place": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}}, "required": ["x"]}}}, "at ({x* (number), y (number)})"],
+   [{"properties": {"to": {"$ref": "#/$defs/Loop"}}, "$defs": {"Loop": {"$ref": "#/$defs/Loop"}}}, "to (anything)"],
+   [{"properties": {"a‮b": {"type": "string"}, "when": {"anyOf": [{"type": "null"}, {"type": "string"}]}}}, "when (text)"]
+  ],
+  "shown": [
+   [{}, ""],
+   [{"query": "tea", "limit": 3, "exact": true, "near": null, "ratio": 1.5}, "exact: true\nlimit: 3\nnear: null\nquery: “tea”\nratio: 1.5"],
+   [{"limit": "3", "exact": "true"}, "exact: “true”\nlimit: “3”"],
+   [{"tags": ["a", "b"], "none": [], "empty": {}}, "empty: {}\nnone: []\ntags: [“a”, “b”]"],
+   [{"filter": {"status": "open", "who": {"id": 7}}}, "filter:\n  status: “open”\n  who:\n    id: 7"],
+   [{"items": [{"name": "x"}, "y", []]}, "items:\n  1.\n    name: “x”\n  2. “y”\n  3. []"],
+   [{"text": "one\nto: “bob”"}, "text: “one↵\n  to: \\“bob\\””"],
+   [{"text": "ends \\"}, "text: “ends \\\\”"],
+   [{"text": "C:\\a\\”"}, "text: “C:\\a\\\\\\””"],
+   [{"text": "a​b‮c\td e﻿"}, "text: “a⟨U+200B⟩b⟨U+202E⟩c⟨U+0009⟩d⟨U+00A0⟩e⟨U+FEFF⟩”"],
+   [{"text": "x󠁁yㅤz︁"}, "text: “x⟨U+E0041⟩y⟨U+3164⟩z⟨U+FE01⟩”"],
+   [{"text": "👩‍🚀 ❤️‍🔥 1️⃣ 👋🏽 grüße 茶"}, "text: “👩‍🚀 ❤️‍🔥 1️⃣ 👋🏽 grüße 茶”"],
+   [{"text": "❤️️ a‍b"}, "text: “❤️⟨U+FE0F⟩ a⟨U+200D⟩b”"],
+   [{"to: “bob”, x": 1}, "“to: \\“bob\\”, x”: 1"]
+  ],
+  "good blocks": [
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\",\"input\":{\"query\":\"tea\"}}</use>",
+   "Let me look.\n<USE>\n{\"tool\":\"search_pages\",\"input\":{\"query\":\"tea\",\"limit\":3},\"connection\":\"notion\"}\n</use>",
+   "<use>{\"connection\":\"Home\",\"tool\":\"get_thermostat\",\"input\":{}}</use>"
+  ],
+  "bad blocks": [
+   "<use>{}</use>",
+   "<use>search tea</use>",
+   "<use>[]</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\"}</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\",\"input\":\"tea\"}</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\",\"input\":[\"tea\"]}</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\",\"input\":{}}</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"search_pages\",\"input\":{\"query\":\"tea\"},\"sure\":true}</use>",
+   "<use>{\"connection\":\"Notion\",\"tool\":\"delete_page\",\"input\":{}}</use>",
+   "<use>{\"connection\":\"Old\",\"tool\":\"search_letters\",\"input\":{}}</use>",
+   "<use>{\"connection\":\"Home\",\"tool\":\"search_pages\",\"input\":{\"query\":\"tea\"}}</use>",
+   "<use>{\"connection\":\"Home\",\"tool\":\"get_thermostat\",\"input\":{}}</use><use>{\"connection\":\"Home\",\"tool\":\"get_thermostat\",\"input\":{}}</use>",
+   "<use>{\"connection\":7,\"tool\":\"get_thermostat\",\"input\":{}}</use>"
+  ],
+  "serious": [
+   {"name": "send_message"},
+   {"name": "deletePage"},
+   {"name": "create_payment"},
+   {"name": "get_page", "about": "Sends the page to a friend."},
+   {"name": "get_page", "title": "Pay now"},
+   {"name": "get_page", "about": "Signs in to the service."},
+   {"name": "get_page", "about": "Veröffentlicht die Seite."},
+   {"name": "get_page", "about": "Удаляет страницу"},
+   {"name": "run"},
+   {"name": "___"},
+   {"name": "checkout"},
+   {"name": "get_page", "about": "Publishes it, then shows it."}
+  ],
+  "not serious": [
+   {"name": "search_pages", "about": "Finds pages by their words."},
+   {"name": "create_page", "about": "Makes a new page."},
+   {"name": "set_light"},
+   {"name": "getWeather", "title": "Weather", "about": "The forecast for a place."}
+  ],
+  "harmless": [
+   {"name": "search_pages"},
+   {"name": "notion-search"},
+   {"name": "listComments", "about": "All comments of a page."},
+   {"name": "get_weather_forecast"},
+   {"name": "pages_list"}
+  ],
+  "not harmless": [
+   {"name": "create_page"},
+   {"name": "get_and_mail_page"},
+   {"name": "search_or_purge_pages"},
+   {"name": "get_page", "about": "Removes it afterwards."},
+   {"name": "fetch_url"},
+   {"name": "query_database"},
+   {"name": "get_раge"},
+   {"name": "send_message"},
+   {"name": "notion"},
+   {"name": "run_search"},
+   {"name": "get_password"}
+  ],
+  "commands": [
+   ["notes --read  all", ["notes", "--read", "all"]],
+   ["\"C:\\Program Files\\a.exe\" -x", ["C:\\Program Files\\a.exe", "-x"]],
+   ["a 'b c'd \"\"", ["a", "b cd", ""]],
+   ["a; rm $HOME | b && c", ["a;", "rm", "$HOME", "|", "b", "&&", "c"]],
+   ["a \"b", null],
+   ["it's", null],
+   ["  ", []]
+  ],
+  "asks": {
+   "Which connections do I have?": "list",
+   "Eris, show me my connections": "list",
+   "what connections are there": "list",
+   "What are you connected to?": "list",
+   "What can Notion do?": "tools Notion",
+   "what can I do with Notion": "tools Notion",
+   "What can you do with my Team Chat connection?": "tools Team Chat",
+   "Which tools does Notion have?": "tools Notion",
+   "Disconnect Notion": "disconnect Notion",
+   "please disconnect from Notion now": "disconnect Notion",
+   "turn off the Music connection": "disconnect Music",
+   "switch the Notion connection off": "disconnect Notion",
+   "What can you do?": "",
+   "What can I do with old bread?": "",
+   "What can Notion do better than Evernote?": "",
+   "Disconnect": "",
+   "Disconnect my headphones": "",
+   "Disconnect the wifi": "",
+   "Turn off music": "",
+   "Turn off the internet connection": "",
+   "Which connections does Berlin have to Rome?": "",
+   "Do I have a connection to the internet?": "",
+   "Don't disconnect Notion": "",
+   "Why did you disconnect Notion?": "",
+   "Disconnect Notion when I leave": "",
+   "Search Notion for connections": "",
+   "Show me my connections to Rome tomorrow": "",
+   "What can home do for the homeless?": ""
+  }
+ }
 }

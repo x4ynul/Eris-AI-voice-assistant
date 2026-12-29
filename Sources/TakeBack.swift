@@ -49,7 +49,7 @@ struct Whole {
         for act in acts where !act.isHeld && !Activity.canUndo(act) && (act.look == nil || act.look != act.was) { // else nothing was written
             if act.what.hasPrefix("Ran a command") { counts[0].count += 1 }
             else if act.what == "Did it without the AI" { counts[1].count += 1 }
-            else if act.what.hasPrefix("mcp__") { counts[2].count += 1 }
+            else if act.what.hasPrefix("mcp__") || act.what.hasPrefix("Used a connection") { counts[2].count += 1 }
             else if ["Wrote a file", "Changed a file", "Moved a file", "Copied a file", "Remembered something", "Forgot something"].contains(where: act.what.hasPrefix) {
                 if let i = gone.firstIndex(of: act.what.capitalized + act.detail) { gone.remove(at: i) } else { counts[3].count += 1 }
             }

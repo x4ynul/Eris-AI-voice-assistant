@@ -30,7 +30,7 @@ UNSURE, LIKELY, SURE = 0, 1, 2
 CONFIDENCE = ["Not sure", "Likely", "Sure"]
 SOURCES = {"user": ("what you told me", SURE), "eris": ("our conversation, in my own words", LIKELY), "old": ("an old note file", LIKELY), "imported": ("an imported file", LIKELY),
            "files": ("a file or command on this PC", LIKELY),  # what follows, anyone could have written
-           "web": ("a web page", UNSURE), "messages": ("your calendar or email", UNSURE), "window": ("a window", UNSURE), "talk": ("an earlier conversation", UNSURE)}
+           "web": ("a web page", UNSURE), "messages": ("your calendar or email", UNSURE), "window": ("a window", UNSURE), "talk": ("an earlier conversation", UNSURE), "connection": ("one of your connections", UNSURE)}
 
 
 def in_order(sources):
@@ -776,8 +776,8 @@ SKILL = re.compile(r"<skill(\s+once)?\s*>(.*?)</skill\s*>", re.I | re.S)  # what
 
 def visible(reply, is_complete=False):
     """A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts."""
-    import touch
-    reply = re.split(r"<skill\b", SKILL.sub("", touch.visible(reply)), maxsplit=1, flags=re.IGNORECASE)[0]
+    import touch, use
+    reply = re.split(r"<skill\b", SKILL.sub("", use.visible(touch.visible(reply))), maxsplit=1, flags=re.IGNORECASE)[0]
     if is_complete and re.search(r"<quiet", reply, re.IGNORECASE):  # some models put quotes or a full stop around it
         rest = visible(re.sub(r"<quiet>[^<]*</quiet>|<quiet[^>\n]*>?", "", reply, flags=re.IGNORECASE), True)
         return rest if any(c.isalnum() for c in rest) else ""
@@ -788,7 +788,7 @@ def visible(reply, is_complete=False):
         words = words[:start.start()]
     # It may have stopped in the middle of the tag's name.
     start = words.rfind("<")
-    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill>", "<act>")):
+    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill>", "<act>", "<use>")):
         words = words[:start]
     return words
 
