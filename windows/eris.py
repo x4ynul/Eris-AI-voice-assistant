@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, team, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -128,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch, overview, projects, wave):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch, overview, projects, wave, team):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -1291,7 +1291,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._moments(words) or self._connections(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or team.asked(self, words, is_offline) or self._skill(words) or self._moments(words) or self._connections(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -1321,7 +1321,7 @@ def main():
             if wakeword.halt(words):
                 self.speaker.stop()
             self._used()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._moments(words) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or team.asked(self, words, is_offline) or self._skill(words, typed=True) or self._moments(words) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
                     or self.front.asked(words, typed=True) or self._touch(words, typed=True) or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1605,7 +1605,7 @@ def main():
 
         def _note(self, words, job):
             """Adds an answer. Another conversation may be on screen by the time it arrives."""
-            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, is_outside=job.is_about_outside or job.saw_window, ai=job.link.company)
+            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, is_outside=job.is_about_outside or job.saw_window, ai=job.link and job.link.company)
             if job.screen == talks.screen or job.talk == talks.current:
                 if job.talk != talks.current:
                     talks.leave_out(entry)  # its question was deleted, or never saved
@@ -2067,6 +2067,7 @@ if __name__ == "__main__":
             suited.check_shared(shared / "interface.json")
             palette.check_shared(shared / "interface.json")
             reach.check_shared(shared / "interface.json")
+            team.check_shared(shared / "evolution.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode
