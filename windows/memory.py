@@ -329,6 +329,9 @@ def save(new, replacing=False, is_correction=False):
         note.name, note.key, note.created, note.is_private = old.name, old.key, old.created, old.is_private or new.is_private
         note.kind = old.kind if new.kind == "fact" else new.kind
         note.project, note.date = new.project or old.project, new.date or old.date
+        if _batch:  # from a file: it only fills in what is missing
+            note.kind = new.kind if old.kind == "fact" else old.kind
+            note.project, note.date = old.project or new.project, old.date or new.date
         for word in [*old.also, new.name]:
             if not note.answers_to(word):
                 note.also.append(word)

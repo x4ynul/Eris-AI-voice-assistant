@@ -261,6 +261,10 @@ func backupCheck() {
         (new.sounds, new.settings) = ([:], [:]) // these would go into the user's own settings
         precondition(new.words == Backup.words([1, 0, 1, 1, 1, 0, new.left]) && Backup.add(new, from: "a") == 0)
         precondition(Memory.all().first?.isPrivate == true && Memory.all().first?.date == "2027-03-01" && Memory.all().first?.sources.contains(.user) == false)
+        Memory.save(Note(name: "Gym", facts: "Mondays.", kind: .event, project: "Health", date: "2027-05-01"), replacing: false)
+        precondition(Memory.add([Note(name: "Gym", facts: "Has a sauna.", kind: .project, project: "Old", date: "2020-01-01")]) == 0)
+        let gym = Memory.all().first { $0.name == "Gym" } // a restore only adds
+        precondition(gym?.date == "2027-05-01" && gym?.project == "Health" && gym?.kind == .event && gym?.facts.contains("sauna") == true)
         precondition(Forge.all().map(\.isApproved) == [false] && Workspaces.all().first.flatMap(Workspaces.content)?.folders == [NSHomeDirectory() + "/Podcast"])
         precondition(Timeline.takeBack(Chronos.all().map { .init(id: $0.id, old: nil, now: $0) }) == nil && Chronos.all().isEmpty)
     } } }

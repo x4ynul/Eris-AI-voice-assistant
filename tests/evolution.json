@@ -30,6 +30,8 @@
       ["In more detail next time", "Longer answers, with more detail"]
     ],
     "others": [
+      "Make it shorter again", "Make it longer again", "Give me an example again", "Show me more details again", "Tell me jokes again",
+      "Forget what I said about Anna's jokes", "Forget what I said about the miles on my car",
       "The film was too long",
       "That meeting was too long",
       "It was too long",
@@ -268,6 +270,7 @@
     ],
     "project": [
       ["Have a team review the podcast project", "podcast"],
+      ["have a team review this project", ""], ["have a team review the project", ""],
       ["Eris, let a team go through my garden planner project", "garden planner"]
     ],
     "folder": [
@@ -276,6 +279,7 @@
       ["get a team to look through ~/Code/site", "~/Code/site"]
     ],
     "other": [
+      "Have a team check my essay about the Manhattan project",
       "have the team look into heat pumps",
       "I have a team look into heat pumps every year",
       "how do I have a team review the podcast project?",

@@ -41,7 +41,7 @@ _SHORT = "(?:shorter|short|briefer|brief|more briefly|briefly|more concise|conci
 _LONG = "(?:longer|long|more detailed|detailed|in more detail|in detail)"
 _ANSWERS = "(?:answers|replies|responses)"
 _HEAD = "(?:from now on|in the future|in future),? "
-_TAIL = " (?:from now on|in the future|in future|next time|any ?more|again)"
+_TAIL = " (?:from now on|in the future|in future|next time|any ?more)"
 _PLACE = f" (?:in|with|for) (?:all )?(?:your |the |my )?{_ANSWERS}| when you (?:answer|talk to|speak to)(?: me)?"
 _THING = f"(?:{'|'.join(_THINGS.values())})"
 # Only after an answer of the AI: "that was too long" may be about a film.
@@ -57,10 +57,18 @@ _LENGTHS = [
     _made(f"(?:{_HEAD})?always (?:be|answer|reply|answer me) (?:({_SHORT})|({_LONG}))"),
 ]
 _FORM = _made(f"({_HEAD})?((always |never |don't |do not |stop )?(use|using|give me|giving me|show me|tell me|make|making|include|including|add|adding|answer in|answer with|reply in|explain things in|speak in|talk in|talk to me in) "
-              f"{_THING}(?:(?:,|,? and|,? or) {_THING})*({_PLACE})?)({_TAIL})?")
+              f"{_THING}(?:(?:,|,? and|,? or) {_THING})*({_PLACE})?)({_TAIL}| again)?")
+_SMALL = _made(r"(?:short|shorter|long|longer|answers?|replies|responses|always|never|don't|not|no|and|or|the|your|my|in|with|using|use|getting|giving|give|me|want|a|an|of|[,\s])*")
 _DROPPED = _made("(?:forget|delete|remove) (?:that i (?:like|want|prefer)|(?:my|the) preference (?:about|for)|what i said about) (.+)")
 _EVERYTHING = _made(f"(?:forget|delete|remove) (?:everything|all|what) (?:that )?(?:you(?: have|'ve)? (?:learned|learnt|know) )?about how i like (?:your |my |the )?{_ANSWERS}")
 _SHOWN = _made(f"(?:what (?:have you learned|have you learnt|did you learn|do you know) about |show me |tell me )how i like (?:your |my |the )?{_ANSWERS}|how do i like (?:your |my |the )?{_ANSWERS}")
+
+
+def _is_topic(text):
+    """Nothing but topics: "Anna's jokes" are about Anna."""
+    for pattern in _TOPICS.values():
+        text = pattern.sub(" ", text)
+    return bool(_SMALL.fullmatch(text))
 
 
 def topics(text):
@@ -77,7 +85,7 @@ def wish(text, is_after_answer=True):
         if pattern.fullmatch(raw):
             return name, ""
     if found := _DROPPED.fullmatch(raw):
-        return ("forget", found[1]) if topics(found[1]) else None
+        return ("forget", found[1]) if topics(found[1]) and _is_topic(found[1]) else None
     for one in (_AFTERWARDS if is_after_answer else []) + _LENGTHS:  # the first group of each asks for less
         if found := one.fullmatch(raw):
             return "keep", "Shorter answers" if found[1] else "Longer answers, with more detail"
@@ -87,6 +95,8 @@ def wish(text, is_after_answer=True):
     whole, how, verb = found[2], (found[3] or "").lower().strip(), found[4].lower()
     # "Don't add tables" is about the letter that is being written, "use lists" about this one answer.
     is_lasting = how in ("always", "never") or found[1] or found[5] or found[6] or how and verb in ("use", "using", "give me", "giving me", "make", "making")
+    if (found[6] or "").lower() == " again" and how not in ("never", "don't", "do not", "stop"):  # "tell me jokes again" is a request
+        return None
     if not is_lasting or (how == "stop") != bool(re.search(r"ing\b", verb)) or len(whole) > LENGTH:
         return None
     return "keep", whole[0].upper() + whole[1:]

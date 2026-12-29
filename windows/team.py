@@ -110,7 +110,10 @@ def wish(text):
     if found[1].lower() in ("review", "go through", "look through", "check"):
         quotes = "\"“”'‘’ "
         if one := re.fullmatch(r"(?:(?:the|my|our) )?(.+) project", rest, re.I):
-            return Wish("review", one[1].strip(quotes), True)
+            name = one[1].strip(quotes)
+            if re.search(r"\babout\b", name, re.I):  # an essay about the Manhattan project
+                return None
+            return Wish("review", "" if name.lower() in ("this", "that", "the", "my", "our", "a") else name, True)
         if one := re.fullmatch(r"(?:(?:the|my|our) )?folder (.+)|(?:the|my|our) (.+) folder|((?:~|/|[a-z]:\\).*)", rest, re.I):
             return Wish("review", (one[1] or one[2] or one[3]).strip(quotes))
         return None  # "check the weather" is for the AI
@@ -184,7 +187,7 @@ def asked(app, words, is_offline):
         return False
     app.state.deep_next = False
     if not meant.about:
-        return app._reply(words, "Into what? Say it in one sentence, such as “have a team look into heat pumps”.")
+        return app._reply(words, "Into what? Say it in one sentence, such as “have a team look into heat pumps”." if meant.kind == "look" else "Which project? Say its name, such as “have a team review the podcast project”.")
     if app.brain.is_full:
         return app._reply(words, settings.mode()["refusal"])
     provider, place = app.brain.provider_for(words), None

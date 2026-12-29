@@ -5,7 +5,7 @@
 # Everything is downloaded and checked first. The old version stays as it is until the new one takes its place.
 # Everything goes in %LOCALAPPDATA%\Eris. No administrator rights are needed.
 
-# Moves Eris to the Recycle Bin, after showing exactly what. Nothing is deleted, except that Windows no longer starts it.
+# Moves Eris to the Recycle Bin, after showing exactly what. Windows itself deletes what doesn't fit there.
 function Remove-Eris($Wish) {
     $ErrorActionPreference = 'Stop'
     if ($Wish -notin '1', 'everything') { throw "ERIS_REMOVE can be 1 or 'everything'. Nothing was changed." }
@@ -21,13 +21,14 @@ function Remove-Eris($Wish) {
     $found | ForEach-Object { Write-Host "  $_" }
     if ($Wish -eq 'everything') { Write-Host 'With it go your notes, conversations, skills and settings.' -ForegroundColor Cyan }
     else { Write-Host "This stays: your notes, conversations, skills, voices you added and settings, in $data" -ForegroundColor Cyan }
-    Write-Host "The folder $(Join-Path $HOME 'Eris') stays."
+    Write-Host "The folder $(Join-Path $HOME 'Eris') stays. Eris no longer starts with Windows."
+    Write-Host 'Windows deletes for good what is too big for the Recycle Bin, or everything if the bin is turned off.'
     if ((Read-Host 'Type yes to go on') -cne 'yes') { throw 'Nothing was changed.' }
 
     # Started from Eris, this window is in its folder, and a folder in use can't be moved.
     Set-Location ([IO.Path]::GetTempPath())
     [Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
-    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$data\") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -and $_.CommandLine.TrimStart('"').StartsWith("$data\", 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep 1
     Add-Type -AssemblyName Microsoft.VisualBasic
     foreach ($one in $found) {

@@ -45,7 +45,7 @@ enum Team {
             guard let folder, let name = step.input[step.tool == "Read" ? "file_path" : "path"], !name.isEmpty else { return false }
             if step.tool == "Glob", case let pattern = step.input["pattern"] ?? "", pattern.hasPrefix("/") || pattern.hasPrefix("~") || pattern.contains("..") { return false }
             let path = Guard.full(name) // where it really leads
-            return Guard.isOrdinary(path) && (Guard.folded(path) + "/").hasPrefix(Guard.folded(folder) + "/")
+            return Guard.isOrdinary(path) && (path.lowercased() + "/").hasPrefix(folder.lowercased() + "/") // “Résumé” is not “Resume”
         }
 
         var persona: String {
@@ -72,7 +72,11 @@ enum Team {
         let rest = String(found.2).trimmingCharacters(in: .whitespaces)
         if ["review", "go through", "look through", "check"].contains(found.1.lowercased()) {
             let quotes = CharacterSet(charactersIn: "\"“”'‘’ ")
-            if let one = rest.wholeMatch(of: #/(?:(?:the|my|our) )?(.+) project/#.ignoresCase()) { return .review(String(one.1).trimmingCharacters(in: quotes), isProject: true) }
+            if let one = rest.wholeMatch(of: #/(?:(?:the|my|our) )?(.+) project/#.ignoresCase()) {
+                let name = String(one.1).trimmingCharacters(in: quotes)
+                if name.contains(#/\babout\b/#.ignoresCase()) { return nil } // an essay about the Manhattan project
+                return .review(["this", "that", "the", "my", "our", "a"].contains(name.lowercased()) ? "" : name, isProject: true)
+            }
             if let one = rest.wholeMatch(of: #/(?:(?:the|my|our) )?folder (.+)|(?:the|my|our) (.+) folder|((?:~|/|[a-z]:\\).*)/#.ignoresCase()), let name = one.1 ?? one.2 ?? one.3 { return .review(String(name).trimmingCharacters(in: quotes), isProject: false) }
             return nil // "check the weather" is for the AI
         }
@@ -136,6 +140,7 @@ extension AppDelegate {
         guard let wish = Team.wish(in: text) else { return false }
         state.deepNext = false
         if wish == .look("") { return answer(text, "Into what? Say it in one sentence, such as “have a team look into heat pumps”.") }
+        if wish == .review("", isProject: true) { return answer(text, "Which project? Say its name, such as “have a team review the podcast project”.") }
         if brain.isFull { return answer(text, Settings.mode.refusal) }
         let provider = brain.provider(for: text)
         if let problem = Team.problem(provider, wish) { return answer(text, problem) }

@@ -88,6 +88,8 @@ remove() {
   local all=() found=() one answer= trash prefs="$HOME/Library/Preferences/app.eris.assistant.plist"
   case "${1:-}" in ''|everything) ;; *) fail "I only know “remove” and “remove everything”. Nothing was changed.";; esac
   [[ "$HOME" == /?* ]] || fail "I can't tell where your home folder is, so nothing was changed."
+  # Eris's settings and the program that runs belong to the account, wherever HOME points.
+  [ "$HOME" -ef "$(dscl /Search -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: *//' | tr -d '\n' | sed 's/^ *//')" ] || fail "HOME isn't the home folder of this account, so nothing was changed."
   all=("$HOME/Applications/Eris.app" "$HOME/Applications/.eris-new")
   if [ "${1:-}" = everything ]; then
     all+=("$data" "$prefs")

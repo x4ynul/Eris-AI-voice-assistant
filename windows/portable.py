@@ -80,6 +80,11 @@ def check():
             data = pack(True)
             assert memory.forget_everything() and not memory.everything() and b"Collie" not in Path(place, "one", "memory.db").read_bytes()
         with memory._empty(Path(place, "two")):
+            memory.save(Note("Gym", facts="Mondays.", kind="event", project="Health", date="2027-05-01"))
+            assert add([Note("Gym", facts="Has a sauna.", kind="project", project="Old", date="2020-01-01")]) == 0
+            gym = memory.everything()[0]  # a file only adds
+            assert (gym.date, gym.project, gym.kind) == ("2027-05-01", "Health", "event") and "sauna" in gym.facts, gym
+            assert memory.forget_everything()
             assert add(unpack(data.encode())[0]) == add(unpack(data.encode())[0]) == 0  # a second time adds nothing
             party, rex = memory.everything()
             assert (rex.sources, rex.kind, rex.project, rex.also, rex.facts) == (["imported"], "project", "Home", ["my dog"], "Collie."), rex

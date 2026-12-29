@@ -297,6 +297,11 @@ enum Memory {
             if new.kind == .fact { note.kind = old.kind }
             if new.project.isEmpty { note.project = old.project }
             note.date = new.date ?? old.date
+            if batch != nil { // from a file: it only fills in what is missing
+                if old.kind != .fact { note.kind = old.kind }
+                if !old.project.isEmpty { note.project = old.project }
+                note.date = old.date ?? new.date
+            }
             for word in old.also where !note.answers(to: word) { note.also.append(word) }
             if !note.answers(to: new.name) { note.also.append(new.name) }
             let isKnown = !replacing && Tidy.isKnown(new.facts, in: old.facts)

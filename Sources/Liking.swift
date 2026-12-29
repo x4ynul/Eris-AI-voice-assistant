@@ -26,10 +26,12 @@ enum Liking {
     ]
     private static func made(_ pattern: String) -> Regex<AnyRegexOutput> { try! Regex(pattern).ignoresCase() }
     private static let topics = things.map { ($0.0, made("\\b(?:\($0.1))\\b")) }
+    /// Nothing but topics: "Anna's jokes" are about Anna.
+    private static func isTopic(_ text: String) -> Bool { topics.reduce(text) { $0.replacing($1.1, with: " ") }.wholeMatch(of: small) != nil }
     static func topics(of text: String) -> Set<String> { Set(topics.filter { text.firstMatch(of: $0.1) != nil }.map(\.0)) }
 
     private static let short = "(?:shorter|short|briefer|brief|more briefly|briefly|more concise|concise|less detailed)", long = "(?:longer|long|more detailed|detailed|in more detail|in detail)"
-    private static let answers = "(?:answers|replies|responses)", head = "(?:from now on|in the future|in future),? ", tail = " (?:from now on|in the future|in future|next time|any ?more|again)"
+    private static let answers = "(?:answers|replies|responses)", head = "(?:from now on|in the future|in future),? ", tail = " (?:from now on|in the future|in future|next time|any ?more)"
     private static let place = " (?:in|with|for) (?:all )?(?:your |the |my )?\(answers)| when you (?:answer|talk to|speak to)(?: me)?"
     private static let thing = "(?:\(things.map(\.1).joined(separator: "|")))"
     /// Only after an answer of the AI: "that was too long" may be about a film.
@@ -44,7 +46,8 @@ enum Liking {
         made("(?:\(head))?(?:always )?(?:give me|i prefer|i like|i'd prefer|i'd like) (?:a bit |much )?(?:(\(short))|(\(long))) \(answers)(?:\(tail))?"),
         made("(?:\(head))?always (?:be|answer|reply|answer me) (?:(\(short))|(\(long)))"),
     ]
-    private static let form = made("(\(head))?((always |never |don't |do not |stop )?(use|using|give me|giving me|show me|tell me|make|making|include|including|add|adding|answer in|answer with|reply in|explain things in|speak in|talk in|talk to me in) \(thing)(?:(?:,|,? and|,? or) \(thing))*(\(place))?)(\(tail))?")
+    private static let form = made("(\(head))?((always |never |don't |do not |stop )?(use|using|give me|giving me|show me|tell me|make|making|include|including|add|adding|answer in|answer with|reply in|explain things in|speak in|talk in|talk to me in) \(thing)(?:(?:,|,? and|,? or) \(thing))*(\(place))?)(\(tail)| again)?")
+    private static let small = made(#"(?:short|shorter|long|longer|answers?|replies|responses|always|never|don't|not|no|and|or|the|your|my|in|with|using|use|getting|giving|give|me|want|a|an|of|[,\s])*"#)
     private static let dropped = made("(?:forget|delete|remove) (?:that i (?:like|want|prefer)|(?:my|the) preference (?:about|for)|what i said about) (.+)")
     private static let everything = made("(?:forget|delete|remove) (?:everything|all|what) (?:that )?(?:you(?: have|'ve)? (?:learned|learnt|know) )?about how i like (?:your |my |the )?\(answers)")
     private static let shown = made("(?:what (?:have you learned|have you learnt|did you learn|do you know) about |show me |tell me )how i like (?:your |my |the )?\(answers)|how do i like (?:your |my |the )?\(answers)")
@@ -56,7 +59,7 @@ enum Liking {
         if raw.wholeMatch(of: shown) != nil { return .show }
         if raw.wholeMatch(of: everything) != nil { return .forgetAll }
         if raw.wholeMatch(of: #/forget that(?: again| preference)?/#.ignoresCase()) != nil { return .forgetLast }
-        if let found = raw.wholeMatch(of: dropped), let about = found.output[1].substring { return topics(of: String(about)).isEmpty ? nil : .forget(String(about)) }
+        if let found = raw.wholeMatch(of: dropped), let about = found.output[1].substring { return topics(of: String(about)).isEmpty || !isTopic(String(about)) ? nil : .forget(String(about)) }
         for one in (isAfterAnswer ? afterwards : []) + lengths { // the first group of each asks for less
             if let found = raw.wholeMatch(of: one) { return .keep(found.output[1].substring != nil ? "Shorter answers" : "Longer answers, with more detail") }
         }
@@ -64,6 +67,7 @@ enum Liking {
         let how = found.output[3].substring?.lowercased().trimmingCharacters(in: .whitespaces)
         // "Don't add tables" is about the letter that is being written, "use lists" about this one answer.
         let isLasting = [1, 5, 6].contains { found.output[$0].substring != nil }
+        if found.output[6].substring?.lowercased() == " again", !["never", "don't", "do not", "stop"].contains(how) { return nil } // "tell me jokes again" is a request
         guard how == "always" || how == "never" || isLasting || how != nil && ["use", "using", "give me", "giving me", "make", "making"].contains(verb) else { return nil }
         guard (how == "stop") == verb.contains(#/ing\b/#), whole.count <= length else { return nil }
         return .keep(String(whole).capitalizedFirst)
