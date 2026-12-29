@@ -29,13 +29,11 @@ def _gcm(key, nonce, data, tag=None):
     if sys.platform != "win32":
         raise OSError("only Windows can do this")
     crypt, algorithm, held = ctypes.WinDLL("bcrypt"), ctypes.c_void_p(), ctypes.c_void_p()
-    for name in ("BCryptOpenAlgorithmProvider", "BCryptSetProperty", "BCryptGenerateSymmetricKey", "BCryptEncrypt", "BCryptDecrypt"):
-        crypt[name].restype = ctypes.c_ulong
     ulong, ref = ctypes.c_ulong, ctypes.byref
 
     def need(status):
         if status:
-            raise OSError(f"encryption failed: {status:#x}")
+            raise OSError(f"encryption failed: {status & 0xFFFFFFFF:#x}")
     need(crypt["BCryptOpenAlgorithmProvider"](ref(algorithm), ctypes.c_wchar_p("AES"), None, ulong(0)))
     try:
         mode = ctypes.create_unicode_buffer("ChainingModeGCM")
@@ -43,7 +41,7 @@ def _gcm(key, nonce, data, tag=None):
         need(crypt["BCryptGenerateSymmetricKey"](algorithm, ref(held), None, ulong(0), key, ulong(len(key)), ulong(0)))
         info, done = _Mode(ctypes.sizeof(_Mode), 1, nonce, len(nonce), _MARK, len(_MARK), ctypes.addressof(made), 16), ulong()
         status = crypt["BCryptDecrypt" if tag else "BCryptEncrypt"](held, data, ulong(len(data)), ref(info), None, ulong(0), out, ulong(len(data)), ref(done), ulong(0))
-        if tag and status == 0xC000A002:  # STATUS_AUTH_TAG_MISMATCH
+        if tag and status & 0xFFFFFFFF == 0xC000A002:  # STATUS_AUTH_TAG_MISMATCH
             return None
         need(status)
         return out.raw[:len(data)], made.raw
