@@ -584,7 +584,8 @@ def check():
             os.rmdir(os.path.join(root, "Trips"))
             tell((2, "Trips"))
             wait("a folder that is gone", lambda: index.state()[:2] == (3, 0) and not names("Lisbon"))
-            assert said("Index the papers folder").startswith("I already index") and said("Which folders do you index?") == "I index “Papers”. I know 3 files."
+            assert said("Index the papers folder").startswith("I already index")
+            wait("that all is read", lambda: said("Which folders do you index?") == "I index “Papers”. I know 3 files.")  # Windows may tell of the last change once more
             # A file that brings the app down is tried once, and then kept by its name.
             for name in ("killer", "other"):
                 write(f"Deadly/{name}.txt", "words")

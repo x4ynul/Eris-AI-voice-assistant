@@ -181,10 +181,17 @@ def perform(deed, item, window, is_wanted, read=None, carry=None):
             came.append((carry or _carry)(system, deed, ones[found.source], item, is_wanted))
         except OSError:
             came.append(f"{f'“{item.name}”' if item.name else 'That'} doesn't take that.")
-    try:
-        (read or elements.read)(then=then)
-    except (elements.Refused, OSError, ValueError):
-        pass
+    for wait in (0.3, 0):  # Windows sometimes tells only a part, or nothing. Nothing was done as long as it seems changed
+        came.clear()
+        try:
+            (read or elements.read)(then=then)
+        except elements.Refused:
+            break
+        except (OSError, ValueError):
+            pass
+        if came and came[0] != CHANGED or not is_wanted():
+            break
+        time.sleep(wait)
     return came[-1] if came else CHANGED
 
 
