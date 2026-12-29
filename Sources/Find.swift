@@ -124,6 +124,58 @@ enum Find {
         return at >= 0 && at < count ? (at, ["su", "ex", "re"].contains(found[1].prefix(2))) : nil
     }
 
+    // MARK: Finding
+
+    struct Answer { var text: String, hits: [FileIndex.Hit] = [], offersIndex = false }
+    static let folderToOffer = "index my documents folder"
+
+    /// Nil if the AI should have it. `mayOffer`: an index was not offered yet.
+    static func answer(_ wish: Wish, index: FileIndex = .shared, places: [String] = usualPlaces, notes: [Note] = [], mayOffer: Bool = false) -> Answer? {
+        let chosen = FileIndex.chosen
+        if wish.kind == .named {
+            let hits = locate(wish.about, index, places)
+            if !hits.isEmpty { return Answer(text: told(hits), hits: hits) }
+            let more = chosen.isEmpty ? "" : " or in the folders I index"
+            return Answer(text: "I don't see “\(Timeline.tidy(wish.about))” on your desktop, in your documents or downloads\(more).")
+        }
+        guard wish.kind == .find else { return nil }
+        if chosen.isEmpty {
+            guard wish.isSure, mayOffer else { return nil }
+            return Answer(text: "To find files by what they say, I need an index of your folders, and there is none yet. Shall I index your Documents folder? You can also name another one.", offersIndex: true)
+        }
+        let (span, rest) = Timeline.Span.take(from: wish.about)
+        guard !Recall.terms(rest).isEmpty else { return nil }
+        let hits = index.search(rest, only: wish.only, from: span.from, to: span.to, notes: notes)
+        if !hits.isEmpty { return Answer(text: told(hits), hits: hits) }
+        if !wish.isSure { return nil }
+        let isReading = index.state.waiting > 0
+        return Answer(text: "I found nothing about “\(Timeline.tidy(wish.about))” in \(listed(chosen.map(FileIndex.title)))." + (isReading ? " But I haven't read everything there yet." : "") + " To look in another folder, say, for example: index my Downloads folder.")
+    }
+    static var usualPlaces: [String] { ["Desktop", "Documents", "Downloads"].map { NSHomeDirectory() + "/" + $0 } + [Guard.reports.path, Guard.workspace.path] }
+
+    /// Files of that name: a whole path, in the places where people look first, or in the index.
+    static func locate(_ name: String, _ index: FileIndex, _ places: [String]) -> [FileIndex.Hit] {
+        if name.contains(#/^[~\/]/#) {
+            let path = Guard.full(name)
+            return FileManager.default.fileExists(atPath: path) && !Guard.isSecret(path) ? [FileIndex.Hit(path: path)] : []
+        }
+        guard !name.contains("/") else { return [] }
+        let near = places.map { $0 + "/" + name }.filter { FileManager.default.fileExists(atPath: $0) && !Guard.isSecret($0) }
+        return (near + index.named(name).filter { path in !near.contains { $0.lowercased() == path.lowercased() } }).prefix(5).map { FileIndex.Hit(path: $0) }
+    }
+    private static func told(_ hits: [FileIndex.Hit]) -> String {
+        let first = "“\(hits[0].name)” in \(hits[0].place)"
+        if hits.count == 1 { return "It looks like \(first). Shall I open it?" }
+        return "The best match is \(first). I also found \(listed(hits.dropFirst().prefix(2).map(\.name)))\(hits.count > 3 ? " and \(hits.count - 3) more" : ""). Shall I open the first one, or another?"
+    }
+    static func listed(_ names: [String]) -> String { names.map { "“\($0)”" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
+
+    /// What has to be asked before a file is opened, by the same rules as for the AI. Nil if nothing.
+    static func concern(opening path: String) -> String? {
+        if case .ask(let concern) = Guard.verdict(Step(id: "1", tool: "Bash", input: ["command": "open '" + path.replacing("'", with: "'\\''") + "'"])) { return concern }
+        return nil
+    }
+
     // MARK: The index
 
     static let whatItIs = "Names, dates and words of its files, kept only on this Mac, until you say “delete the file index”."
@@ -145,7 +197,7 @@ enum Find {
             guard let folder = chosen.first(where: { $0 == path || WakeWord.words(FileIndex.title($0)) == WakeWord.words(wish.about) }) else { return .say("I don't index a folder called “\(wish.about)”.") }
             return .say(remove(folder, from: index))
         case .delete: return .say(chosen.isEmpty && !index.exists ? "There is no file index." : delete(index))
-        case .status: return .say(chosen.isEmpty ? "I don't index any folder. Say, for example: index my Documents folder." : "I index \(chosen.map { "“\(FileIndex.title($0))”" }.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))). \(status(index))")
+        case .status: return .say(chosen.isEmpty ? "I don't index any folder. Say, for example: index my Documents folder." : "I index \(listed(chosen.map(FileIndex.title))). \(status(index))")
         default: return nil
         }
     }
@@ -186,6 +238,34 @@ enum Find {
         if index.exists { return "I couldn't delete the file index. I no longer use it." }
         Activity.add("You asked for it", "Deleted the file index", "")
         return "The file index is deleted, and I no longer look at those folders. Your files are untouched."
+    }
+}
+
+/// The files that were found, above the text box.
+struct HitList: View {
+    @ObservedObject var state: OrbState
+    let open: (FileIndex.Hit, Bool) -> Void // and whether only to show it in its folder
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(state.hits) { hit in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(hit.name).font(.system(size: 12)).foregroundStyle(.white.opacity(0.9))
+                        Text(hit.place).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6))
+                    }
+                    .lineLimit(1).truncationMode(.middle).help(hit.path)
+                    Spacer(minLength: 4)
+                    Chip(title: "Open") { open(hit, false) }.accessibilityLabel("Open \(hit.name)")
+                    Chip(title: "Show in folder", color: .white.opacity(0.7)) { open(hit, true) }.accessibilityLabel("Show \(hit.name) in its folder")
+                }
+                .padding(.horizontal, 13).padding(.vertical, 5)
+                .modifier(Glass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
+            }
+        }
+        .frame(maxWidth: 480)
+        .padding(.bottom, state.hits.isEmpty ? 0 : 10)
+        .animation(.glide, value: state.hits)
     }
 }
 

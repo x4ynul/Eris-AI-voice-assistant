@@ -530,6 +530,19 @@ def check():
             assert not names("hunter2hunter2") and names("keys") == ["keys.txt"] and not names("volcano") and not names("volcano eruption landlord") and not names('" OR *')
             assert not index.search("Lisbon", until=time.time() - 3600) and index.named("TEA trip.md") == [os.path.join(root, "Travel", "tea trip.md")] and not index.named("%.md")
             assert index.search("Olivia", notes=[memory.Note("Olivia", ["landlord"])]) and not index.search("Olivia", notes=[memory.Note("Olivia", ["landlord"], is_private=True)])
+            found = lambda words, may_offer=True: find.answer(find.wish(words), index, [os.path.join(folder, "Outside")], (), may_offer)
+            one, several = found("Where is my file about the tea trip?"), found("Which documents mention Lisbon?")
+            assert one.text == f"It looks like “tea trip.md” in {timeline.tidy(os.path.join(root, 'Travel'))}. Shall I open it?" and len(several.hits) == 2 and several.text.endswith("Shall I open the first one, or another?"), one
+            nothing = found("Find the contract from yesterday")
+            assert not nothing.hits and nothing.text.startswith("I found nothing about “contract from yesterday” in “Papers”.") and found("Find the contract from today").hits, nothing
+            assert not found("Find my letter to the volcano").hits and not found("Find the manual for the volcano") and [hit.name for hit in found("Where is far.txt?").hits] == ["far.txt"] and len(found("Where is hotels.csv?").hits) == 1
+            assert "or in the folders I index" in found("Where is nowhere.txt?").text and not find.locate("../Papers/keys.txt", index, [os.path.join(folder, "Outside")]) and not find.locate("\\\\server\\share\\a.txt", index, [folder])
+            with mock.patch.dict(settings._values, indexedFolders=[]):
+                assert found("Find the contract with the landlord").offers_index and not found("Find the contract with the landlord", False) and not found("Find a document about bees") and find.wish(find.FOLDER_TO_OFFER).kind == "index"
+            if sys.platform == "win32":
+                write("Outside/it's a copy (1).pdf", "x")
+                write("Outside/run.bat", "x")
+                assert not find.concern(os.path.join(folder, "Outside", "it's a copy (1).pdf")) and find.concern(os.path.join(folder, "Outside", "run.bat"))
             write("Papers/Travel/new.txt", "The volcano")
             tell((1, "Travel/new.txt"), (3, "Travel/new.txt"))
             wait("a new file", lambda: names("volcano") == ["new.txt"])

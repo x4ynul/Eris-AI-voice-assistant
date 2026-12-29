@@ -15,6 +15,7 @@ struct CentreActions {
     var answer: (Bool, Span?) -> Void = { _, _ in } // to an action that waits for consent
     var setPrivate: (Bool) -> Void = { _ in }
     var run: (Forge.Kept) -> Void = { _ in }
+    var file: (FileIndex.Hit, Bool) -> Void = { _, _ in } // opens it, or shows it in its folder
 }
 
 /// The main window: the orb, with the conversation and the settings sliding in from the sides.
@@ -134,6 +135,7 @@ private struct Stage: View {
             else if showSkills { SkillsView(state: state, run: actions.run).transition(.opacity) }
             else { orb.transition(.opacity) }
             if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }
+            HitList(state: state, open: actions.file)
             tasks
             InputBar(state: state, actions: actions)
         }
@@ -378,7 +380,7 @@ private struct ConversationPanel: View {
     }
 
     private func message(_ entry: Entry) -> some View {
-        Text(entry.fromUser ? AttributedString(entry.text) : styled(entry.text))
+        Text(entry.fromUser || entry.isOutside == true ? AttributedString(entry.text) : styled(entry.text))
             .font(.system(size: 12.5)).lineSpacing(2.5)
             .foregroundStyle(.white.opacity(entry.fromUser ? 0.95 : 0.85))
             .textSelection(.enabled)

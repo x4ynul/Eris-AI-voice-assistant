@@ -2,7 +2,7 @@
 both have to pass "files" in tests/vision.json."""
 import os, re
 from dataclasses import dataclass
-import activity, fileindex, guard, privacy, recall, settings, teach, wakeword
+import activity, fileindex, guard, privacy, recall, settings, teach, timeline, wakeword
 
 
 @dataclass(frozen=True)
@@ -135,6 +135,82 @@ def picked(words, count, yes):
     return (at, bool(re.match("su|ex|re", found[1] or ""))) if at < count else None
 
 
+# Finding
+
+@dataclass
+class Answer:
+    text: str
+    hits: tuple = ()
+    offers_index: bool = False
+
+
+FOLDER_TO_OFFER = "index my documents folder"
+
+
+def answer(wish, index=None, places=None, notes=(), may_offer=False):
+    """None if the AI should have it. may_offer: an index was not offered yet."""
+    index, chosen = index or fileindex.index, fileindex.chosen()
+    if wish.kind == "named":
+        hits = locate(wish.about, index, places)
+        if hits:
+            return Answer(_told(hits), tuple(hits))
+        return Answer(f"I don't see “{timeline.tidy(wish.about)}” on your desktop, in your documents or downloads{' or in the folders I index' if chosen else ''}.")
+    if wish.kind != "find":
+        return None
+    if not chosen:
+        if not (wish.is_sure and may_offer):
+            return None
+        return Answer("To find files by what they say, I need an index of your folders, and there is none yet. Shall I index your Documents folder? You can also name another one.", offers_index=True)
+    span, rest = timeline.take_span(wish.about)
+    if not recall.terms(rest):
+        return None
+    hits = index.search(rest, wish.only, span.start, span.end, notes)
+    if hits:
+        return Answer(_told(hits), tuple(hits))
+    if not wish.is_sure:
+        return None
+    more = " But I haven't read everything there yet." if index.state()[1] else ""
+    return Answer(f"I found nothing about “{timeline.tidy(wish.about)}” in {listed(map(fileindex.title, chosen))}.{more} To look in another folder, say, for example: index my Downloads folder.")
+
+
+def _near():
+    """Where people look first. Windows may keep these folders in OneDrive."""
+    return [os.path.join(start, name) for start in filter(None, [guard.HOME, os.environ.get("OneDrive")]) for name in ("Desktop", "Documents", "Downloads")]
+
+
+def locate(name, index=None, places=None):
+    """Files of that name: a whole path, in the places where people look first, or in the index."""
+    index, is_there = index or fileindex.index, lambda path: os.path.isfile(path) and not guard.holds_secrets(path)
+    if re.match(r"[~/\\]|[a-z]:", name, re.I):
+        if re.match(r"[\\/]{2}", name):
+            return []  # to look on another computer would tell it who asks
+        path = guard.full(name)
+        return [fileindex.Hit(path)] if is_there(path) else []
+    if "/" in name or "\\" in name or ":" in name:
+        return []
+    near = [path for place in places or [*_near(), str(guard.REPORTS), str(guard.WORKSPACE)] if is_there(path := os.path.join(place, name))]
+    known = {path.lower() for path in near}
+    return [fileindex.Hit(path) for path in [*near, *(path for path in index.named(name) if path.lower() not in known)][:5]]
+
+
+def _told(hits):
+    first = f"“{hits[0].name}” in {hits[0].place}"
+    if len(hits) == 1:
+        return f"It looks like {first}. Shall I open it?"
+    more = f" and {len(hits) - 3} more" if len(hits) > 3 else ""
+    return f"The best match is {first}. I also found {listed([hit.name for hit in hits[1:3]])}{more}. Shall I open the first one, or another?"
+
+
+def listed(names):
+    names = [f"“{name}”" for name in names]
+    return ", ".join(names[:-1]) + ("," if len(names) > 2 else "") + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+
+def concern(path):
+    """What has to be asked before a file is opened, by the same rules as for the AI. None if nothing."""
+    return guard.verdict(guard.Step("1", "PowerShell", {"command": "Invoke-Item -LiteralPath '" + path.replace("'", "''") + "'"}), front="")
+
+
 # The index
 
 WHAT_IT_IS = "Names, dates and words of its files, kept only on this PC, until you say “delete the file index”."
@@ -171,20 +247,16 @@ def reply(wish, index=None, places=None):
     if wish.kind == "delete":
         return "say", delete(index) if chosen or index.exists else "There is no file index."
     if wish.kind == "status":
-        names = [f"“{fileindex.title(one)}”" for one in chosen]
-        listed = ", ".join(names[:-1]) + ("," if len(names) > 2 else "") + " and " + names[-1] if len(names) > 1 else "".join(names)
-        return "say", f"I index {listed}. {status(index)}" if names else "I don't index any folder. Say, for example: index my Documents folder."
+        return "say", f"I index {listed(map(fileindex.title, chosen))}. {status(index)}" if chosen else "I don't index any folder. Say, for example: index my Documents folder."
     return None
 
 
 def _folder(name, places):
     if re.match(r"[~/\\]|[a-z]:\\", name, re.I):
         return guard.full(name)
-    home = guard.HOME
     wanted = "videos" if name == "movies" else name
-    # Windows may keep them in OneDrive.
-    near = [os.path.join(start, *part) for start in filter(None, [home, os.environ.get("OneDrive")]) for part in ((), ("Documents",), ("Desktop",), ("Downloads",))]
-    for place in places or [*near, str(guard.WORKSPACE)]:
+    starts = [guard.HOME, *filter(None, [os.environ.get("OneDrive")])]
+    for place in places or [*starts, *_near(), str(guard.WORKSPACE)]:
         try:
             found = next((one for one in sorted(os.listdir(place)) if not one.startswith(".") and wakeword.words(one) == wanted and os.path.isdir(os.path.join(place, one))), None)
         except OSError:

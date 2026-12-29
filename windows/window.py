@@ -959,13 +959,14 @@ class Stage(QWidget):
         self.level = text("", SMALL, wrap=True)
         self.level.setAlignment(Qt.AlignmentFlag.AlignCenter)
         question.addWidget(self.level)
-        self.tasks = column(spacing=6)
+        self.tasks, self.hits, self._shown_hits = column(spacing=6), column(spacing=6), ()
         lines = column(self, 0, (22, 0, 22, 0))
         lines.addWidget(self.orb, 1)
         lines.addWidget(self.memory, 1)
         lines.addWidget(self.activity, 1)
         lines.addWidget(self.skills, 1)
         lines.addWidget(self.consent)
+        lines.addLayout(self._centred(self.hits))
         lines.addLayout(self._centred(self.tasks))
         middle = QHBoxLayout()
         middle.addWidget(self.bar)
@@ -998,6 +999,12 @@ class Stage(QWidget):
             for button in self.lasting:
                 button.setVisible(not privacy.is_on)
             self.level.setText(f"{level} For longer: {asked.grant.title[0].lower()}{asked.grant.title[1:]}." if asked.grant else f"{level} Asked every time.")
+        if self._shown_hits != self.app.state.hits:
+            self._shown_hits = self.app.state.hits
+            empty(self.hits)
+            for hit in self._shown_hits:
+                self.hits.addWidget(self._hit(hit))
+            self.hits.setContentsMargins(0, 0, 0, 10 if self._shown_hits else 0)
         if self._shown_tasks == self.app.state.tasks:
             return
         self._shown_tasks = list(self.app.state.tasks)
@@ -1005,6 +1012,20 @@ class Stage(QWidget):
         for job in self._shown_tasks:
             self.tasks.addWidget(self._task(job))
         self.tasks.setContentsMargins(0, 0, 0, 10 if self._shown_tasks else 0)
+
+    def _hit(self, hit):
+        """A file that was found."""
+        pill = Glass(17)
+        pill.setFixedHeight(34)
+        pill.setToolTip(hit.path)
+        line = QHBoxLayout(pill)
+        line.setContentsMargins(13, 0, 7, 0)
+        words = Elided(f"{hit.name}  ·  {hit.place}", "font-size: 12px;")
+        words.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        line.addWidget(words, 1)
+        line.addWidget(Button(f"Open {hit.name}", lambda: self.app.open_file(hit), "Open"))
+        line.addWidget(Button(f"Show {hit.name} in its folder", lambda: self.app.open_file(hit, in_folder=True), "Show in folder"))
+        return pill
 
     def _task(self, job):
         pill = Glass(17)

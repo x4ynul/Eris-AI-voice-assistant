@@ -59,7 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 begin: { [weak self] in self?.begin() },
                 answer: { [weak self] in self?.answer($0, for: $1) },
                 setPrivate: { [weak self] in self?.setPrivate($0) },
-                run: { [weak self] in self?.run($0, [:], heard: $0.skill.name, typed: true) })))
+                run: { [weak self] in self?.run($0, [:], heard: $0.skill.name, typed: true) },
+                file: { [weak self] in self?.open($0, inFolder: $1, heard: "The list of files") })))
         window.center()
         window.setFrameAutosaveName("CommandCentre")
         return window
@@ -792,7 +793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Skills
 
     /// What she waits to hear before a skill can go on.
-    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item), note(Note) }
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item), note(Note), index }
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
@@ -853,7 +854,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // Another request instead of an answer.
             let isYes = Resume.yes.contains(WakeWord.remainder(of: text))
             let isOther = !isYes && (Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase()))
-            let isOffer = switch waiting { case .reopen, .workspace, .note: true; default: false } // only a yes answers it
+            let isOffer = switch waiting { case .reopen, .workspace, .note, .index: true; default: false } // only a yes answers it
             if -at.timeIntervalSinceNow < 120, !isOther, isYes || !isOffer {
                 switch waiting {
                 case .name(var skill):
@@ -867,6 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     brain.onMemoryChange()
                     return answer(text, isKept ? "Kept as a private note." : "I couldn't save it.")
                 case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
+                case .index: _ = files(Find.folderToOffer, typed: typed)
                 case .reopen(let id, let workspace): reopen(id, workspace, typed: typed)
                 case .workspace(let item): if !quick("open my \(item.name) setup", typed: typed) { report("I couldn't open “\(item.name)”.") }
                 }
@@ -1019,10 +1021,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         return true
     }
+    private var found: UUID? // the entry that the list of files belongs to: "the second one" means it only as long as nothing else was said
+    private var hasOfferedIndex = false
     /// "Index my Documents folder", "find the contract with the landlord".
     private func files(_ text: String, typed: Bool = false) -> Bool {
+        if !state.hits.isEmpty, state.log.last?.id == found, let (at, isToRead) = Find.picked(by: text, of: state.hits.count), !isToRead {
+            let hits = state.hits
+            fallSilent()
+            state.log.append(Entry(fromUser: true, text: text))
+            state.hits = hits
+            open(hits[at], inFolder: false, heard: text)
+            return true
+        }
         guard let wish = Find.wish(in: text) else { return false }
-        return carryOut(Find.reply(to: wish), text)
+        if let reply = Find.reply(to: wish) { return carryOut(reply, text) }
+        if wish.kind == .find, FileIndex.chosen.isEmpty, !wish.isSure || hasOfferedIndex { return false }
+        fallSilent()
+        show(.thinking, text, replacing: typed)
+        let turn = looking, mayOffer = !hasOfferedIndex, notes = Memory.all()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answer = Find.answer(wish, notes: notes, mayOffer: mayOffer)
+            DispatchQueue.main.async {
+                guard turn == self.looking else { return } // something else came first
+                guard let answer else { return _ = self.quick(text, typed: typed) || self.look(text, typed: typed) || self.ask(text, typed: typed) }
+                _ = self.replied(text, Timeline.Reply(text: answer.text, isPrivate: answer.hits.contains { Tidy.isSensitive($0.name) }, isOutside: !answer.hits.isEmpty), typed: typed)
+                if answer.offersIndex {
+                    self.hasOfferedIndex = true
+                    self.wait(for: .index, typed: typed)
+                }
+                guard !answer.hits.isEmpty else { return }
+                (self.state.hits, self.found) = (answer.hits, self.state.log.last?.id)
+                self.keepTalking = !typed && !self.isSilent
+                if answer.hits.count > 1 { self.openCentre() }
+            }
+        }
+        return true
+    }
+    /// Asks first if it could run something.
+    private func open(_ hit: FileIndex.Hit, inFolder: Bool, heard: String) {
+        func go() {
+            let url = URL(fileURLWithPath: hit.path), isThere = FileManager.default.fileExists(atPath: hit.path)
+            if isThere, inFolder { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            let isDone = isThere && (inFolder || NSWorkspace.shared.open(url))
+            Activity.add(heard, inFolder ? "Showed a file in its folder" : "Opened a file", hit.path, isHeld: !isDone)
+            let said = isDone ? inFolder ? "Here it is." : "I opened “\(hit.name)”." : isThere ? "Nothing on this Mac opens “\(hit.name)”." : "“\(hit.name)” is gone."
+            state.log.append(Entry(fromUser: false, text: said, isOutside: true))
+            found = state.log.last?.id
+            show(.idle, said)
+            settle(after: 2)
+        }
+        guard !inFolder, let concern = Find.concern(opening: hit.path) else { return go() }
+        brain.ask(Approval(job: Job(prompt: heard, isDeep: false), concern: concern, detail: hit.path, level: .files, grant: nil, isAboutNote: true) { isAllowed, _ in if isAllowed { go() } })
+        askForConsent()
     }
     private func answer(_ text: String, _ reply: String) -> Bool {
         fallSilent()
@@ -1102,7 +1152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Stops speaking and listening, because something was typed.
     private func fallSilent() {
         looking += 1
-        (dictated, state.timeline) = (nil, nil)
+        (dictated, state.timeline, state.hits) = (nil, nil, [])
         cutShort()
         if isTeaching {
             stopTeaching()

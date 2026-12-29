@@ -120,6 +120,17 @@ func filesCheck(_ file: String) throws {
     precondition(index.search("Lisbon", to: Date() - 3600).isEmpty && index.named("TEA trip.md") == [root + "/Travel/tea trip.md"] && index.named("%.md").isEmpty)
     let friend = Note(name: "Olivia", also: ["landlord"]), secret = Note(name: "Olivia", also: ["landlord"], isPrivate: true)
     precondition(!index.search("Olivia", notes: [friend]).isEmpty && index.search("Olivia", notes: [secret]).isEmpty)
+    func found(_ text: String, mayOffer: Bool = true) -> Find.Answer? { Find.wish(in: text).flatMap { Find.answer($0, index: index, places: [folder.path + "/Outside"], mayOffer: mayOffer) } }
+    let one = found("Where is my file about the tea trip?"), several = found("Which documents mention Lisbon?")
+    precondition(one?.text == "It looks like “tea trip.md” in \(folder.path)/Papers/Travel. Shall I open it?" && several?.hits.count == 2 && several?.text.hasSuffix("Shall I open the first one, or another?") == true, "\(String(describing: one))")
+    precondition(found("Find the contract from yesterday") .map { $0.hits.isEmpty && $0.text.hasPrefix("I found nothing about “contract from yesterday” in “Papers”.") } == true && found("Find the contract from today")?.hits.isEmpty == false, "\(String(describing: found("Find the contract from yesterday"))) \(String(describing: found("Find the contract from today")))")
+    precondition(found("Find my letter to the volcano")?.hits.isEmpty == true && found("Find the manual for the volcano") == nil && found("Where is far.txt?")?.hits.map(\.name) == ["far.txt"] && found("Where is hotels.csv?")?.hits.count == 1)
+    precondition(found("Where is nowhere.txt?")?.text.contains("or in the folders I index") == true && Find.locate("../Papers/keys.txt", index, [folder.path + "/Outside"]).isEmpty, "\(["Find my letter to the volcano", "Find the manual for the volcano", "Where is far.txt?", "Where is nowhere.txt?"].map { String(describing: found($0)) })")
+    FileIndex.tested = []
+    precondition(found("Find the contract with the landlord")?.offersIndex == true && found("Find the contract with the landlord", mayOffer: false) == nil && found("Find a document about bees") == nil && Find.wish(in: Find.folderToOffer)?.kind == .index)
+    FileIndex.tested = [root]
+    let documents = home + "/Documents/"
+    precondition(Find.concern(opening: documents + "it's a copy (1).pdf") == nil && Find.concern(opening: documents + "run.command") != nil && Find.concern(opening: documents + "a.app") != nil, "\(["it's a copy (1).pdf", "a (1).pdf", "it's.pdf", "run.command", "a.app"].map { Find.concern(opening: documents + $0) ?? "free" })")
     // What changes comes from macOS.
     write("Travel/new.txt", "The volcano")
     wait("a new file") { names("volcano") == ["new.txt"] }

@@ -1,9 +1,9 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
-import random, re, sys, tempfile, threading, time, uuid
+import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, fileindex, files, find, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, reader, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, fileindex, files, find, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, reader, recall, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -222,6 +222,7 @@ def main():
             self.shows_skills = False  # the user asked to see them
             self.timeline = None  # what was asked for, to show in the memory window
             self.goal = None  # the entry of the conversation to scroll to
+            self.hits = ()  # files that were found
             self.acts, self.talks = activity.acts, talks.everything
 
     def is_offline():
@@ -260,6 +261,8 @@ def main():
             self.was_called = False  # by name, not with the key or in the course of a conversation
             self.is_silent = False
             self.question = None  # (what to do with the answer, when it was asked)
+            self.found = None  # the entry that the list of files belongs to: "the second one" means it only as long as nothing else was said
+            self.has_offered_index = False
             self.is_offer = False  # the question is one that only a yes answers
             later = lambda seconds, action: QTimer.singleShot(int(seconds * 1000), action) if seconds else self.post(action)  # without a delay it may come from another thread
             self.worker, self.triggers = worker.Worker(self.brain, self.timers, later), triggers.Triggers(later)
@@ -611,8 +614,70 @@ def main():
 
         def _files(self, words, typed=False):
             """"Index my Documents folder", "find the contract with the landlord"."""
+            hits = self.state.hits
+            if hits and self.state.log and self.state.log[-1] is self.found and (pick := find.picked(words, len(hits), resume.YES)) and not pick[1]:
+                self._fall_silent()
+                self._add(Entry(True, words))
+                self._set("hits", hits)
+                self.open_file(hits[pick[0]], heard=words)
+                return True
             wish = find.wish(words)
-            return bool(wish) and self._carry_out(find.reply(wish), words)
+            if not wish:
+                return False
+            if reply := find.reply(wish):
+                return self._carry_out(reply, words)
+            if wish.kind == "find" and not fileindex.chosen() and (not wish.is_sure or self.has_offered_index):
+                return False
+            self._fall_silent()
+            self.show("thinking", words, replacing=typed)
+            turn, may_offer, notes = self.looking, not self.has_offered_index, memory.everything()
+
+            def done(answer):
+                if turn != self.looking:
+                    return  # something else came first
+                if not answer:
+                    self._quick(words, typed) or self._look(words, typed) or self.ask(words, typed)
+                    return
+                self._replied(words, timeline.Reply(answer.text, is_private=any(recall.is_sensitive(hit.name) for hit in answer.hits), is_outside=bool(answer.hits)), typed)
+                if answer.offers_index:
+                    self.has_offered_index = True
+                    self._wait_for(lambda _: self._files(find.FOLDER_TO_OFFER, typed), typed)
+                if answer.hits:
+                    self.found = self.state.log[-1]
+                    self._set("hits", answer.hits)
+                    self.keep_talking = not typed and not self.is_silent
+                    if len(answer.hits) > 1:
+                        self.open_window()
+
+            def work():
+                answer = find.answer(wish, notes=notes, may_offer=may_offer)
+                self.post(lambda: done(answer))
+            threading.Thread(target=work, daemon=True).start()
+            return True
+
+        def open_file(self, hit, in_folder=False, heard="The list of files"):
+            """Asks first if it could run something."""
+            def go():
+                is_there = is_done = os.path.exists(hit.path)
+                if is_there:
+                    try:
+                        if in_folder:
+                            subprocess.Popen(f'explorer /select,"{hit.path}"')
+                        else:
+                            os.startfile(hit.path)
+                    except OSError:
+                        is_done = False
+                activity.add(heard, "Showed a file in its folder" if in_folder else "Opened a file", hit.path, is_held=not is_done)
+                said = ("Here it is." if in_folder else f"I opened “{hit.name}”.") if is_done else f"Nothing on this PC opens “{hit.name}”." if is_there else f"“{hit.name}” is gone."
+                self.found = Entry(False, said, is_outside=True)
+                self._add(self.found)
+                self.show("idle", said)
+                self.settle(2000)
+            concern = None if in_folder else find.concern(hit.path)
+            if not concern:
+                return go()
+            self._put(thinking.Job(heard, False), concern, hit.path, lambda is_allowed, span: is_allowed and go())
+            self.ask_for_consent()
 
         def _carry_out(self, reply, words):
             kind, *given = reply or [None]
@@ -1317,6 +1382,7 @@ def main():
             """Stops speaking and listening, because something was typed."""
             self.looking += 1
             self.dictated = self.state.timeline = None
+            self.state.hits = ()
             self._cut_short()
             if self.is_listening or self.is_teaching:
                 self.is_listening = self.is_teaching = False
