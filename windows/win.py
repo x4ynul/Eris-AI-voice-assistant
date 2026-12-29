@@ -25,8 +25,12 @@ def process_of(window):
 
 
 def program_of(window):
+    return program(process_of(window))
+
+
+def program(process):
     """Such as "chrome"."""
-    handle = kernel32.OpenProcess(0x1000, False, process_of(window))  # PROCESS_QUERY_LIMITED_INFORMATION
+    handle = kernel32.OpenProcess(0x1000, False, process)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         return ""
     path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)

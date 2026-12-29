@@ -29,6 +29,7 @@
       "Copy the text in this window": "copy window",
       "Copy all the text on my screen": "copy window",
       "What does ~/Desktop/Receipt 3.png say?": "say picture ~/Desktop/Receipt 3.png",
+      "Read the text in C:\\Scans\\Receipt 3.png": "say picture C:\\Scans\\Receipt 3.png",
       "What does the picture receipt say?": "say picture receipt",
       "Eris, read me the text in scan.jpg": "say picture scan.jpg",
       "What does the photo menu dot jpeg say": "say picture menu.jpeg",

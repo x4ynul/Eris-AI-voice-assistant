@@ -7,6 +7,13 @@ import wakeword
 MOST = 20000  # characters read at once
 
 
+class Refusal(Exception):
+    """Why something isn't read, in words for the user."""
+    def __init__(self, words):
+        super().__init__(words)
+        self.words = words
+
+
 @dataclass(frozen=True)
 class Wish:
     act: str  # "say", "copy", "answer" and "rewrite" (both with the AI), "error" or "show"
@@ -45,7 +52,7 @@ _OTHER = [
 _ENDINGS = "png|jpe?g|heic|heif|tiff?|bmp|gif|webp"
 _PICTURE = r"(?:picture|image|photo|screenshot|scan)"
 # With an ending it can be any file, without one it has to be called a picture. "The picture on the wall" is none.
-_FILE = rf"(?:(?:the |my |this )?(?:(?:{_PICTURE}|file) )?(?:called |named )?[\"“']?([^\"“”:*?<>|\n]{{0,200}}?[^\s\"“”:*?<>|]\.(?:{_ENDINGS}))[\"”']?|(?:the |my )?{_PICTURE} (?:called |named )?[\"“']?((?!(?:on|in|of|from|at|with|you|i|we|that|which|and|is|to|for|by|behind)\b)[\w][\w \-]{{0,60}}?)[\"”']?)"
+_FILE = rf"(?:(?:the |my |this )?(?:(?:{_PICTURE}|file) )?(?:called |named )?[\"“']?((?:[a-z]:)?[^\"“”:*?<>|\n]{{0,200}}?[^\s\"“”:*?<>|]\.(?:{_ENDINGS}))[\"”']?|(?:the |my )?{_PICTURE} (?:called |named )?[\"“']?((?!(?:on|in|of|from|at|with|you|i|we|that|which|and|is|to|for|by|behind)\b)[\w][\w \-]{{0,60}}?)[\"”']?)"
 _OF_FILE = [("say", rf"what (?:does|do) {_FILE} say"), ("say", rf"what(?:'s|’s| is)? (?:written )?(?:in|on) {_FILE}"), ("say", rf"read (?:me )?the text (?:in|from|of|on) {_FILE}"),
             ("copy", rf"(?:copy|get|grab|extract) (?:all )?(?:the )?text (?:in|from|of|on|out of) {_FILE}(?: to (?:the|my) clipboard)?"),
             ("rewrite", rf"translate (?:the text (?:in|from|of|on) )?{_FILE}(?: (?:in|into|to) [a-z]+(?: [a-z]+)?)?"), ("answer", rf"(?:explain|summari[sz]e) (?:the text (?:in|from|of|on) )?{_FILE}")]

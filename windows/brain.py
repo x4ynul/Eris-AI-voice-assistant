@@ -114,6 +114,7 @@ class Job:
         self.trouble = None  # why the AI failed
         self.spent, self.counted = 0, ""  # new tokens, and the last answer in it
         self.budget = settings.mode()["budget"]
+        self.is_about_outside = False  # its answer tells of something that was read for it
         self.is_about_private = False  # the user said something private in it, or before
         self.is_saving = False  # the user doesn't want to spend more on it
         self.asked = {}  # when the user was first asked about a step
@@ -333,6 +334,7 @@ class Link:
         handler(kind, value)
 
 
+STOPPED = "it was stopped"
 AWAY = "it needed your OK while you were away"
 
 
@@ -391,11 +393,12 @@ class Brain:
     def _is_private(prompt):
         return recall.wants_private(prompt) or recall.is_sensitive(prompt)
 
-    def provider_for(self, prompt=""):
-        """The one the user chose, or the backup while that one can't answer and may stand in."""
+    def provider_for(self, prompt="", read=None):
+        """The one the user chose, or the backup while that one can't answer and may stand in.
+        read is what was read for it, which can be private as well. Which AI is meant only the user's words say."""
         if (named := routing.asked(prompt)) and ai.is_set_up(named) and not health.problem(named):
             return named
-        chosen, is_offline, is_private = self._chosen(), self.is_offline(), self._is_private(prompt)
+        chosen, is_offline, is_private = self._chosen(), self.is_offline(), self._is_private(prompt) or bool(read) and self._is_private(read)
         # What is private goes to nobody but the chosen one. Otherwise a specialist stays for the conversation.
         role = None if is_private else routing.role(prompt) or (self._role if self._session and not self._is_stale() else None)
         if role and ai.is_set_up(settings.get(role)) and not health.problem(settings.get(role)):
@@ -407,7 +410,7 @@ class Brain:
         if not health.problem(chosen) and not (ai.needs_internet(chosen) and is_offline):
             return chosen
         return next((p for p in self._backups() if ai.company(p) in self._agreed and not health.problem(p)
-                     and (ai.stays_here(p) or not is_offline and not self._is_private(prompt))), chosen)
+                     and (ai.stays_here(p) or not is_offline and not is_private)), chosen)
 
     def can_stay_here(self):
         """Without internet, whether a model on this PC can answer."""
@@ -417,9 +420,9 @@ class Brain:
         self._agreed.add(ai.company(here))
         return True
 
-    def _pass_on(self, job, provider, error, begin, on_event, picture):
+    def _pass_on(self, job, provider, error, begin, on_event, picture, read=None):
         """Lets another AI answer what this one could not begin. The user's words then go to another company, so that needs an OK, once in a conversation."""
-        is_private = self._is_private(job.prompt)
+        is_private = self._is_private(job.prompt) or bool(read) and self._is_private(read)
         # For a specialist, the user's usual one stands in. That one gets the user's words anyway.
         usual = None if provider == self._chosen() or routing.asked(job.prompt) == provider else self._chosen()
         possible = [p for p in [*([usual] if usual else []), *self._backups()] if p != provider and ai.company(p) not in self._declined and not health.problem(p)
@@ -524,13 +527,13 @@ class Brain:
         """What the user should see now."""
         return next((a for a in self.approvals if not a.is_resting), None)
 
-    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None):
+    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None, read=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
         from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request.
-        data comes from what was kept, and others may have written some of it."""
+        data comes from what was kept, and others may have written some of it. read is what stood in front of the user."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
-        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice, data)
+        self._begin(job, self.provider_for(prompt, read), recent, on_event, is_private, picture, advice, data, read)
         return job
 
     # Skills
@@ -570,12 +573,12 @@ class Brain:
             if approval.is_resting:
                 approval.is_resting, approval.was_announced, approval.rests_from = False, False, time.monotonic()
 
-    def work(self, prompt, parent, has_read_others, done):
+    def work(self, prompt, parent, has_read_others, done, read=None):
         """A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules. done gets the answer and what went wrong."""
-        job, provider = Job(prompt, False), self.provider_for(prompt)
+        job, provider = Job(prompt, False), self.provider_for(prompt, read)
         job.is_background = job.is_forgotten = True
         job.parent, job.in_private = parent, parent.in_private
-        job.on_cancel = lambda: done("", "it was stopped")
+        job.on_cancel = lambda: done("", STOPPED)
         if ai.needs_internet(provider) and self.is_offline():
             done("", "I can't reach the internet")
             return job
@@ -588,16 +591,18 @@ class Brain:
                 self.on_ask()
             elif kind == "done":
                 done(job.answer, value or (AWAY if job.was_left_alone else None))
-        self._begin(job, provider, lambda provider: "", on_event, False, None)
+        self._begin(job, provider, lambda provider: "", on_event, False, None, read=read)
         return job
 
-    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None, data=None):
+    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None, data=None, read=None):
         """Also for a second try with another AI, perhaps while the user goes on with something else."""
         prompt, deep = job.prompt, job.is_deep
         if not job.in_private:
             usage.now.add(requests=1, by=ai.company(provider))
         if job.is_background:
-            link, has_session, news, recalled = Link(provider, ai.arguments(provider, persona(provider), deep), None, self._post), False, job.given, set()
+            # What was read for one request is not to stay in Claude's own files either.
+            unsaved = [ai.UNSAVED] if read and job.is_forgotten and provider in ai.ACTS_ITSELF and privacy.keeps_talks() else []
+            link, has_session, news, recalled = Link(provider, ai.arguments(provider, persona(provider), deep) + unsaved, None, self._post), False, job.given, set()
         else:
             link = self._connect(deep, provider)
             self._last_used = time.monotonic()
@@ -634,6 +639,11 @@ class Brain:
         if picture:
             context.append(look.note(picture, provider))
 
+        if read:
+            context.append(read)
+            if not job.is_forgotten:  # else it isn't part of the conversation
+                self._saw_window = self._saw_files = self._saw_outside = True
+                self._sources.add("window")
         if data:
             context.append(data)
             self._saw_files = self._saw_outside = True
@@ -648,7 +658,7 @@ class Brain:
             self._role = role or (self._role if has_session else None)
         if routing.asked(prompt) == provider:
             context.append(f"The user asks for you, {ai.title(provider)}, by name. So this is for you: give your own view, and run no other AI")
-        self._told_private = self._told_private or self._is_private(prompt)
+        self._told_private = self._told_private or self._is_private(prompt) or bool(read) and not job.is_forgotten and self._is_private(read)
         job.is_about_private = self._told_private
         job.link = link
         job.has_read_web, job.has_read_private = self._saw_window or self._saw_private, self._saw_private
@@ -657,7 +667,7 @@ class Brain:
         if job.has_read_others:
             job.has_read_web = job.has_read_files = job.has_read_outside = True
             job.sources |= {"web", "files"}
-        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice, data), on_event, picture)
+        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice, data, read), on_event, picture, read)
         link.on_event = lambda kind, value: self._receive(job, kind, value, on_event, pass_on)
         model = None
         if provider == "claude" and not deep and settings.get("claudeModel") == "auto":

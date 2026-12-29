@@ -38,7 +38,7 @@ enum Reading {
         (Wish(act: "show"), "show me where(?: (?:it|that|the error|the message)(?: is| s)?)?(?: on (?:the|my) screen)?|where(?: is| s)? (?:it|that|the error)(?: on (?:the|my) screen)?|where does it say that|point (?:to|at) (?:it|the error)")]
     private static let endings = "png|jpe?g|heic|heif|tiff?|bmp|gif|webp", picture = "(?:picture|image|photo|screenshot|scan)"
     /// With an ending it can be any file, without one it has to be called a picture. "The picture on the wall" is none.
-    private static let file = "(?:(?:the |my |this )?(?:(?:\(picture)|file) )?(?:called |named )?[\"“']?([^\"“”:*?<>|\\n]{0,200}?[^\\s\"“”:*?<>|]\\.(?:\(endings)))[\"”']?"
+    private static let file = "(?:(?:the |my |this )?(?:(?:\(picture)|file) )?(?:called |named )?[\"“']?((?:[a-z]:)?[^\"“”:*?<>|\\n]{0,200}?[^\\s\"“”:*?<>|]\\.(?:\(endings)))[\"”']?"
         + "|(?:the |my )?\(picture) (?:called |named )?[\"“']?((?!(?:on|in|of|from|at|with|you|i|we|that|which|and|is|to|for|by|behind)\\b)[\\w][\\w \\-]{0,60}?)[\"”']?)"
     private static let ofFile: [(String, String)] = [
         ("say", "what (?:does|do) \(file) say"), ("say", "what(?:'s|’s| is)? (?:written )?(?:in|on) \(file)"), ("say", "read (?:me )?the text (?:in|from|of|on) \(file)"),
