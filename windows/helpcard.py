@@ -4,7 +4,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 import health, helping, privacy, settings
-from style import WARNING, Button, accent, column, empty, painter_for, text, white
+from style import WARNING, Button, accent, column, empty, painter_for, readable, text, white
 from window import SMALL, Card, run_in_powershell
 
 
@@ -18,7 +18,7 @@ class Mark(QWidget):
     def paintEvent(self, event):
         p, area = painter_for(self), QRectF(1.5, 2.5, 11, 11)
         if self.kind == "wrong":
-            p.setPen(QPen(WARNING, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(readable(WARNING), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawLine(7, 3, 7, 9)
             return p.drawPoint(7, 13)
         p.setPen(QPen(accent() if self.kind == "done" else white(0.5), 1.2))

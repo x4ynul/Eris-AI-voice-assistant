@@ -38,6 +38,7 @@ class SuitedCard(Card):
             self.button.change(words="Look again")
             self.button.show()
             self.about.setText(suited.words(facts))
+            self.about.setMinimumHeight(self.about.heightForWidth(self.about.width()))  # the first page would cut it off otherwise
             self.show_advice()
         except RuntimeError:
             pass  # the window changed meanwhile

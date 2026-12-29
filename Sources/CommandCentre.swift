@@ -305,7 +305,7 @@ private struct InputBar: View {
             .help("Your next request gets deeper work. Slower, and uses much more of your plan. Or just say “deep dive” in a request.")
             .accessibilityLabel("Deep dive").accessibilityValue(state.deepNext ? "On" : "Off")
 
-            TextField("Ask me anything", text: $draft)
+            TextField("Ask me anything", text: $draft, prompt: Text("Ask me anything").foregroundStyle(ink(0.5)))
                 .textFieldStyle(.plain).font(.system(size: 14))
                 .focused($typing).accessibilityLabel("Ask me anything")
                 .disabled(state.showsPalette) // or a search could end up here, and be sent
