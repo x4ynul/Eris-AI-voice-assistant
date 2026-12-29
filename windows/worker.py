@@ -29,6 +29,7 @@ class Run:
         self.id, self.skill, self.values, self.reason, self.depth, self.started = uuid.uuid4().hex, one, values, reason, depth, time.time()
         self.marks = [Mark() for _ in one.steps]
         self.job = Job(one.name, False)
+        self.job.group = self.id
         self.is_approved = True  # False for a plan that the user agreed to, but whose steps cover nothing
         self.parent, self.place = None, 0  # the run that uses this one, and its step
         self.is_over = self.is_undoing = self.has_spoken = self.is_resumed = False
@@ -56,7 +57,7 @@ class Run:
         except (ValueError, KeyError, TypeError, skill.Problem) as problem:
             log.add("a skill in progress could not be read", problem)
             return None
-        run.is_resumed = True
+        run.job.group, run.is_resumed = run.id, True  # the same group after a restart
         return run if len(run.marks) == len(run.skill.steps) else None
 
 
@@ -270,7 +271,7 @@ class Worker:
         run.working.pop(i, None)
         run.marks[i].state = "failed"
         step, short = run.skill.steps[i], (reason.strip().splitlines() or ["no reason given"])[-1][:200]
-        activity.add(f"Skill: {run.skill.name}", f"Step {i + 1} didn't work", reason, is_private=run.job.in_private)
+        activity.add(f"Skill: {run.skill.name}", f"Step {i + 1} didn't work", reason, is_private=run.job.in_private, group=run.job.group)
         if step.otherwise == "go on":
             return self._go_on(run, lambda: self._next(run))
         problem = f"step {i + 1} didn't work: {short}"
@@ -314,7 +315,7 @@ class Worker:
             return
         self._end(run)
         self._brain.remove(run.job)
-        activity.add(f"Skill: {run.skill.name}", f"Stopped: {problem}" if problem else "Finished", run.reason, is_held=bool(problem), is_private=run.job.in_private)
+        activity.add(f"Skill: {run.skill.name}", f"Stopped: {problem}" if problem else "Finished", run.reason, is_held=bool(problem), is_private=run.job.in_private, group=run.job.group)
         if run.done:
             return run.done(not problem, problem or next((mark.output for mark in reversed(run.marks) if mark.output), ""))
         self.finished(run, problem)
@@ -327,7 +328,7 @@ class Worker:
                 codex.end(process)
             return
         self._end(run, was_stopped=True)
-        activity.add(f"Skill: {run.skill.name}", "Stopped by you", run.reason, is_held=True, is_private=run.job.in_private)
+        activity.add(f"Skill: {run.skill.name}", "Stopped by you", run.reason, is_held=True, is_private=run.job.in_private, group=run.job.group)
         if run.done:
             run.done(False, "it was stopped")
 
@@ -426,7 +427,7 @@ class Worker:
             return then(False, f"“{text}” isn't an everyday command")
 
         def work():
-            activity.add(name, "Did it without the AI", text, is_private=run.job.in_private)
+            activity.add(name, "Did it without the AI", text, is_private=run.job.in_private, group=run.job.group)
             said = ""
             for command in commands:
                 outcome = quick.run(command, self._timers)
@@ -452,7 +453,7 @@ class Worker:
 
         def go(note):
             def work():
-                activity.add(name, activity.title(action) + note, command, level=2 if is_boxed else level, is_private=run.job.in_private)
+                activity.add(name, activity.title(action) + note, command, level=2 if is_boxed else level, is_private=run.job.in_private, group=run.job.group)
                 held = run.process
 
                 def started(process):
@@ -480,7 +481,8 @@ class Worker:
             def over(moved, problem):
                 if moved:
                     run.marks[i].moved.append(moved)
-                activity.add(name, "Copied a file" if is_copy else "Moved a file", " → ".join(moved) if moved else source, level=2, is_private=run.job.in_private)
+                activity.add(name, "Copied a file" if is_copy else "Moved a file", " → ".join(moved) if moved else source, level=2, is_private=run.job.in_private, group=run.job.group,
+                             taking_back=activity.Undo({}, moved=(*moved, is_copy)) if moved else None)
                 then(not problem, problem or moved[1])
             begin(lambda: self._aside(lambda: put(source, folder, is_copy), over))
         if run.is_approved and forge.covers_files(step):
@@ -533,7 +535,7 @@ class Worker:
         def answered(is_allowed, span):
             if run.is_over or run.is_clearing or self.is_quitting:
                 return
-            activity.add(f"Skill: {run.skill.name}", f"{'You allowed' if is_allowed else 'Held back'}: {concern}", detail, is_held=not is_allowed, level=level, is_private=run.job.in_private)
+            activity.add(f"Skill: {run.skill.name}", f"{'You allowed' if is_allowed else 'Held back'}: {concern}", detail, is_held=not is_allowed, level=level, is_private=run.job.in_private, group=run.job.group)
             then(is_allowed)
         self._brain.ask_user(guard.Approval(run.job, concern, detail, answered, level))
 

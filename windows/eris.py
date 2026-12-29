@@ -1,9 +1,9 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
-import random, re, sys, tempfile, threading, time
+import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, takeback, talks, teach, triggers, updates, usage, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos):
+    for part in (skill, forge, triggers, chronos, takeback):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -368,6 +368,29 @@ def main():
             self.key_timer.start()
             self.keep_ready()
             self.update_standby()
+
+        def _take_back(self, words):
+            """"Undo all of that": what the last request changed. More than one change, or not the last thing done, is shown first."""
+            if not takeback.is_meant(words):
+                return False
+            if not (whole := takeback.latest()):
+                return self._reply(words, takeback.nothing())
+            if any(job and job.group == whole.group for job in (self.brain.foreground, *self.brain.background)):
+                return self._reply(words, "I'm still at work on that. Say “stop everything” first, then I can take it back.")
+            done = lambda: self.brain.tell("The user took back what an earlier request had changed: the app put the files and notes back, so look again before you rely on them")
+            if not whole.needs_ok():
+                done()
+                return self._reply(words, whole.take_back())
+            self._fall_silent()
+            self._add(Entry(True, words))
+
+            def answered(is_allowed, span):
+                if is_allowed:
+                    done()
+                    self.tell(whole.take_back())
+            self._put(thinking.Job(words, False), whole.concern, whole.detail, answered)
+            self.ask_for_consent()
+            return True
 
         # Skills
 
@@ -960,7 +983,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._quick(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -989,7 +1012,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1012,7 +1035,7 @@ def main():
             said = [caption for caption, spoken in outcomes if spoken or not is_spoken][-1]
             activity.reached("done", is_end=not is_spoken)
             self._add(Entry(True, words), Entry(False, said if is_spoken else said + "."))
-            activity.add(words, "Answered without the AI" if is_spoken else "Did it without the AI", said)
+            activity.add(words, "Answered without the AI" if is_spoken else "Did it without the AI", said, group=uuid.uuid4().hex)
             self.brain.tell(f"Meanwhile the app itself handled “{words}”: {said}")
             # The microphone would take a song for a request.
             kinds = {command[0] for command in commands}
@@ -1493,6 +1516,7 @@ if __name__ == "__main__":
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
+            takeback.check_shared(shared / "chronos.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

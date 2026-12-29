@@ -3,7 +3,7 @@ import threading, time
 from PySide6.QtCore import QLocale, QDateTime, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSizePolicy, QWidget
-import activity, permissions, settings, talks, usage
+import activity, permissions, settings, takeback, talks, usage
 import provider as ai
 from style import WARNING, Button, Elided, Glass, accent, column, empty, heading, row, scrolling, text, white
 
@@ -56,11 +56,20 @@ class ActivityView(Glass):
         inside = QWidget()
         inside.setObjectName("clear")
         self.lines = column(inside, 7, (0, 4, 6, 8))
+        self.outcome = text("", FAINT, wrap=True)
+        self.outcome.hide()
+        outer.addWidget(self.outcome)
         outer.addWidget(scrolling(inside), 1)
         app.state.changed.connect(self._refresh)
 
     def showEvent(self, event):
         self._refresh()
+
+    def _undo_all(self, group):
+        whole = takeback.whole(group)
+        if whole and confirmed(self.window(), whole.question, whole.detail, "Undo all of it"):
+            self.outcome.setText(whole.take_back())
+            self.outcome.show()
 
     def _refresh(self):
         acts = self.app.state.acts
@@ -71,11 +80,20 @@ class ActivityView(Glass):
         self.clear.setEnabled(bool(acts))
         self.hint.setText(f"Everything {settings.name()} does on this PC shows up here.")
         self.hint.setVisible(not acts)
-        heard = None
+        before, many = None, takeback.groups(acts)
         for act in acts[:-self.SHOWN - 1:-1]:
-            if act.heard != heard:
-                heard = act.heard
-                self.lines.addWidget(Elided(f"“{' '.join(heard.split())}”", "font-size: 12.5px; font-weight: 500; padding-top: 8px;"))
+            if (act.heard, act.group) != before:
+                before = act.heard, act.group
+                title = Elided(f"“{' '.join(act.heard.split())}”", "font-size: 12.5px; font-weight: 500; padding-top: 8px;")
+                if many.get(act.group) == act.id:
+                    top, button = QWidget(), Button(f"Undo all of “{act.heard[:60]}”", lambda group=act.group: self._undo_all(group), "Undo all of it", hint="Takes back every file and note that this request changed, the last one first.")
+                    across = QHBoxLayout(top)
+                    across.setContentsMargins(0, 0, 0, 0)
+                    across.addWidget(title, 1)
+                    across.addWidget(button)
+                    self.lines.addWidget(top)
+                else:
+                    self.lines.addWidget(title)
             self.lines.addWidget(self._row(act))
         self.lines.addStretch()
 

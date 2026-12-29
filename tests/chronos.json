@@ -1,0 +1,6 @@
+{
+"undo": {
+"yes": ["undo everything from that request", "Undo all of that.", "Eris, undo all of it", "please undo everything you just did", "undo everything", "take back everything you did", "take all of that back", "revert all of that", "undo all your changes", "undo the whole thing", "can you undo everything from the last request"],
+"no": ["undo", "undo that", "don't undo all of that", "how do I undo everything", "undo everything in my document since Monday", "undo all of the formatting in Word", "undo my last commit", "take everything back to the store", "take all of that back to the kitchen", "undo everything my brother wrote", "revert all changes in git", "what would undo everything", "undo all of that damage to the roof", "take back what you said"]
+}
+}

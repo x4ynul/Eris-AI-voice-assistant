@@ -538,7 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || skill(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || quick(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -572,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || skill(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -604,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let isSpoken = outcomes.contains(where: \.isSpoken), said = outcomes.filter { !isSpoken || $0.isSpoken }.map(\.caption).last ?? "Done"
         Diagnostics.reached("done", isEnd: !isSpoken)
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
-        Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said)
+        Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said, group: UUID())
         if commands.count > 1 { offerSkill(after: text) }
         brain.tell("Meanwhile the app itself handled “\(text)”: \(said)")
         // The microphone would take a song for a request.
@@ -761,6 +761,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func stopTeaching() {
         teachWork?.cancel()
         teachWork = nil
+    }
+
+    /// "Undo all of that": what the last request changed. More than one change, or not the last thing done, is shown first.
+    private func takeBack(_ text: String) -> Bool {
+        guard Whole.isMeant(by: text) else { return false }
+        guard let whole = Whole.latest() else { return answer(text, Whole.nothing()) }
+        if ([brain.foreground].compactMap { $0 } + brain.background).contains(where: { $0.group == whole.group }) { return answer(text, "I'm still at work on that. Say “stop everything” first, then I can take it back.") }
+        let done = { [weak self] in self?.brain.tell("The user took back what an earlier request had changed: the app put the files and notes back, so look again before you rely on them") }
+        guard whole.needsOK() else {
+            done()
+            return answer(text, whole.takeBack())
+        }
+        fallSilent()
+        state.log.append(Entry(fromUser: true, text: text))
+        brain.ask(Approval(job: Job(prompt: text, isDeep: false), concern: whole.concern, detail: whole.detail, level: .files, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+            guard isAllowed else { return }
+            done()
+            self?.tell(whole.takeBack())
+        })
+        askForConsent()
+        return true
     }
 
     // MARK: Skills
@@ -1269,6 +1290,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
+        try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {

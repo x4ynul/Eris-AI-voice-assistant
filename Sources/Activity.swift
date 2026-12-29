@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 
 /// One thing the assistant did, kept on this Mac so the user can look it up later.
@@ -10,6 +11,8 @@ struct Act: Identifiable, Codable {
     var isHeld = false // it was stopped, or waited for the user
     var level: Level? // not known for what the app does by itself
     var isPrivate: Bool? // from a private session, so it is never saved
+    var group: UUID? // the request or the skill run it belongs to. Older ones have none
+    var look: String? // of the file, as this left it
 }
 
 /// The way files were before the assistant changed them.
@@ -21,20 +24,49 @@ struct Undo: Codable {
         var note: Note? // up to 1.2.4 notes were files, too
     }
     struct Note: Codable { let now: Data? }
+    struct Move: Codable { let from, to: String; let isCopy: Bool }
     let files: [File]
     var notes: [Memory.Change]?
+    var moved: Move?
     var isSecret = false // then it is never written down, and only works until the app quits
 
-    /// Why it could not be done, or nil.
-    func run() -> String? {
+    /// The file that this is about.
+    var path: String? { files.first?.path ?? moved?.to }
+    static let changed = "Couldn't undo it, because it has changed since"
+
+    /// Why it could not be done, or nil. `isMine` knows whether a file still looks the way Eris left it: newer work of the user stays.
+    func run(_ isMine: (String) -> Bool = { _ in true }) -> String? {
         if let notes { return Memory.takeBack(notes) }
+        if let moved {
+            let isThere = Self.look(moved.to) != nil
+            if !isThere, moved.isCopy || Self.look(moved.from) != nil { return nil } // it is back already
+            if !isThere { return "Couldn't undo it, because it isn't there any more" }
+            if moved.isCopy, !isMine(moved.to) { return Self.changed }
+            if !moved.isCopy, Self.look(moved.from) != nil { return "Couldn't undo it, because something else is in its old place" }
+            return Files.back([moved.from, moved.to], isCopy: moved.isCopy) ? nil : "Couldn't undo it"
+        }
         if files.contains(where: { $0.note != nil }) { return "Couldn't undo it, because my notes have moved since" }
+        if files.contains(where: { Self.look($0.path) != nil && FileManager.default.contents(atPath: $0.path) != $0.old && !isMine($0.path) }) { return Self.changed }
         return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"
     }
+    /// Its size and when it was written, not what it says: that could be a secret. Of a folder, those of all its files. Nil if there is nothing.
+    static func look(_ path: String) -> String? {
+        func one(_ path: String) -> stat? { var about = stat(); return lstat(path, &about) == 0 ? about : nil }
+        guard let about = one(path) else { return nil }
+        var all = SHA256()
+        all.update(data: Data(path.utf8))
+        if about.st_mode & S_IFMT == S_IFDIR {
+            for name in ((try? FileManager.default.subpathsOfDirectory(atPath: path)) ?? []).sorted() where !name.hasSuffix(".DS_Store") {
+                if let about = one(path + "/" + name), about.st_mode & S_IFMT != S_IFDIR { all.update(data: Data("\(name) \(about.st_size) \(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec)\n".utf8)) }
+            }
+        } else { all.update(data: Data(" \(about.st_size) \(about.st_mtimespec.tv_sec).\(about.st_mtimespec.tv_nsec)".utf8)) }
+        return all.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+    static func written(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
     /// What it holds now goes to the Trash, because it may have changed again since.
     private static func putBack(_ file: File) -> Bool {
         let files = FileManager.default, place = URL(fileURLWithPath: file.path), draft = place.deletingLastPathComponent().appending(path: ".eris-\(UUID().uuidString)")
-        if files.contents(atPath: file.path) == file.old { return true } // an earlier try got this far
+        if files.contents(atPath: file.path) == file.old, file.old != nil || !files.fileExists(atPath: file.path) { return true } // an earlier try got this far
         var trashed: NSURL?
         do {
             if let old = file.old { // first, so that a full disk costs nothing
@@ -74,7 +106,7 @@ enum Activity {
     static var onChange: () -> Void = {}
     private(set) static var all: [Act] = {
         guard let data = try? Data(contentsOf: file) else { return [] }
-        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts.map { Act(id: $0.id, time: $0.time, heard: Redact.hide($0.heard), what: $0.what, detail: Redact.hide($0.detail), isHeld: $0.isHeld, level: $0.level) } } // older versions hid nothing
+        if let acts = try? JSONDecoder().decode([Act].self, from: data) { return acts.map { Act(id: $0.id, time: $0.time, heard: Redact.hide($0.heard), what: $0.what, detail: Redact.hide($0.detail), isHeld: $0.isHeld, level: $0.level, group: $0.group, look: $0.look) } } // older versions hid nothing
         try? data.write(to: file.appendingPathExtension("damaged")) // keep it, because the next action replaces the file
         return []
     }()
@@ -128,10 +160,11 @@ enum Activity {
     static func finishWriting() { writing.sync {} }
 
     static var isChecking = false // then nothing is written down
-    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, undo: Undo? = nil) {
+    static func add(_ heard: String, _ what: String, _ detail: String, isHeld: Bool = false, level: Level? = nil, isPrivate: Bool = PrivateSession.isOn, group: UUID? = nil, undo: Undo? = nil) {
         let isPrivate = isPrivate || isChecking
-        let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil)
+        let act = Act(heard: Redact.hide(String(heard.prefix(10000))), what: what, detail: String(Redact.hide(String(detail.prefix(10000))).prefix(2000)), isHeld: isHeld, level: level, isPrivate: isPrivate ? true : nil, group: group, look: undo?.moved.flatMap { Undo.look($0.to) })
         self.undo[act.id] = undo
+        if let file = undo?.files.first { expected.append((act.id, file.path, Undo.look(file.path))) } // it is about to be written
         all.append(act)
         if isPrivate { return onChange() }
         var extra = all.count { $0.isPrivate != true } - limit // private ones must not push out the others
@@ -154,15 +187,38 @@ enum Activity {
         tidy()
         onChange()
     }
-    static func takeBack(_ act: Act) {
-        let way = undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) }
-        let problem = way.map { $0.run() } ?? "Couldn't undo it"
+    static func way(back act: Act) -> Undo? { undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) } }
+    /// Files that an AI may write now. How they look afterwards is noted at the next sign of life from it.
+    private static var expected: [(id: UUID, path: String, look: String?)] = []
+    static func noteLooks(of group: UUID? = nil) {
+        guard !expected.isEmpty else { return }
+        var isNew = false
+        expected.removeAll { one in
+            guard let i = all.firstIndex(where: { $0.id == one.id }) else { return true }
+            let look = Undo.look(one.path), isDone = look != one.look
+            if isDone { all[i].look = look; isNew = isNew || all[i].isPrivate != true }
+            return isDone || group != nil && all[i].group == group // it is over, and nothing was written
+        }
+        if isNew { save() }
+    }
+    /// Whether the file still looks the way Eris left it, now or at any time before.
+    private static func isMine(_ path: String, _ act: Act) -> Bool {
+        let look = Undo.look(path)
+        if all.contains(where: { $0.look == look }) { return true }
+        return act.look == nil && Undo.written(path).map { $0 < act.time + 30 } == true // from an older version, or it was closed in the middle
+    }
+    /// Nil if it worked, or why not.
+    @discardableResult static func takeBack(_ act: Act) -> String? {
+        noteLooks()
+        let way = way(back: act), problem = way.map { $0.run { isMine($0, act) } } ?? "Couldn't undo it"
         if problem == nil {
             undo[act.id] = nil
             forgetUndo([act.id])
             onTakeBack()
         }
-        add(act.heard, problem ?? "Undone: \(act.what.lowercased())", act.detail, isHeld: problem != nil, isPrivate: act.isPrivate == true)
+        add(act.heard, problem ?? "Undone: \(act.what.lowercased())", act.detail, isHeld: problem != nil, isPrivate: act.isPrivate == true, group: act.group)
+        if problem == nil, let file = way?.files.first, let last = all.indices.last { all[last].look = Undo.look(file.path); save() }
+        return problem
     }
     /// What was changed in the notes can't be taken back any more, and the list doesn't say what it was. All of them, or only these.
     static func forgetNotes(_ notes: [(key: String, name: String)]? = nil) {
@@ -170,7 +226,7 @@ enum Activity {
             let what = act.what.lowercased().replacing("undone: ", with: ""), isChange = ["remembered something", "forgot something"].contains(what)
             guard isChange || what == "read a note" || what.hasPrefix("held back") && what.contains(#/remember this|forget this|changes to my notes/#) else { return false }
             guard let notes else { return true }
-            let way = isChange ? undo[act.id] ?? (try? Data(contentsOf: undoFile(act.id))).flatMap { try? JSONDecoder().decode(Undo.self, from: $0) } : nil
+            let way = isChange ? Self.way(back: act) : nil
             return notes.contains { note in way?.notes?.contains { $0.key == note.key } == true || (act.heard + "\n" + act.detail).localizedCaseInsensitiveContains(note.name) }
         }.map(\.id)
         for id in ids { undo[id] = nil }
@@ -286,6 +342,8 @@ enum Diagnostics {
 struct ActivityView: View {
     @ObservedObject var state: OrbState
     @State private var isCopied = false
+    @State private var asked: Whole?
+    @State private var outcome = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -304,12 +362,13 @@ struct ActivityView: View {
                 Text("Everything \(Settings.assistantName) does on this Mac shows up here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
                 Spacer()
             } else {
-                let acts = Array(state.acts.reversed())
+                let acts = Array(state.acts.reversed()), many = Whole.groups(in: acts)
+                if !outcome.isEmpty { Text(outcome).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 7) {
                         ForEach(Array(acts.enumerated()), id: \.element.id) { index, act in
-                            if index == 0 || acts[index - 1].heard != act.heard {
-                                Text("“\(act.heard)”").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(2).padding(.top, index == 0 ? 0 : 10)
+                            if index == 0 || acts[index - 1].heard != act.heard || acts[index - 1].group != act.group {
+                                header(act, many).padding(.top, index == 0 ? 0 : 10)
                             }
                             row(act)
                         }
@@ -324,8 +383,20 @@ struct ActivityView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glass()
         .padding(.bottom, 14)
+        .confirmationDialog(asked?.question ?? "", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { whole in
+            Button("Undo All of It") { outcome = whole.takeBack() }
+        } message: { Text($0.detail) }
     }
 
+    private func header(_ act: Act, _ many: [UUID: UUID]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("“\(act.heard)”").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(2)
+            Spacer(minLength: 4)
+            if let group = act.group, many[group] == act.id {
+                Chip(title: "Undo all of it") { asked = Whole(group, in: state.acts) }.help("Takes back every file and note that this request changed, the last one first.")
+            }
+        }
+    }
     private func row(_ act: Act) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Text(act.time.formatted(Calendar.current.isDateInToday(act.time) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute()))

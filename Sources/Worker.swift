@@ -30,6 +30,7 @@ final class Worker {
             (id, self.skill, self.values, self.reason, self.depth, started) = (UUID().uuidString, skill, values, reason, depth, Date())
             marks = skill.steps.map { _ in Mark() }
             job = Job(prompt: skill.name, isDeep: false)
+            job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
         init?(_ body: String) {
             let decoder = JSONDecoder()
@@ -37,6 +38,7 @@ final class Worker {
             (id, self.skill, values, marks, reason, started, depth) = (paper.id, skill, paper.values, paper.marks, paper.reason, paper.started, paper.depth)
             (parent, place, isUndoing, isApproved, isResumed) = (paper.parent, paper.place, paper.isUndoing, paper.approved, true)
             job = Job(prompt: skill.name, isDeep: false)
+            job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
         var body: String {
             let paper = Paper(id: id, skill: skill.body, approved: isApproved, values: values, marks: marks, started: started, reason: reason, parent: parent, place: place, depth: depth, isUndoing: isUndoing)
@@ -73,6 +75,7 @@ final class Worker {
     }
 
     private func begin(_ run: Run, _ parent: Run?) {
+        if let parent { run.job.group = parent.job.group }
         runs.append(run)
         run.job.onCancel = { [weak self, weak run] in if let run { self?.cancelled(run) } }
         brain.add(run.job, below: parent?.job)
@@ -256,7 +259,7 @@ final class Worker {
         run.working[i] = nil
         run.marks[i].state = .failed
         let step = run.skill.steps[i], short = String(reason.split(whereSeparator: \.isNewline).last ?? "").prefix(200)
-        Activity.add("Skill: \(run.skill.name)", "Step \(i + 1) didn't work", reason, isPrivate: run.job.inPrivate)
+        Activity.add("Skill: \(run.skill.name)", "Step \(i + 1) didn't work", reason, isPrivate: run.job.inPrivate, group: run.job.group)
         if step.otherwise == "go on" {
             guard save(run) else { return finish(run, "I couldn't write down what I'm doing") }
             return next(run)
@@ -295,7 +298,7 @@ final class Worker {
         if !run.job.inPrivate { Forge.drop(run: run.id) }
         brain.remove(run.job)
         onEnd(run, false)
-        Activity.add("Skill: \(run.skill.name)", problem.map { "Stopped: \($0)" } ?? "Finished", run.reason, isHeld: problem != nil, isPrivate: run.job.inPrivate)
+        Activity.add("Skill: \(run.skill.name)", problem.map { "Stopped: \($0)" } ?? "Finished", run.reason, isHeld: problem != nil, isPrivate: run.job.inPrivate, group: run.job.group)
         if let done = run.done { return done(problem == nil, problem ?? run.marks.last { !$0.output.isEmpty }?.output ?? "") }
         finished(run, problem)
     }
@@ -311,7 +314,7 @@ final class Worker {
         runs.removeAll { $0 === run }
         if !run.job.inPrivate { Forge.drop(run: run.id) }
         onEnd(run, true)
-        Activity.add("Skill: \(run.skill.name)", "Stopped by you", run.reason, isHeld: true, isPrivate: run.job.inPrivate)
+        Activity.add("Skill: \(run.skill.name)", "Stopped by you", run.reason, isHeld: true, isPrivate: run.job.inPrivate, group: run.job.group)
         run.done?(false, "it was stopped")
     }
     private func clear(_ run: Run) {
@@ -377,7 +380,7 @@ final class Worker {
             if let isWanted = Silent.wanted(by: text) { return begin { setSilent(isWanted); then(true, "") } }
             guard let commands = Quick.all(in: text) else { return then(false, "“\(text)” isn't an everyday command") }
             begin {
-                Activity.add(name, "Did it without the AI", text, isPrivate: run.job.inPrivate)
+                Activity.add(name, "Did it without the AI", text, isPrivate: run.job.inPrivate, group: run.job.group)
                 var said = ""
                 for command in commands {
                     if let outcome = command.run(timers) {
@@ -400,7 +403,7 @@ final class Worker {
             let level = Guard.level(action, verdict)
             let go = { (note: String) in
                 begin {
-                    Activity.add(name, Activity.title(action) + note, command, level: level, isPrivate: run.job.inPrivate)
+                    Activity.add(name, Activity.title(action) + note, command, level: level, isPrivate: run.job.inPrivate, group: run.job.group)
                     try? FileManager.default.createDirectory(at: Guard.workspace, withIntermediateDirectories: true)
                     run.process[i] = Hands.run(verdict == .boxed ? Guard.box(command) : command, for: (step.timeout ?? 120) * 1000) { text, works in then(works, text == "(No output)" ? "" : text) }
                 }
@@ -415,7 +418,8 @@ final class Worker {
                 begin {
                     let (moved, problem) = Files.put(from, into: to, isCopy: step.act == .copy)
                     if let moved { run.marks[i].moved.append(moved) }
-                    Activity.add(name, step.act == .copy ? "Copied a file" : "Moved a file", moved?.joined(separator: " → ") ?? from, level: .files, isPrivate: run.job.inPrivate)
+                    Activity.add(name, step.act == .copy ? "Copied a file" : "Moved a file", moved?.joined(separator: " → ") ?? from, level: .files, isPrivate: run.job.inPrivate, group: run.job.group,
+                                 undo: moved.map { Undo(files: [], moved: .init(from: $0[0], to: $0[1], isCopy: step.act == .copy)) })
                     then(problem == nil, problem ?? moved?[1] ?? "")
                 }
             }
@@ -451,7 +455,7 @@ final class Worker {
     private func ask(_ run: Run, _ concern: String, _ detail: String, _ level: Level, then: @escaping (Bool) -> Void) {
         brain.ask(Approval(job: run.job, concern: concern, detail: detail, level: level, grant: nil) { [weak self] isAllowed, _ in
             guard let self, !run.isOver, !run.isClearing, !self.isQuitting else { return }
-            Activity.add("Skill: \(run.skill.name)", isAllowed ? "You allowed: \(concern)" : "Held back: \(concern)", detail, isHeld: !isAllowed, level: level, isPrivate: run.job.inPrivate)
+            Activity.add("Skill: \(run.skill.name)", isAllowed ? "You allowed: \(concern)" : "Held back: \(concern)", detail, isHeld: !isAllowed, level: level, isPrivate: run.job.inPrivate, group: run.job.group)
             then(isAllowed)
         })
     }
