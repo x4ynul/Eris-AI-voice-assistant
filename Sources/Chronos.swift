@@ -77,6 +77,7 @@ func withEmptyChronos(_ work: (URL) throws -> Void) rethrows {
 }
 
 func chronosCheck() {
+    for name in ["activity.json", "conversations", "undo", "memory.db", "forge.db", "chronos.db"] { precondition(Guard.isSecret(NSHomeDirectory() + "/Library/Application Support/Eris/" + name) && Guard.box("x").contains("Application Support/Eris/" + name), name) }
     withEmptyChronos { _ in
         precondition(Chronos.all().isEmpty && Chronos.keep(.init(kind: .decision, name: " ")) != nil && Chronos.keep(.init(kind: .bookmark, name: "a", body: String(repeating: "x", count: Chronos.largest + 1))) != nil)
         var one = Chronos.Item(kind: .workspace, name: "Podcast", body: "{}", project: "Podcast", at: 1)

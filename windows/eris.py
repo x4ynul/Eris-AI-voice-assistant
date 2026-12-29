@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, summary, resume):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -513,6 +513,21 @@ def main():
             if self._resume(words, typed):
                 return True
             wish = timeline.wish(words)
+            if wish and wish.kind in versions.KINDS:
+                self._fall_silent()
+                turn, notes, acts = self.looking, memory.everything(), activity.acts
+
+                def done(reply, saved):
+                    versions.note(saved)
+                    if turn == self.looking:
+                        return self._replied(words, reply, typed)
+                    self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))  # something else came first
+
+                def work():
+                    came = versions.answer(wish, words, notes, acts)
+                    self.post(lambda: done(*came))
+                threading.Thread(target=work, daemon=True).start()
+                return True
             return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
         def _resume(self, words, typed):
@@ -574,7 +589,7 @@ def main():
                 talks.leave_out(asked)  # it isn't to be kept as plain text
             self._add(asked, Entry(False, reply.text, is_secret=reply.is_private))
             self.report(reply.text)
-            if not reply.is_private:
+            if not reply.is_private and not reply.is_outside:
                 self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")
             if reply.offer:
                 self._wait_for(lambda said: self._offered(said, reply.offer), typed)

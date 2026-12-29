@@ -192,10 +192,10 @@ enum Timeline {
         var span = Span()
     }
 
-    static func wish(in text: String, notes: () -> [Note] = Memory.all, items: () -> [Chronos.Item] = { Chronos.all() }, now: Date = Date()) -> Wish? {
+    static func wish(in text: String, notes: () -> [Note] = Memory.all, items: () -> [Chronos.Item] = { Chronos.all() }, find: (String) -> [String] = Versions.find, now: Date = Date()) -> Wish? {
         let said = WakeWord.remainder(of: text).replacing(#/^((please|hey|ok|okay|now|so) )+|( please)+$/#, with: "").replacing(#/^(can|could|would|will) you (please )?/#, with: "")
         guard said.count < 600 else { return nil }
-        return kept(Teach.plain(text), said, notes, items, now) ?? happened(said, notes, now)
+        return kept(Teach.plain(text), said, notes, items, now) ?? happened(said, notes, now) ?? Versions.wish(Teach.plain(text), notes, find)
     }
 
     private static func happened(_ said: String, _ notes: () -> [Note], _ now: Date) -> Wish? {
@@ -215,6 +215,7 @@ enum Timeline {
     /// What the window shows: all of a time, or only a project or a kind.
     struct Look: Equatable {
         var project = "", kind = "", span = Span()
+        var file = "" // the versions of a file or a folder in Git
     }
     struct Reply {
         var text: String
@@ -222,6 +223,7 @@ enum Timeline {
         var isPrivate = false // it says what no AI on the internet may hear
         var go: Chronos.Item? // the bookmark to open
         var offer: Note? // to keep instead, if the user says yes
+        var isOutside = false // a repository can come from anybody, so no AI hears of it
     }
 
     static func reply(to wish: Wish, heard: String) -> Reply {
@@ -246,15 +248,16 @@ enum Timeline {
 }
 
 func timelineCheck(_ file: String) throws {
-    struct Cases: Decodable { let said: [[String]], projects: [String], decisions: [[String]], bookmarks: [String], other: [String] }
+    struct Cases: Decodable { let said: [[String]], projects: [String], decisions: [[String]], bookmarks: [String], files: [String], other: [String] }
     struct File: Decodable { let timeline: Cases }
     let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: URL(fileURLWithPath: file))).timeline, known = cases.projects.map { Note(name: $0, kind: .project) }
+    let find: (String) -> [String] = { name in cases.files.filter { $0.lowercased() == name.lowercased() } }
     let kept = cases.decisions.map { Chronos.Item(kind: .decision, name: $0[0], project: $0[1]) } + cases.bookmarks.map { Chronos.Item(kind: .bookmark, name: $0) }
     for one in cases.said {
-        let wish = Timeline.wish(in: one[0], notes: { known }, items: { kept })
+        let wish = Timeline.wish(in: one[0], notes: { known }, items: { kept }, find: find)
         precondition([wish?.kind ?? "nothing", wish?.about ?? "", wish?.span.title ?? ""] == Array(one.dropFirst()), "\(one): \(String(describing: wish))")
     }
-    for text in cases.other { precondition(Timeline.wish(in: text, notes: { known }, items: { kept }) == nil, text) }
+    for text in cases.other { precondition(Timeline.wish(in: text, notes: { known }, items: { kept }, find: find) == nil, text) }
 
     let now = Date(timeIntervalSince1970: 1_798_455_600) // 28 December 2026, a Monday
     func span(_ words: String) -> Timeline.Span { Timeline.Span.take(from: words, now: now).span }

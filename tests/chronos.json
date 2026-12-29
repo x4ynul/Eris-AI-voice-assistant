@@ -7,6 +7,7 @@
   "projects": ["Podcast", "Kitchen", "Summer trip"],
   "decisions": [["Use blue for the podcast", "Podcast"], ["Start in May", ""]],
   "bookmarks": ["The intro", "Tea names"],
+  "files": ["report.txt", "Budget plan.xlsx"],
   "said": [
    ["What happened with the podcast this week?", "happened", "Podcast", "this week"],
    ["Eris, what happened with the podcast?", "happened", "Podcast", ""],
@@ -41,7 +42,21 @@
    ["Open my tea names bookmark", "go", "Tea names", ""],
    ["Open the bookmark Lisbon", "go", "lisbon", ""],
    ["Show me my bookmarks", "bookmarks", "", ""],
-   ["Delete the bookmark Tea names", "drop bookmark", "Tea names", ""]
+   ["Delete the bookmark Tea names", "drop bookmark", "Tea names", ""],
+   ["What are the latest commits in the podcast?", "git", "Podcast", ""],
+   ["Show me the last five commits of the podcast", "git", "Podcast", ""],
+   ["What's uncommitted in the podcast?", "git", "Podcast", ""],
+   ["Do I have uncommitted changes in the kitchen project?", "git", "Kitchen", ""],
+   ["Is everything committed in the podcast?", "git", "Podcast", ""],
+   ["Which branch is the podcast on?", "git", "Podcast", ""],
+   ["What branch am I on in the podcast?", "git", "Podcast", ""],
+   ["Eris, git status of the podcast", "git", "Podcast", ""],
+   ["Are there earlier versions of report.txt?", "versions", "report.txt", ""],
+   ["Show me the older versions of my file budget plan.xlsx", "versions", "Budget plan.xlsx", ""],
+   ["Do we have any previous versions of report.txt in git?", "versions", "report.txt", ""],
+   ["Bring back the previous version of report.txt", "version back", "report.txt", ""],
+   ["Restore the last version of report.txt from Git", "version back", "report.txt", ""],
+   ["Do you have a previous version of “report.txt”?", "versions", "report.txt", ""]
   ],
   "other": [
    "What happened yesterday?",
@@ -75,7 +90,24 @@
    "Open the bookmark manager",
    "What is a bookmark?",
    "Remember that my bookmark is on page nine",
-   "What was the decision of the court?"
+   "What was the decision of the court?",
+   "Commit the podcast",
+   "What is a commit in Git?",
+   "Show me the latest commits in the Linux kernel",
+   "Are there older versions of Node.js?",
+   "Are there earlier versions of this song?",
+   "Get the latest version of Python",
+   "Which branch is the bank on?",
+   "Which branch of the bank is open?",
+   "What is Git?",
+   "Restore my podcast",
+   "Bring back the old version of the logo",
+   "Create a branch in the podcast",
+   "I am committed to the podcast",
+   "Is he committed to the podcast?",
+   "What version is report.txt?",
+   "Update report.txt to the last version of the plan",
+   "Push the latest commits in the podcast"
   ]
  },
  "summaries": {

@@ -119,9 +119,9 @@ def _is_private(words, heard, notes):
     return recall.is_sensitive(words) or recall.wants_private(heard) or any(note.is_private and note.is_mentioned(words) for note in notes)
 
 
-def _day(at):
+def day(at):
     at = date.fromtimestamp(at)
-    return "today" if at == date.today() else "yesterday" if at == date.today() - timedelta(1) else f"on {at.day} {at:%B %Y}"
+    return "today" if at == date.today() else "yesterday" if at == date.today() - timedelta(1) else f"{at.day} {at:%B %Y}"
 
 
 def answer(wish, heard):
@@ -143,8 +143,8 @@ def answer(wish, heard):
             return Reply("I have no decision about that.")
         last, hides = found[0], any(_is_private(item.name, "", notes) for item in found)
         if len(found) == 1:
-            return Reply(f"Decided {_day(last.at)}: {last.name}.", is_private=hides)
-        return Reply(f"{len(found)} decisions{f' about {about}' if about else ''}. The latest, {_day(last.at)}: {last.name}.", timeline.Look(one.name if one else "", "decision", wish.span), hides)
+            return Reply(f"Decided {day(last.at)}: {last.name}.", is_private=hides)
+        return Reply(f"{len(found)} decisions{f' about {about}' if about else ''}. The latest, {day(last.at)}: {last.name}.", timeline.Look(one.name if one else "", "decision", wish.span), hides)
     if wish.kind == "drop decision":
         found, one = decisions(about, notes, items), timeline.project_named(about, notes)
         if len(found) != 1:

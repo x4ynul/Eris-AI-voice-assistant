@@ -9,6 +9,7 @@ struct EventList: View {
     @State private var events: [Timeline.Event] = []
     @State private var projects: [String] = []
     @State private var gap: String?
+    @State private var told: String? // about a version that was saved
     private static let most = 300
 
     var body: some View {
@@ -18,6 +19,8 @@ struct EventList: View {
                 choice("Kind", Self.kinds.first { $0.1 == look.kind }?.0 ?? "Everything", Self.kinds) { look.kind = $0 }
                 if !look.span.title.isEmpty { Chip(title: look.span.title.capitalizedFirst, symbol: "xmark") { look.span = .init() }.help("Show all of the time").accessibilityLabel("Only \(look.span.title). Show all of the time") }
             }
+            if !look.file.isEmpty { Chip(title: (look.file as NSString).lastPathComponent, symbol: "xmark") { look = .init() }.help("Show everything again").accessibilityLabel("Only \(look.file). Show everything again") }
+            if let told { note(told) }
             if events.isEmpty { Text("Nothing here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).padding(.top, 20) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
@@ -36,18 +39,30 @@ struct EventList: View {
         }
         .onAppear { look = state.timeline ?? look; load() }
         .onChange(of: state.timeline) { if let wanted = state.timeline { look = wanted } }
-        .onChange(of: look) { load() }
+        .onChange(of: look) { told = nil; load() }
         .onChange(of: state.acts.last?.id) { load() }
         .onChange(of: state.notes) { load() }
         .onChange(of: state.talks.map(\.id)) { load() }
     }
 
-    private static let kinds = [("Everything", ""), ("Conversations", "conversation"), ("Requests", "action"), ("Notes", "note"), ("Decisions", "decision"), ("Bookmarks", "bookmark")]
+    private static let kinds = [("Everything", ""), ("Conversations", "conversation"), ("Requests", "action"), ("Notes", "note"), ("Decisions", "decision"), ("Bookmarks", "bookmark"), ("Commits", "commit")]
 
     private func load() {
-        projects = Timeline.projects(state.notes).map(\.name).sorted()
-        events = Timeline.events(project: look.project.isEmpty ? nil : look.project, from: look.span.from, to: look.span.to).filter { look.kind.isEmpty || $0.kind == look.kind }
-        gap = Timeline.gap(from: look.span.from)
+        let wanted = look, notes = state.notes
+        projects = Timeline.projects(notes).map(\.name).sorted()
+        gap = wanted.file.isEmpty ? Timeline.gap(from: wanted.span.from) : nil
+        var all: [Timeline.Event] = []
+        if wanted.file.isEmpty { all = Timeline.events(project: wanted.project.isEmpty ? nil : wanted.project, from: wanted.span.from, to: wanted.span.to) }
+        events = wanted.kind.isEmpty ? all : all.filter { $0.kind == wanted.kind }
+        if !(wanted.project.isEmpty && wanted.file.isEmpty), ["", "commit"].contains(wanted.kind) { DispatchQueue.global().async { addCommits(wanted, notes) } }
+    }
+    /// Git takes a moment.
+    private func addCommits(_ wanted: Timeline.Look, _ notes: [Note]) {
+        let found = wanted.file.isEmpty ? Versions.events(project: wanted.project, from: wanted.span.from, to: wanted.span.to, notes: notes) : Versions.events(at: wanted.file, notes: notes)
+        DispatchQueue.main.async {
+            guard wanted == look else { return }
+            events = (events.filter { $0.kind != "commit" } + found).sorted { $0.at > $1.at }
+        }
     }
 
     private func choice(_ title: String, _ now: String, _ options: [(String, String)], _ pick: @escaping (String) -> Void) -> some View {
@@ -66,6 +81,10 @@ struct EventList: View {
     private func row(_ event: Timeline.Event) -> some View {
         HStack(spacing: 4) {
             line(event)
+            if event.kind == "commit", !look.file.isEmpty, !isFolder {
+                Button { bringBack(event) } label: { Image(systemName: "square.and.arrow.down").font(.system(size: 10.5)).foregroundStyle(accent).frame(width: 24, height: 20) }
+                    .buttonStyle(SoftButton()).help("Save this version as a new file beside it").accessibilityLabel("Save the version “\(event.text)” beside the file")
+            }
             if ["decision", "bookmark"].contains(event.kind) {
                 Button { drop(event) } label: { Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).frame(width: 24, height: 20) }
                     .buttonStyle(SoftButton()).help("Delete this \(event.kind). You can undo that under Activity.").accessibilityLabel("Delete \(event.text)")
@@ -96,6 +115,14 @@ struct EventList: View {
             open(talk)
             state.goal = Timeline.place(of: item).flatMap { UUID(uuidString: $0.entry) }
         default: break
+        }
+    }
+    private var isFolder: Bool { (try? FileManager.default.attributesOfItem(atPath: look.file))?[.type] as? FileAttributeType == .typeDirectory }
+    private func bringBack(_ event: Timeline.Event) {
+        let path = look.file
+        DispatchQueue.global().async {
+            let came = Versions.bringBack(path, event.place, at: event.at)
+            DispatchQueue.main.async { told = came }
         }
     }
     private func drop(_ event: Timeline.Event) {

@@ -94,9 +94,9 @@ extension Timeline {
     private static func isPrivate(_ text: String, _ heard: String, _ notes: [Note]) -> Bool {
         Tidy.isSensitive(text) || Tidy.wantsPrivate(heard) || notes.contains { $0.isPrivate && $0.isMentioned(in: text) }
     }
-    private static func day(_ at: Double) -> String {
+    static func day(_ at: Double) -> String {
         let date = Date(timeIntervalSince1970: at)
-        return Calendar.current.isDateInToday(date) ? "today" : Calendar.current.isDateInYesterday(date) ? "yesterday" : "on " + date.formatted(.dateTime.day().month(.wide).year())
+        return Calendar.current.isDateInToday(date) ? "today" : Calendar.current.isDateInYesterday(date) ? "yesterday" : date.formatted(.dateTime.day().month(.wide).year())
     }
 
     static func answer(_ wish: Wish, heard: String) -> Reply {
