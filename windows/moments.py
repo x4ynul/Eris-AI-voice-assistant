@@ -9,6 +9,9 @@ IDEAS = {"habit": "off", "meeting": "important", "briefing": "important", "routi
 KINDS = ("timer", "reminder", "schedule", "trouble", *IDEAS)  # the first four the user set, or has to know
 _SWITCHES = {"reminder": "remindDeadlines", "habit": "suggestSkills", "briefing": "briefMorning"}
 
+DAYS = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()  # whatever language Windows speaks
+MONTHS = "January February March April May June July August September October November December".split()
+
 
 @dataclass
 class Remark:

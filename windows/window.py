@@ -731,7 +731,14 @@ class SettingsPanel(Glass):
         self.level_note = text("", SMALL, wrap=True)
         by_itself.stack("Speak up by itself", self._choice("Speak up by itself", "proactive", [("off", "Off"), ("important", "Important"), ("more", "More")], self._level_changed))
         by_itself.column.addWidget(self.level_note)
+        self.brief_row = QWidget()
+        lines = column(self.brief_row)
+        lines.addLayout(row("Briefing in the morning", Switch("briefMorning", "Briefing in the morning")))
+        lines.addWidget(text("Once, when you first use Eris in a day, if Outlook is open. Aloud it only says how much there is.", SMALL, wrap=True))
+        by_itself.column.addWidget(self.brief_row)
         self._level_changed()
+        by_itself.row("Count email in a briefing", Switch("briefMail", "Count email in a briefing"))
+        by_itself.note("Only how many are unread, and only if “Read my email” is on. Say “brief me” for a briefing at any time.")
         times_of_quiet = QWidget()
         lines = column(times_of_quiet)
         quiet_note = text("", SMALL, wrap=True)
@@ -765,6 +772,7 @@ class SettingsPanel(Glass):
         return self._page(wake, quiet, by_itself, talk, stop)
 
     def _level_changed(self):
+        self.brief_row.setVisible(moments.level() != "off")
         rest = "t most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked."
         self.level_note.setText({"off": "By itself, Eris only tells you about timers, reminders and schedules that you set.", "important": "A" + rest, "more": "Also suggestions. A" + rest}[moments.level()])
 

@@ -91,6 +91,7 @@ _START = """
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 function Answer($value) { ConvertTo-Json -Compress -Depth 4 $value }
+if ($env:ERIS_UNASKED -eq '1' -and -not (Get-Process OUTLOOK -ErrorAction SilentlyContinue)) { Answer @{ problem = 'no outlook' }; exit 0 }
 try { $outlook = New-Object -ComObject Outlook.Application; $session = $outlook.GetNamespace('MAPI'); $stores = @($session.Stores) }
 catch { Answer @{ problem = 'no outlook' }; exit 0 }
 function Folders($kind) { foreach ($store in $stores) { try { $store.GetDefaultFolder($kind) } catch { } } }
@@ -105,6 +106,7 @@ $found = foreach ($folder in Folders 9) {
     $count = 0
     foreach ($item in $items.Restrict("[Start] < '" + $to.ToString('g') + "' AND [End] > '" + $from.ToString('g') + "'")) {
         if (++$count -gt 3000) { break }
+        if ($env:ERIS_WANTED -eq '1' -and ($item.MeetingStatus -in 5, 7 -or $item.ResponseStatus -eq 4)) { continue }
         [ordered]@{ title = [string]$item.Subject; start = $item.Start.ToString('s'); end = $item.End.ToString('s'); allDay = [bool]$item.AllDayEvent; place = [string]$item.Location; calendar = [string]$folder.Parent.Name }
     }
 }
@@ -161,6 +163,17 @@ def _events(what):
         is_over = lambda event: datetime.fromisoformat(event["end"]) < now
         found = [e for e in found if is_over(e)][-20:] + [e for e in found if not is_over(e)][:20]
     return as_list([event_line(**event) for event in found])
+
+
+def of_days(first, last, is_asked):
+    """For the app itself: without what was cancelled or turned down, and unless the user asked, only if Outlook is open."""
+    return _outlook(_EVENTS, **{"from": first, "to": last + timedelta(1), "wanted": 1, "unasked": int(not is_asked)})
+
+
+def unread(is_asked):
+    """How many of the latest 30 of each inbox are unread, or None if Outlook can't be read."""
+    found, _ = _outlook(_LIST, count=30, unasked=int(not is_asked))
+    return None if found is None else sum(not mail["isRead"] for mail in found)
 
 
 def as_list(lines):

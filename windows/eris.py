@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, moments, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, moments, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -128,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, resume, reading, selected, fault, infront, elements, fileindex):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, resume, reading, selected, fault, infront, elements, fileindex):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -548,6 +548,9 @@ def main():
                 return True
             return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
+        def _open_tasks(self):
+            return [resume.task(job.prompt, job.in_private) for job in self.state.tasks]
+
         def _resume(self, words, typed):
             """"Where were we?\""""
             if not resume.is_meant(words):
@@ -559,7 +562,7 @@ def main():
                 if resume.is_to_continue(words):
                     return False
             topic, project = talk and resume.topic(talk), resume.project(timeline.events(None, time.time() - 30 * 86400, float("inf")))
-            tasks, waiting = [resume.task(job.prompt, job.in_private) for job in self.state.tasks], len(self.brain.approvals)
+            tasks, waiting = self._open_tasks(), len(self.brain.approvals)
             said, offer = resume.text(topic, is_here, project, tasks, waiting), None
             place = resume.workspace(topic and not topic.is_private and topic.project or project and project.project or "")
             if waiting:
@@ -1211,6 +1214,8 @@ def main():
             if self.was_called:
                 words = wakeword.corrected(words)
             activity.reached("transcript")
+            if words:
+                self._used()
             if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.asking and not self.is_silent:
                 self._answer_call()
             elif not words:
@@ -1253,6 +1258,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
+            self._used()
             return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._moments(words) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
                     or self.front.asked(words, typed=True) or self._touch(words, typed=True) or self._look(words, typed=True) or self.ask(words, typed=True))
 
@@ -1716,8 +1722,41 @@ def main():
                     return wish == ("stop",) and self._reply(words, moments.why(last.kind))
                 self.chose(wish[0], last)
                 return self._reply(words, "All right, I won't. You can switch it on again in the settings." if wish == ("stop",) else "All right, not today.")
+            if wish == ("brief",):
+                return self._brief(words)
             answer = moments.reply(wish)
             return bool(answer) and self._reply(words, answer)
+
+        def _used(self):
+            """The first use of a day, once what the user said has been dealt with."""
+            QTimer.singleShot(0, lambda: briefing.is_wanted() and self._brief(None))
+
+        def _brief(self, words):
+            """"Brief me", or by itself without words."""
+            now = datetime.now()
+            today = datetime.combine(now.date(), datetime.min.time()).timestamp()
+            settings.put("briefedOn", moments.day(now))
+            if words:
+                self._fall_silent()
+                self.show("thinking", words)
+            turn, tasks, waiting = self.looking, self._open_tasks(), len(self.brain.approvals)
+            talk = resume.last([one for one in talks.everything if today - 7 * 86400 < one.updated < today])
+            left = resume.text(talk and resume.topic(talk), False, None, tasks, waiting) if talk or tasks or waiting else ""
+            due = summary.due("soon") if settings.get("remember") else ""
+            planned = briefing.planned(now)
+
+            def done(events, why, mail):
+                if words and self.looking != turn:
+                    return  # stopped, or something else was asked
+                text, aloud = briefing.of(now, settings.get("userName").strip(), events, why, due if due.startswith("Due") else "", planned, mail, left)
+                if events is not None or mail is not None:
+                    activity.add(words or "The briefing of the day", "Counted your unread email" if events is None else "Looked in your calendar", "", level=3)
+                if words:
+                    self._replied(words, timeline.Reply(text, is_private=True, is_outside=True), typed=True)
+                else:
+                    self.remark(Remark("briefing", text, aloud, now + timedelta(hours=2), is_private=True))
+            briefing.gather(now, bool(words), done, self.post)
+            return True
 
         def report(self, problem):
             self.keep_talking = False
@@ -1894,6 +1933,7 @@ if __name__ == "__main__":
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
             moments.check_shared(shared / "presence.json")
+            briefing.check_shared(shared / "presence.json")
             takeback.check_shared(shared / "chronos.json")
             timeline.check_shared(shared / "chronos.json")
             summary.check_shared(shared / "chronos.json")
