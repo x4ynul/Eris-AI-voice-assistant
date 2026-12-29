@@ -13,7 +13,9 @@ enum Moments {
         fileprivate var least: Level { switch self { case .meeting, .briefing: .important; case .routine: .more; default: .off } }
     }
     enum Verdict: String { case say, show, wait, no } // aloud; only on the screen; later; not at all
-    struct Now { var isQuiet = false, isSilent = false, isPrivate = false, isInCall = false, isLocked = false, isRecent = false }
+    struct Now { var isQuiet = false, isSilent = false, isPrivate = false, isInCall = false, isLocked = false, isRecent = false
+        var isBlocked: Bool { isQuiet || isPrivate || isInCall || isLocked } // nothing is said aloud unasked
+    }
 
     struct Remark: Identifiable {
         let id = UUID(), kind: Kind, text: String
@@ -148,21 +150,24 @@ enum Moments {
         for pattern in ["(?:(?:set|change|make|start|use) )?\(mine) (?:are |to )?(?:from |between )?\(tail)", "be quiet (?:from|between) \(tail)"] {
             guard let found = (try? Regex(pattern).wholeMatch(in: said))?.output else { continue }
             let part = { (i: Int) in found[i].substring.map(String.init) }
-            func clock(_ i: Int, isEvening: Bool) -> String? {
+            func clock(_ i: Int, isOther: Bool = false) -> String? {
                 if let word = part(i + 3) { return word == "noon" ? "12:00" : "00:00" }
                 guard var hour = part(i).flatMap({ Int($0) }), let minute = Int(part(i + 1) ?? "0"), hour < 24, minute < 60 else { return nil }
                 if let half = part(i + 2)?.first {
                     guard (1...12).contains(hour) else { return nil }
                     hour = hour % 12 + (half == "p" ? 12 : 0)
-                } else if isEvening, (6...11).contains(hour), part(i + 1) == nil { hour += 12 }
+                } else if isOther { hour = (hour + 12) % 24 }
                 return String(format: "%02d:%02d", hour, minute)
             }
             // "From 10 to 7" is a night, "from 9 to 5 pm" a day.
-            guard let from = clock(1, isEvening: part(7) == nil && part(8) == nil), let to = clock(5, isEvening: false), from != to else { return nil }
+            guard let start = clock(1).flatMap(minutes), let end = clock(5).flatMap(minutes) else { return nil }
+            let isBare = part(3) == nil && part(4) == nil && part(1)?.hasPrefix("0") == false && part(7)?.first != "p" && part(8) != "noon", isTwelve = isBare && start / 60 == 12
+            let isLunch = isTwelve && part(7) == nil && part(8) == nil && end < 300, isNight = isBare && (360..<720 ~= start && end < start || isTwelve && !isLunch && end < 720)
+            guard let from = clock(1, isOther: isNight), let to = clock(5, isOther: isLunch), from != to else { return nil }
             return ["quiet", from, to]
         }
         if fits("(?:don ?t|do not|never) (?:speak|talk|speak up|say anything|tell me anything) by yourself|only (?:speak|talk)(?: to me)? when (?:i ask|i ask you|asked)|(?:don ?t|do not) be proactive|stop being proactive") { return ["level", "off"] }
-        if fits("only tell me (?:what(?: is)?|things that are) important|only tell me important things|be proactive") { return ["level", "important"] }
+        if fits("be proactive") { return ["level", "important"] }
         return fits("be more proactive") ? ["level", "more"] : nil
     }
 

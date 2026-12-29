@@ -141,6 +141,16 @@ enum Deadlines {
 
     static var seen: [String: String]? // the day of each note at the last look. Nil before the first one
 
+    /// What was known before the reminders that still wait, for example for the screen to be unlocked.
+    static var undo: (until: Double, told: [String: Double])?
+    /// Those that nobody has seen come again after the restart.
+    static func untell(_ store: UserDefaults = Settings.store) {
+        guard let undo else { return }
+        store.set(undo.until, forKey: "remindedUntil")
+        store.set(undo.told, forKey: "remindedOf")
+        self.undo = nil
+    }
+
     /// What to say now, and when to look again. Everything up to `remindedUntil` is over, and that is written down first, so nothing comes twice.
     static func check(now: Date = Date(), isOn: Bool = Settings.remindsDeadlines && Settings.remembers, store: UserDefaults = Settings.store, notes: () -> [Note] = Memory.all) -> (news: String?, next: Date?) {
         let key = "remindedUntil", told = "remindedOf", time = now.timeIntervalSince1970
@@ -163,6 +173,7 @@ enum Deadlines {
         seen = days
         store.set(time, forKey: key)
         if !due.isEmpty {
+            if undo == nil { undo = (until, said) }
             for one in due { said[one.note.key ?? ""] = time }
             store.set(said, forKey: told)
         }
@@ -212,7 +223,7 @@ func summaryCheck(_ file: String) throws {
         override func set(_ value: Any?, forKey key: String) { values[key] = value }
     }
     let store = Held(), form = DateFormatter()
-    defer { Deadlines.seen = nil }
+    defer { (Deadlines.seen, Deadlines.undo) = (nil, nil) }
     form.dateFormat = "yyyy-MM-dd HH:mm"
     func at(_ text: String) -> Date { form.date(from: text)! }
     func note(_ name: String, _ date: String, isPrivate: Bool = false, created: Double = 1) -> Note { Note(name: name, key: name, created: created, kind: .event, date: date, isPrivate: isPrivate) }
@@ -225,6 +236,13 @@ func summaryCheck(_ file: String) throws {
     precondition(check("2027-01-04 09:00") == ("Due tomorrow: Rent and something private.", at("2027-01-05 09:00")) && check("2027-01-04 09:01").news == nil) // never twice
     precondition(check("2027-01-05 11:00").news == "Due today: Rent and something private. Due tomorrow: Tax return." && check("2027-01-05 12:00") == (nil, at("2027-01-06 09:00")))
     precondition(check("2027-01-08 10:00") == ("While I was away, this was due: Tax return on Wednesday.", nil)) // it wasn't running
+    let waited = store.double(forKey: "remindedUntil"), told = at("2027-01-29 09:00"), rent = [note("Bill", "2027-01-30")]
+    Deadlines.seen = nil
+    _ = Deadlines.check(now: told, isOn: true, store: store) { rent }
+    Deadlines.undo = nil
+    precondition(Deadlines.check(now: told + 86400, isOn: true, store: store) { rent }.news == "Due today: Bill.")
+    Deadlines.untell(store) // it quit while that waited
+    precondition(waited < store.double(forKey: "remindedUntil") && Deadlines.check(now: told + 86460, isOn: true, store: store) { rent }.news == "Due today: Bill.")
     Deadlines.seen = nil // started again
     precondition(Deadlines.check(now: at("2027-02-01 10:00"), isOn: true, store: store) { [note("Clinic", "2027-02-01", isPrivate: true)] }.news == "You have something private due today.")
     precondition(Deadlines.check(now: at("2027-02-02 10:00"), isOn: true, store: store) { [note("New", "2027-02-03", created: at("2027-02-02 09:59").timeIntervalSince1970)] } == (nil, at("2027-02-03 09:00")))

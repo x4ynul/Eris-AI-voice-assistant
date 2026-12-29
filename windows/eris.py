@@ -460,6 +460,7 @@ def main():
 
         def quit(self):
             self.worker.is_quitting = True  # what is ended now goes on after the restart
+            summary.untell()
             self.brain.cancel_all()
             connections.close()
 
@@ -1046,7 +1047,7 @@ def main():
             if not approval.was_announced:
                 approval.was_announced = True
                 self.speaker.stop()
-                if not self.is_silent:
+                if not self.is_silent and not (approval.job.is_by_itself and moments.is_blocked()):
                     # Without its name, or it could not tell the user's "no" from its own voice.
                     self.speaker.say(f"I need your okay to {approval.concern}. Hold the Control key to {'read' if approval.is_long else 'allow'} it, or "
                                      f"{'say my name and no' if settings.get('wakeWord') else refuse}.")
@@ -1710,7 +1711,10 @@ def main():
                 moments.said_at = time.monotonic()
             shown = one.aloud if "call" in now else one.text  # others may see the screen
             self.announcements.append(shown)
-            self.aloud[shown] = "" if verdict == "show" else one.aloud
+            if one.kind != "timer":  # that always rings
+                self.aloud[shown] = "" if verdict == "show" else one.aloud
+            if one.kind == "reminder":
+                summary.undo = None
             if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
                 self.settle()
 
@@ -1729,6 +1733,8 @@ def main():
         def chose(self, choice, one):
             """About something that waits: "seen", "not now" or "stop"."""
             self._set("held", [other for other in self.state.held if (other is not one if choice == "seen" else other.kind != one.kind)])
+            if not any(other.kind == "reminder" for other in self.state.held):
+                summary.undo = None
             if choice == "not now":
                 moments.not_now(one.kind)
             elif choice == "stop":
@@ -1748,7 +1754,7 @@ def main():
                 if not moments.can_stop(last.kind):
                     return wish == ("stop",) and self._reply(words, moments.why(last.kind))
                 self.chose(wish[0], last)
-                return self._reply(words, "All right, I won't. You can switch it on again in the settings." if wish == ("stop",) else "All right, not today.")
+                return self._reply(words, "All right, I won't. You can switch it on again in the settings." if wish == ("stop",) else "All right, no more reminders today." if last.kind == "reminder" else "All right, not today.")
             if wish == ("brief",):
                 return self._brief(words)
             answer = moments.reply(wish)
@@ -1797,8 +1803,11 @@ def main():
                 return
             if self.rings or self.announcements:
                 news = (self.rings or self.announcements).pop(0)
-                said = self.aloud.pop(news, news)
-                self.show("speaking", news)
+                own = self.aloud.pop(news, None)
+                said, shown = news if own is None else own, news
+                if own and moments.is_blocked():  # a remark that waited for its turn, and that may have come in a call
+                    said, shown = "", own if "call" in moments.look() else news
+                self.show("speaking", shown)
                 return self.speaker.say(said or news, is_aloud=bool(said))
             if self.keep_talking:  # the conversation ends when the user stays quiet
                 self.keep_talking = False

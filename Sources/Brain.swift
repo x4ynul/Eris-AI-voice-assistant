@@ -8,6 +8,7 @@ final class Job: Identifiable {
     let isDeep: Bool
     let started = Date()
     var inPrivate = PrivateSession.isOn // nothing of it may be kept
+    var isByItself = false // no one asked for it a moment ago, so `Moments` decides whether its questions are spoken
     fileprivate(set) var isQuiet = false // it did a simple command, so there is nothing to say
     fileprivate(set) var isBackground = false
     fileprivate(set) var isResumed = false // finished in the background, and the conversation continues from it
@@ -913,7 +914,7 @@ final class Brain {
     /// A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules.
     func work(on prompt: String, below parent: Job, hasReadOthers: Bool, read: String? = nil, done: @escaping (String, String?) -> Void) -> Job {
         let job = Job(prompt: prompt, isDeep: false), provider = provider(for: prompt, with: read)
-        (job.isBackground, job.isForgotten, job.parent, job.inPrivate) = (true, true, parent, parent.inPrivate)
+        (job.isBackground, job.isForgotten, job.parent, job.inPrivate, job.isByItself) = (true, true, parent, parent.inPrivate, parent.isByItself)
         if hasReadOthers { (job.said, job.hasReadOthers) = ("", true) }
         job.onCancel = { done("", Self.stopped) }
         background.append(job)

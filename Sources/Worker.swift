@@ -21,7 +21,7 @@ final class Worker {
         var isApproved = true // false for a plan that the user agreed to, but whose steps cover nothing
         var parent: String?, place = 0 // the run that uses this one, and its step
         var isOver = false, isUndoing = false, hasSpoken = false, isResumed = false
-        var isByItself = false // started by its schedule or an event, and not by the user a moment ago
+        var isByItself: Bool { job.isByItself } // started by its schedule or an event, and not by the user a moment ago
         fileprivate var working: [Int: UUID] = [:] // the try that counts; an answer to another one is late
         fileprivate var process: [Int: Process] = [:], child: [Int: Job] = [:]
         fileprivate var actions = 0, isClearing = false, isWaiting = false
@@ -30,16 +30,17 @@ final class Worker {
         init(_ skill: Skill, values: [String: String], reason: String, depth: Int = 0) {
             (id, self.skill, self.values, self.reason, self.depth, started) = (UUID().uuidString, skill, values, reason, depth, Date())
             marks = skill.steps.map { _ in Mark() }
-            isByItself = [skill.schedule?.words, skill.event?.words].contains { $0?.capitalizedFirst == reason }
             job = Job(prompt: skill.name, isDeep: false)
+            job.isByItself = [skill.schedule?.words, skill.event?.words].contains { $0?.capitalizedFirst == reason }
             job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
         init?(_ body: String) {
             let decoder = JSONDecoder()
             guard let paper = try? decoder.decode(Paper.self, from: Data(body.utf8)), let skill = try? Skill(Data(paper.skill.utf8), isKept: true), skill.steps.count == paper.marks.count else { return nil }
             (id, self.skill, values, marks, reason, started, depth) = (paper.id, skill, paper.values, paper.marks, paper.reason, paper.started, paper.depth)
-            (parent, place, isUndoing, isApproved, isResumed, isByItself) = (paper.parent, paper.place, paper.isUndoing, paper.approved, true, true)
+            (parent, place, isUndoing, isApproved, isResumed) = (paper.parent, paper.place, paper.isUndoing, paper.approved, true)
             job = Job(prompt: skill.name, isDeep: false)
+            job.isByItself = true
             job.group = UUID(uuidString: id) ?? job.id // the same after a restart
         }
         var body: String {
@@ -69,7 +70,7 @@ final class Worker {
         guard runs.count < 10 else { return "Ten skills are at work already. Let one finish first." }
         if let missing = skill.inputs.first(where: { values[$0.name] == nil && $0.value == nil }) { return "I don't know the \(missing.name) for it." }
         let run = Run(skill, values: Dictionary(skill.inputs.compactMap { input in input.value.map { (input.name, $0) } }) { $1 }.merging(values) { $1 }, reason: reason, depth: depth)
-        if let parent { run.isByItself = parent.isByItself }
+        if let parent { run.job.isByItself = parent.isByItself }
         (run.isApproved, run.parent, run.place, run.done) = (isApproved, parent?.id, place, done)
         if let parent { run.job.inPrivate = parent.job.inPrivate }
         guard save(run) else { return "I couldn't write down what I'm doing, so I left it." }

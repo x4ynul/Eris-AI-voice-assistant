@@ -28,7 +28,8 @@
     "others": [
       "Say hello as loud as you can", "Say it as it is", "Say goodbye as Batman", "Say cheese like Tom", "Say Anna as often as you can", "Say Happy Birthday as Elvis", "Say something as Yoda",
       "Say Merry Christmas as Santa", "How do you say Nguyen as a German?", "Don't say Nguyen as Win", "Say this as an email", "Say Nguyen as Win and play music", "Say grace as usual", "say the news as poetry",
-      "Pronounce it like a native", "Pronounce Nguyen like you did before", "Pronounce Nguyen", "Say goodbye normally", "forget how to say Anna", "Forget Nguyen", "say sorry as quickly as possible", "When I say Nguyen as Win, stop"
+      "Pronounce it like a native", "Pronounce Nguyen like you did before", "Pronounce Nguyen", "Say goodbye normally", "forget how to say Anna", "Forget Nguyen", "say sorry as quickly as possible", "When I say Nguyen as Win, stop",
+      "Say Luke as Darth Vader", "Say Amen as Morgan Freeman", "Pronounce Worcestershire like British people do", "Pronounce schedule as British", "say Tuesday as Dienstag in German"
     ]
   },
   "manner": {
@@ -81,13 +82,21 @@
       ["Quiet hours from 9 to 5 pm", ["quiet", "09:00", "17:00"]],
       ["Be quiet between 22:00 and 07:00 every day", ["quiet", "22:00", "07:00"]],
       ["Quiet hours from noon to 2 pm", ["quiet", "12:00", "14:00"]],
+      ["Set quiet hours from 10 to 7 am", ["quiet", "22:00", "07:00"]],
+      ["Be quiet between 9 and 7 am", ["quiet", "21:00", "07:00"]],
+      ["Quiet hours from 10:30 to 7", ["quiet", "22:30", "07:00"]],
+      ["Quiet hours from 12 to 7", ["quiet", "00:00", "07:00"]],
+      ["Quiet hours from 12 to 2", ["quiet", "12:00", "14:00"]],
+      ["Quiet hours from 9 to 11 am", ["quiet", "09:00", "11:00"]],
+      ["Quiet hours from 9 to 17", ["quiet", "09:00", "17:00"]],
+      ["Quiet hours from 09:00 to 07:00", ["quiet", "09:00", "07:00"]],
+      ["Quiet hours from 10 to midnight", ["quiet", "22:00", "00:00"]],
       ["Turn on quiet hours", ["quiet", "22:00", "07:00"]],
       ["Turn off quiet hours", ["quiet off"]],
       ["No more quiet hours", ["quiet off"]],
       ["When are my quiet hours?", ["quiet when"]],
       ["Don't say anything by yourself", ["level", "off"]],
       ["Only speak when I ask", ["level", "off"]],
-      ["Only tell me what's important", ["level", "important"]],
       ["Be proactive", ["level", "important"]],
       ["Be more proactive", ["level", "more"]]
     ],
@@ -122,7 +131,9 @@
       "What does proactive mean?",
       "Write a more proactive email",
       "Tell me what's important in this file",
-      "Only tell me what's important in this email"
+      "Only tell me what's important in this email",
+      "Only tell me what's important",
+      "Only tell me important things"
     ],
     "quiet": [
       ["22:00", "07:00", "2027-01-04T23:00", "yes"],

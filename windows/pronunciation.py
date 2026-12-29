@@ -53,7 +53,7 @@ def applied(text, words=None):
 _NOT_WORDS = set("it that this these those them him her something anything everything nothing hello hi hey goodbye goodnight bye good merry happy thanks thank sorry yes no please welcome cheers "
                  "congratulations what whatever how the a an each every all words names numbers my your his our their out".split())
 _NOT_SOUNDS = set("a an the if it you your my his her our their they we he she i though well usual planned before always soon loud long much many fast slow quick clear often part requested possible "
-                  "this that in to at is".split())
+                  "this that in to at is british american english german french spanish italian".split())
 
 
 def _bare(words):
@@ -75,11 +75,12 @@ def wish(text, words=None):
     parts, sounds = word.split(), sound.lower().split()
     if not (1 <= len(parts) <= (2 if is_say else 3) and 1 <= len(sounds) <= 4 and len(word) <= 40 and len(sound) <= 60 and word.lower() != sound.lower()
             and any(c.isalnum() for c in word) and any(c.isalpha() for c in sound)
-            and parts[0].lower() not in _NOT_WORDS and sounds[0] not in _NOT_SOUNDS and not {"as", "if", "and", "or", "than"} & set(sounds)):
+            and parts[0].lower() not in _NOT_WORDS and sounds[0] not in _NOT_SOUNDS and not {"as", "if", "and", "or", "than", "in", "people"} & set(sounds)):
         return None
     # "Say" means a lot else: "say cheese like Tom", "say grace as quickly as you can".
     if is_say and (found[3].lower() != "as" or sounds[0].endswith("ly") and sound[0].islower()
-                   or not (all(any(c.isupper() for c in part) for part in parts) or len(parts) == len(sounds) == 1)):
+                   or not (all(any(c.isupper() for c in part) for part in parts) or len(parts) == len(sounds) == 1)
+                   or len(sounds) > len(parts) and word[0].lower() != sounds[0][0] and all(part[0].isupper() for part in sound.split())):  # "say Luke as Darth Vader" is a role
         return None
     return word, sound
 

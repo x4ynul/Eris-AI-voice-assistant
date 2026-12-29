@@ -107,6 +107,11 @@ def look():
     return {name for name, is_so in found.items() if is_so}
 
 
+def is_blocked():
+    """Nothing is said aloud unasked."""
+    return bool(look() & {"quiet", "private", "call", "locked"})
+
+
 def _is_recording():
     """Whether another app uses the microphone, such as a call. Windows keeps a list of that for its settings."""
     if sys.platform != "win32":
@@ -171,7 +176,7 @@ _ALWAYS = [
     (r"when (?:are|do) (?:my|your) quiet hours(?: start| begin| end)?|what are (?:my|your) quiet hours|do (?:i|you) have quiet hours", ("quiet when",)),
     (rf"(?:turn|switch) on {_MINE}|(?:turn|switch) {_MINE} on", ("quiet", "22:00", "07:00")),
     (r"(?:don ?t|do not|never) (?:speak|talk|speak up|say anything|tell me anything) by yourself|only (?:speak|talk)(?: to me)? when (?:i ask|i ask you|asked)|(?:don ?t|do not) be proactive|stop being proactive", ("level", "off")),
-    (r"only tell me (?:what(?: is)?|things that are) important|only tell me important things|be proactive", ("level", "important")),
+    (r"be proactive", ("level", "important")),
     (r"be more proactive", ("level", "more")),
 ]
 _QUIET = [rf"(?:(?:set|change|make|start|use) )?{_MINE} (?:are |to )?(?:from |between )?{_SPAN}", rf"be quiet (?:from|between) {_SPAN}"]
@@ -189,7 +194,7 @@ def wish(text, is_after=False):
     if not match:
         return None
 
-    def clock(i, is_evening):
+    def clock(i, is_other=False):
         if match[i + 3]:
             return "12:00" if match[i + 3] == "noon" else "00:00"
         hour, minute = int(match[i]), int(match[i + 1] or 0)
@@ -197,11 +202,18 @@ def wish(text, is_after=False):
             return None
         if match[i + 2]:
             hour = hour % 12 + (12 if match[i + 2][0] == "p" else 0)
-        elif is_evening and 6 <= hour <= 11 and not match[i + 1]:
-            hour += 12
+        elif is_other:
+            hour = (hour + 12) % 24
         return f"{hour:02}:{minute:02}"
     # "From 10 to 7" is a night, "from 9 to 5 pm" a day.
-    begin, end = clock(1, not match[7] and not match[8]), clock(5, False)
+    begin, end = clock(1), clock(5)
+    if not (begin and end):
+        return None
+    start, stop = minutes(begin), minutes(end)
+    is_bare = not match[3] and not match[4] and match[1][0] != "0" and (match[7] or "")[:1] != "p" and match[8] != "noon"
+    is_twelve = is_bare and start // 60 == 12
+    is_lunch = is_twelve and not match[7] and not match[8] and stop < 300
+    begin, end = clock(1, is_bare and 360 <= start < 720 and stop < start or is_twelve and not is_lunch and stop < 720), clock(5, is_lunch)
     return ("quiet", begin, end) if begin and end and begin != end else None
 
 

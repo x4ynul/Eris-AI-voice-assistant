@@ -41,7 +41,7 @@ enum Pronunciation {
     private static let notWords: Set<String> = ["it", "that", "this", "these", "those", "them", "him", "her", "something", "anything", "everything", "nothing", "hello", "hi", "hey", "goodbye", "goodnight", "bye", "good", "merry", "happy",
         "thanks", "thank", "sorry", "yes", "no", "please", "welcome", "cheers", "congratulations", "what", "whatever", "how", "the", "a", "an", "each", "every", "all", "words", "names", "numbers", "my", "your", "his", "our", "their", "out"]
     private static let notSounds: Set<String> = ["a", "an", "the", "if", "it", "you", "your", "my", "his", "her", "our", "their", "they", "we", "he", "she", "i", "though", "well", "usual", "planned", "before", "always", "soon", "loud", "long",
-        "much", "many", "fast", "slow", "quick", "clear", "often", "part", "requested", "possible", "this", "that", "in", "to", "at", "is"]
+        "much", "many", "fast", "slow", "quick", "clear", "often", "part", "requested", "possible", "this", "that", "in", "to", "at", "is", "british", "american", "english", "german", "french", "spanish", "italian"]
 
     static func wish(in text: String, _ list: [String: String] = all) -> Wish? {
         let raw = Teach.plain(text)
@@ -58,11 +58,13 @@ enum Pronunciation {
         let words = word.split(separator: " "), sounds = sound.lowercased().split(separator: " ").map(String.init)
         guard (1...(isSay ? 2 : 3)).contains(words.count), (1...4).contains(sounds.count), word.count <= 40, sound.count <= 60, word.lowercased() != sound.lowercased(),
               word.contains(where: \.isLetter) || word.contains(where: \.isNumber), sound.contains(where: \.isLetter),
-              !notWords.contains(words[0].lowercased()), !notSounds.contains(sounds[0]), Set(sounds).isDisjoint(with: ["as", "if", "and", "or", "than"]) else { return nil }
+              !notWords.contains(words[0].lowercased()), !notSounds.contains(sounds[0]), Set(sounds).isDisjoint(with: ["as", "if", "and", "or", "than", "in", "people"]) else { return nil }
         // "Say" means a lot else: "say cheese like Tom", "say grace as quickly as you can".
         if isSay {
             guard found.3.lowercased() == "as", !(sounds[0].hasSuffix("ly") && sound.first?.isLowercase == true) else { return nil }
             guard words.allSatisfy({ $0.contains(where: \.isUppercase) }) || words.count == 1 && sounds.count == 1 else { return nil }
+            // "Say Luke as Darth Vader" is a role.
+            guard sounds.count <= words.count || word.lowercased().first == sounds[0].first || !sound.split(separator: " ").allSatisfy({ $0.first?.isUppercase == true }) else { return nil }
         }
         return .say(word, as: sound)
     }

@@ -108,6 +108,7 @@ class Job:
         self.is_quiet = False  # it did a simple command, so there is nothing to say
         self.started = time.monotonic()
         self.in_private = privacy.is_on  # nothing of it may be kept
+        self.is_by_itself = False  # no one asked for it a moment ago, so moments decides whether its questions are spoken
         self.link = None
         self.streamed, self.spoken = "", 0  # the part of the reply that has arrived, and how much of it has been spoken
         self.answer = ""  # the last thing it said, spoken when a background job finishes
@@ -588,7 +589,7 @@ class Brain:
         """A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules. done gets the answer and what went wrong."""
         job, provider = Job(prompt, False), self.provider_for(prompt, read)
         job.is_background = job.is_forgotten = True
-        job.parent, job.in_private = parent, parent.in_private
+        job.parent, job.in_private, job.is_by_itself = parent, parent.in_private, parent.is_by_itself
         job.on_cancel = lambda: done("", STOPPED)
         if ai.needs_internet(provider) and self.is_offline():
             done("", "I can't reach the internet")

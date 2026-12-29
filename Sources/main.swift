@@ -256,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         worker.isQuitting = true // what is ended now goes on after the restart
+        Deadlines.untell()
         brain.cancelAll()
         Connections.close()
         Hands.finishEnding()
@@ -453,7 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !approval.wasAnnounced {
             approval.wasAnnounced = true
             speaker.stop()
-            if !isSilent { speaker.say("I need your okay to \(approval.concern). Hold the Option key to \(approval.isLong ? "read" : "allow") it, or \(spoken).") }
+            if !isSilent, !approval.job.isByItself || !Moments.look().isBlocked { speaker.say("I need your okay to \(approval.concern). Hold the Option key to \(approval.isLong ? "read" : "allow") it, or \(spoken).") }
         }
         return true
     }
@@ -1457,7 +1458,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if one.kind.isIdea { Moments.saidAt = Date() }
         let text = now.isInCall ? one.aloud : one.text // others may see the screen
         announcements.append(text)
-        aloud[text] = verdict == .show ? "" : one.aloud
+        aloud[text] = one.kind == .timer ? nil : verdict == .show ? "" : one.aloud // a timer always rings
+        if one.kind == .reminder { Deadlines.undo = nil }
         if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil { settle() }
     }
     /// Tries again with what waits, and says when to look next.
@@ -1498,6 +1500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     private func chose(_ choice: HeldChip.Choice, for one: Moments.Remark) {
         state.held.removeAll { choice == .seen ? $0.id == one.id : $0.kind == one.kind }
+        if !state.held.contains(where: { $0.kind == .reminder }) { Deadlines.undo = nil }
         if choice == .notNow { Moments.notNow(one.kind) }
         if choice == .stop { Moments.set(one.kind, isOn: false) }
     }
@@ -1513,7 +1516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             guard last.kind.canStop else { return wish[0] == "stop" && answer(text, Moments.why(last.kind)) }
             chose(wish[0] == "stop" ? .stop : .notNow, for: last)
-            return answer(text, wish[0] == "stop" ? "All right, I won't. You can switch it on again in the settings." : "All right, not today.")
+            return answer(text, wish[0] == "stop" ? "All right, I won't. You can switch it on again in the settings." : last.kind == .reminder ? "All right, no more reminders today." : "All right, not today.")
         }
         return wish == ["brief"] ? brief(text) : Moments.reply(to: wish).map { answer(text, $0) } ?? false
     }
@@ -1556,8 +1559,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if askForConsent() { return }
         if !rings.isEmpty || !announcements.isEmpty {
             let news = rings.isEmpty ? announcements.removeFirst() : rings.removeFirst()
-            let words = aloud.removeValue(forKey: news) ?? news
-            show(.speaking, news)
+            let own = aloud.removeValue(forKey: news)
+            var words = own ?? news, seen = news
+            if own?.isEmpty == false { // a remark that waited for its turn, and that may have come in a call
+                let now = Moments.look()
+                if now.isInCall { seen = words }
+                if now.isBlocked { words = "" }
+            }
+            show(.speaking, seen)
             return speaker.say(words.isEmpty ? news : words, isAloud: !words.isEmpty)
         }
         if keepTalking { // the conversation ends when the user stays quiet

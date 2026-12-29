@@ -143,9 +143,21 @@ def _moments(day):
 _seen = None  # the day of each note at the last look. None before the first one
 
 
+undo = None  # what was known before the reminders that still wait, for example for the screen to be unlocked
+
+
+def untell():
+    """Those that nobody has seen come again after the restart."""
+    global undo
+    if undo:
+        settings.put("remindedUntil", undo[0])
+        settings.put("remindedOf", undo[1])
+        undo = None
+
+
 def remind(now=None, notes=None):
     """What to say now, and when to look again. Everything up to `remindedUntil` is over, and that is written down first, so nothing comes twice."""
-    global _seen
+    global _seen, undo
     now, last = now or datetime.now(), settings.get("remindedUntil")
     if not (settings.get("remindDeadlines") and settings.get("remember")):
         if last:
@@ -168,6 +180,7 @@ def remind(now=None, notes=None):
     _seen = days
     settings.put("remindedUntil", time_)
     if found:
+        undo = undo or (until, said)
         settings.put("remindedOf", {**said, **{note.key: time_ for note, _ in found}})
         settings.flush()
     return _news(found, now.date()) if found else None, min((at for _, day in everything for at in _moments(day) if at > now), default=None)
@@ -201,12 +214,16 @@ def check():
     notes, monday = [note("Rent", "2027-01-05"), note("Clinic", "2027-01-05", True), note("Tax return", "2027-01-06"), note("Rex", "2027-01-05", kind="fact")], at("2027-01-04 08:00")
     assert due("this week", notes, monday) == "Due this week: something private tomorrow, Rent tomorrow and Tax return on Wednesday.", due("this week", notes, monday)
     assert due("tomorrow", notes, monday) == "Due tomorrow: something private and Rent." and due("next week", notes, monday).startswith("I know of nothing that is due next week.")
-    with mock.patch.dict(settings._values, remindDeadlines=False, remindedUntil=0.0, remindedOf={}, remember=True), mock.patch.object(settings, "flush", lambda: None), mock.patch.object(settings, "_changed", False), mock.patch.dict(globals(), _seen=None):
+    with mock.patch.dict(settings._values, remindDeadlines=False, remindedUntil=0.0, remindedOf={}, remember=True), mock.patch.object(settings, "flush", lambda: None), mock.patch.object(settings, "_changed", False), mock.patch.dict(globals(), _seen=None, undo=None):
         look = lambda words, some=notes: remind(at(words), some)
         assert look("2027-01-04 08:00") == (None, None)
         settings._values["remindDeadlines"] = True
         assert look("2027-01-04 08:00") == (None, at("2027-01-04 09:00"))
         assert look("2027-01-04 09:00") == ("Due tomorrow: Rent and something private.", at("2027-01-05 09:00")) and look("2027-01-04 09:01")[0] is None  # never twice
+        untell()  # it quit while that waited
+        globals()["_seen"] = None
+        assert look("2027-01-04 09:02")[0] == "Due tomorrow: Rent and something private."
+        globals()["undo"] = None
         assert look("2027-01-05 11:00")[0] == "Due today: Rent and something private. Due tomorrow: Tax return." and look("2027-01-05 12:00") == (None, at("2027-01-06 09:00"))
         assert look("2027-01-08 10:00") == ("While I was away, this was due: Tax return on Wednesday.", None)  # it wasn't running
         globals()["_seen"] = None  # started again

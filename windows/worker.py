@@ -33,12 +33,16 @@ class Run:
         self.is_approved = True  # False for a plan that the user agreed to, but whose steps cover nothing
         self.parent, self.place = None, 0  # the run that uses this one, and its step
         self.is_over = self.is_undoing = self.has_spoken = self.is_resumed = False
-        self.is_by_itself = reason in [skill.capital(starts.words) for starts in (one.schedule, one.event) if starts]  # and not started by the user a moment ago
+        self.job.is_by_itself = reason in [skill.capital(starts.words) for starts in (one.schedule, one.event) if starts]  # and not started by the user a moment ago
         self.working = {}  # step: the try that counts; an answer to another one is late
         self.process, self.child = {}, {}
         self.actions = 0
         self.is_clearing = self.is_waiting = False
         self.done = None
+
+    @property
+    def is_by_itself(self):
+        return self.job.is_by_itself
 
     _KEPT = ("id", "values", "reason", "depth", "started", "is_approved", "parent", "place", "is_undoing")
 
@@ -58,7 +62,7 @@ class Run:
         except (ValueError, KeyError, TypeError, skill.Problem) as problem:
             log.add("a skill in progress could not be read", problem)
             return None
-        run.job.group, run.is_resumed = run.id, True  # the same group after a restart
+        run.job.group, run.is_resumed, run.job.is_by_itself = run.id, True, True  # the same group after a restart
         return run if len(run.marks) == len(run.skill.steps) else None
 
 
@@ -87,7 +91,7 @@ class Worker:
         run = Run(one, {**{given.name: given.value for given in one.inputs if given.value is not None}, **values}, reason, depth)
         run.is_approved, run.parent, run.place, run.done = is_approved, parent and parent.id, place, done
         if parent:
-            run.job.in_private, run.is_by_itself = parent.job.in_private, parent.is_by_itself
+            run.job.in_private, run.job.is_by_itself = parent.job.in_private, parent.is_by_itself
         if not self._save(run):
             return "I couldn't write down what I'm doing, so I left it."
         self._begin(run, parent and parent.job)
