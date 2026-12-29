@@ -1022,11 +1022,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     private var found: UUID? // the entry that the list of files belongs to: "the second one" means it only as long as nothing else was said
-    private var hasOfferedIndex = false
+    private var hasOfferedIndex = false, toRead = "" // what was asked about one of them, if it isn't to be opened
     /// "Index my Documents folder", "find the contract with the landlord".
     private func files(_ text: String, typed: Bool = false) -> Bool {
-        if !state.hits.isEmpty, state.log.last?.id == found, let (at, isToRead) = Find.picked(by: text, of: state.hits.count), !isToRead {
+        if !state.hits.isEmpty, state.log.last?.id == found, let (at, isToRead) = Find.picked(by: text, of: state.hits.count) {
             let hits = state.hits
+            if isToRead || !toRead.isEmpty {
+                let request = isToRead ? text : toRead
+                work(text, typed: typed) { Find.read(hits[at].path, heard: request) }
+                return true
+            }
             fallSilent()
             state.log.append(Entry(fromUser: true, text: text))
             state.hits = hits
@@ -1035,27 +1040,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         guard let wish = Find.wish(in: text) else { return false }
         if let reply = Find.reply(to: wish) { return carryOut(reply, text) }
-        if wish.kind == .find, FileIndex.chosen.isEmpty, !wish.isSure || hasOfferedIndex { return false }
+        if FileIndex.chosen.isEmpty, wish.kind == .read || wish.kind == .find && (!wish.isSure || hasOfferedIndex) { return false }
+        let mayOffer = !hasOfferedIndex, notes = Memory.all()
+        work(text, typed: typed) { Find.outcome(wish, heard: text, notes: notes, mayOffer: mayOffer) }
+        return true
+    }
+    /// Files can be slow, so nothing waits for them.
+    private func work(_ text: String, typed: Bool, _ find: @escaping () -> Find.Outcome) {
+        let request = toRead
         fallSilent()
         show(.thinking, text, replacing: typed)
-        let turn = looking, mayOffer = !hasOfferedIndex, notes = Memory.all()
+        let turn = looking
         DispatchQueue.global(qos: .userInitiated).async {
-            let answer = Find.answer(wish, notes: notes, mayOffer: mayOffer)
-            DispatchQueue.main.async {
-                guard turn == self.looking else { return } // something else came first
-                guard let answer else { return _ = self.quick(text, typed: typed) || self.look(text, typed: typed) || self.ask(text, typed: typed) }
-                _ = self.replied(text, Timeline.Reply(text: answer.text, isPrivate: answer.hits.contains { Tidy.isSensitive($0.name) }, isOutside: !answer.hits.isEmpty), typed: typed)
-                if answer.offersIndex {
-                    self.hasOfferedIndex = true
-                    self.wait(for: .index, typed: typed)
-                }
-                guard !answer.hits.isEmpty else { return }
-                (self.state.hits, self.found) = (answer.hits, self.state.log.last?.id)
-                self.keepTalking = !typed && !self.isSilent
-                if answer.hits.count > 1 { self.openCentre() }
-            }
+            let outcome = find()
+            DispatchQueue.main.async { if turn == self.looking { self.finish(outcome, text, request, typed: typed) } } // else something else came first
         }
-        return true
+    }
+    private func finish(_ outcome: Find.Outcome, _ text: String, _ request: String, typed: Bool) {
+        toRead = ""
+        switch outcome {
+        case .ai: _ = quick(text, typed: typed) || look(text, typed: typed) || ask(text, typed: typed)
+        case .read(let data, let path):
+            Activity.add(text, "Read a file", path)
+            // "The second one" alone doesn't say what was wanted.
+            ask(text, typed: typed, mayStay: false, data: request.isEmpty ? data : "The user was asked which file they mean by “\(request)”. Answer that. \(data)")
+        case .compared(let whole, let short):
+            fallSilent()
+            enter(text, Timeline.Reply(text: whole, isPrivate: true, isOutside: true)) // what the files say isn't kept
+            openCentre()
+            Settings.store.set(true, forKey: "showChat")
+            report(short)
+        case .answer(let answer):
+            _ = replied(text, Timeline.Reply(text: answer.text, isPrivate: answer.hits.contains { Tidy.isSensitive($0.name) }, isOutside: !answer.hits.isEmpty), typed: typed)
+            if answer.offersIndex {
+                hasOfferedIndex = true
+                wait(for: .index, typed: typed)
+            }
+            guard !answer.hits.isEmpty else { return }
+            (state.hits, found, toRead) = (answer.hits, state.log.last?.id, answer.isToRead ? text : "")
+            keepTalking = !typed && !isSilent
+            if answer.hits.count > 1 { openCentre() }
+        }
     }
     /// Asks first if it could run something.
     private func open(_ hit: FileIndex.Hit, inFolder: Bool, heard: String) {
@@ -1167,7 +1192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Returns false if the request was turned down.
     @discardableResult
-    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil) -> Bool {
+    private func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil, data: String? = nil) -> Bool {
         fallSilent()
         if mayStay, picture == nil, answerHere(text, typed: typed) { return true }
         if brain.isFull { // one that was talked over is over
@@ -1184,7 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, data: advice == nil && picture == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, data: data ?? (advice == nil && picture == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil)) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
         if advice == nil, picture == nil { offerSkill(after: text) }
