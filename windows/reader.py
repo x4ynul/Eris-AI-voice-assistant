@@ -8,6 +8,7 @@ import wakeword
 
 LARGEST = 50_000_000  # bytes. Of plain text, only the beginning is read
 UNPACKED = 60_000_000  # bytes that one file may turn into
+MOST_SHARED = 1_000_000  # texts of a table
 MOST_LINES = 3000  # of each, to compare
 IS_AWAY = 0x400000 | 0x1000  # FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS and OFFLINE: opening it would download it
 _PLAIN = ("txt", "text", "md", "markdown", "csv", "tsv")
@@ -169,18 +170,18 @@ def _docx(zip, most):
 
 
 def _xlsx(zip, most):
-    sheets, targets, shared, formats, styles, is_1904 = [], {}, [], {}, [], False
+    sheets, targets, shared, formats, styles, is_1904, is_cut = [], {}, [], {}, [], False, False
 
     def book(tag, about):
         nonlocal is_1904
-        if tag == "sheet":
+        if tag == "sheet" and len(sheets) < 100:
             sheets.append((about.get("name", ""), next((value for key, value in about.items() if key.endswith(" id")), "")))
         if tag == "workbookPr":
             is_1904 = about.get("date1904") in ("1", "true")
     _parse(zip.part("xl/workbook.xml"), book)
 
     def link(tag, about):
-        if tag == "Relationship" and about.get("Target"):
+        if tag == "Relationship" and about.get("Target") and len(targets) < 10_000:
             targets[about.get("Id")] = about["Target"][1:] if about["Target"].startswith("/") else "xl/" + about["Target"]
     _parse(zip.part("xl/_rels/workbook.xml.rels"), link)
     if "xl/sharedStrings.xml" in zip.names:
@@ -189,6 +190,8 @@ def _xlsx(zip, most):
         def start(tag, _):
             nonlocal is_text, hidden
             if tag == "si":
+                if len(shared) >= MOST_SHARED:
+                    raise _Enough
                 one.clear()
             hidden += tag == "rPh"
             is_text = tag == "t" and not hidden
@@ -199,7 +202,7 @@ def _xlsx(zip, most):
                 shared.append("".join(one))
             hidden -= tag == "rPh"
             is_text = False
-        _parse(zip.part("xl/sharedStrings.xml"), start, lambda words: one.append(words) if is_text else None, end)
+        is_cut = _parse(zip.part("xl/sharedStrings.xml"), start, lambda words: one.append(words) if is_text else None, end)
     if "xl/styles.xml" in zip.names:
         is_used = False
 
@@ -208,15 +211,15 @@ def _xlsx(zip, most):
             if tag == "numFmt":
                 formats[about.get("numFmtId")] = about.get("formatCode", "")
             is_used = is_used or tag == "cellXfs"
-            if tag == "xf" and is_used:
+            if tag == "xf" and is_used and len(styles) < 100_000:
                 styles.append(is_date(about.get("numFmtId", ""), formats))
 
         def over(tag):
             nonlocal is_used
             is_used = is_used and tag != "cellXfs"
         _parse(zip.part("xl/styles.xml"), style, end=over)
-    lines, size, sums, is_cut = [], 0, [], False
-    for name, id in sheets[:100]:
+    lines, size, sums = [], 0, []
+    for name, id in sheets:
         if targets.get(id) not in zip.names:
             continue
         if size > most:
@@ -259,13 +262,17 @@ def _xlsx(zip, most):
                             totals.setdefault(at, []).append(number)
                 if kind != "n" and words:
                     titles.setdefault(at, words)
+                size += at - len(row) + len(words) + 1  # already here, because one row alone can be without end
                 row.extend([""] * (at - len(row)))
                 row.append(" ".join(words.splitlines()))
             elif tag == "row":
                 lines.append("\t".join(row) + "\n")
-                size += len(lines[-1])
-        is_cut = _parse(zip.part(targets[id]), start, lambda words: value.append(words) if is_value else None, end)
-        if not is_cut:  # of a part, a sum would be wrong
+                size += 1
+        was_cut = _parse(zip.part(targets[id]), start, lambda words: value.append(words) if is_value else None, end)
+        if was_cut:
+            lines.append("\t".join(row))
+            is_cut = True
+        else:  # of a part, a sum would be wrong
             many = sorted((at, numbers) for at, numbers in totals.items() if len(numbers) > 1)[:30]
             sums += [f"{name}, column {letters(at)}" + (f" “{titles[at][:60]}”" if at in titles else "") + f": {round(sum(numbers), 6):.15g} from {len(numbers)} numbers" for at, numbers in many]
     return Found("".join(lines), is_cut, sums)
@@ -363,6 +370,9 @@ def check_shared(file):
         huge = pack({word: bytes(70_000_000)})
         assert len(huge) < 1_000_000 and trouble(make("bomb.docx", huge)) == "it unpacks to far too much"
         assert trouble(make("liar.docx", huge.replace(struct.pack("<I", 70_000_000), struct.pack("<I", 1000)))) == _DAMAGED
+        wide = dict(cases["read"][1]["parts"], **{"xl/worksheets/sheet1.xml": "<worksheet><sheetData><row>" + '<c r="ZZZ1"/>' * 1_000_000 + "</row></sheetData></worksheet>"})
+        found = read(make("wide.xlsx", pack(wide)), 20_000)
+        assert found.is_cut and len(found.text) <= 20_000 and not found.sums
         assert trouble(make("binary.txt", b"A\0B")) == "it isn't text" and trouble(os.path.join(folder, "none.txt")) == "it isn't there" and "PDF" in trouble(make("a.pdf", b"%PDF-1.4")) and not can_read("a.pdf")
         os.mkdir(os.path.join(folder, "folder.txt"))
         assert trouble(os.path.join(folder, "folder.txt")) == "it isn't an ordinary file"

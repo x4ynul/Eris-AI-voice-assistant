@@ -262,7 +262,7 @@ def main():
             self.is_silent = False
             self.question = None  # (what to do with the answer, when it was asked)
             self.found = None  # the entry that the list of files belongs to: "the second one" means it only as long as nothing else was said
-            self.has_offered_index = False
+            self.has_offered_index, self.to_read = False, ""  # to_read: what was asked about one of them, if it isn't to be opened
             self.is_offer = False  # the question is one that only a yes answers
             later = lambda seconds, action: QTimer.singleShot(int(seconds * 1000), action) if seconds else self.post(action)  # without a delay it may come from another thread
             self.worker, self.triggers = worker.Worker(self.brain, self.timers, later), triggers.Triggers(later)
@@ -615,45 +615,67 @@ def main():
         def _files(self, words, typed=False):
             """"Index my Documents folder", "find the contract with the landlord"."""
             hits = self.state.hits
-            if hits and self.state.log and self.state.log[-1] is self.found and (pick := find.picked(words, len(hits), resume.YES)) and not pick[1]:
+            if hits and self.state.log and self.state.log[-1] is self.found and (pick := find.picked(words, len(hits), resume.YES)):
+                at, is_to_read = pick
+                if is_to_read or self.to_read:
+                    request = words if is_to_read else self.to_read
+                    return self._work(words, typed, lambda: find.read(hits[at].path, request))
                 self._fall_silent()
                 self._add(Entry(True, words))
                 self._set("hits", hits)
-                self.open_file(hits[pick[0]], heard=words)
+                self.open_file(hits[at], heard=words)
                 return True
             wish = find.wish(words)
             if not wish:
                 return False
             if reply := find.reply(wish):
                 return self._carry_out(reply, words)
-            if wish.kind == "find" and not fileindex.chosen() and (not wish.is_sure or self.has_offered_index):
+            if not fileindex.chosen() and (wish.kind == "read" or wish.kind == "find" and (not wish.is_sure or self.has_offered_index)):
                 return False
+            may_offer, notes = not self.has_offered_index, memory.everything()
+            return self._work(words, typed, lambda: find.outcome(wish, words, notes=notes, may_offer=may_offer))
+
+        def _work(self, words, typed, look):
+            """Files can be slow, so nothing waits for them."""
+            request = self.to_read
             self._fall_silent()
             self.show("thinking", words, replacing=typed)
-            turn, may_offer, notes = self.looking, not self.has_offered_index, memory.everything()
+            turn = self.looking
 
-            def done(answer):
-                if turn != self.looking:
-                    return  # something else came first
-                if not answer:
-                    self._quick(words, typed) or self._look(words, typed) or self.ask(words, typed)
-                    return
+            def work():
+                outcome = look()
+                self.post(lambda: turn == self.looking and self._finish(outcome, words, request, typed))  # else something else came first
+            threading.Thread(target=work, daemon=True).start()
+            return True
+
+        def _finish(self, outcome, words, request, typed):
+            kind, *given = outcome
+            self.to_read = ""
+            if kind == "ai":
+                self._quick(words, typed) or self._look(words, typed) or self.ask(words, typed)
+            elif kind == "read":
+                data, path = given
+                activity.add(words, "Read a file", path)
+                # "The second one" alone doesn't say what was wanted.
+                self.ask(words, typed, data=f"The user was asked which file they mean by “{request}”. Answer that. {data}" if request else data)
+            elif kind == "compared":
+                self._fall_silent()
+                self._enter(words, timeline.Reply(given[0], is_private=True, is_outside=True))  # what the files say isn't kept
+                self.open_window()
+                self.window.chat_button.setChecked(True)
+                self.report(given[1])
+            else:
+                answer = given[0]
                 self._replied(words, timeline.Reply(answer.text, is_private=any(recall.is_sensitive(hit.name) for hit in answer.hits), is_outside=bool(answer.hits)), typed)
                 if answer.offers_index:
                     self.has_offered_index = True
                     self._wait_for(lambda _: self._files(find.FOLDER_TO_OFFER, typed), typed)
                 if answer.hits:
-                    self.found = self.state.log[-1]
+                    self.found, self.to_read = self.state.log[-1], words if answer.is_to_read else ""
                     self._set("hits", answer.hits)
                     self.keep_talking = not typed and not self.is_silent
                     if len(answer.hits) > 1:
                         self.open_window()
-
-            def work():
-                answer = find.answer(wish, notes=notes, may_offer=may_offer)
-                self.post(lambda: done(answer))
-            threading.Thread(target=work, daemon=True).start()
-            return True
 
         def open_file(self, hit, in_folder=False, heard="The list of files"):
             """Asks first if it could run something."""
@@ -1389,7 +1411,7 @@ def main():
                 self.listener.stop()
             self.keep_talking = False
 
-        def ask(self, words, typed=False, picture=None, advice=None):
+        def ask(self, words, typed=False, picture=None, advice=None, data=None):
             """Returns False if the request was turned down."""
             self._fall_silent()
             if self.brain.is_full:
@@ -1407,7 +1429,7 @@ def main():
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
             job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice,
-                                 summary.data(when) if not (advice or picture) and (when := summary.wanted(words)) else None)
+                                 data or summary.data(when) if data or not (advice or picture) and (when := summary.wanted(words)) else None)
             if not advice and not picture:
                 self._offer_skill(words)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None

@@ -53,6 +53,10 @@ func filesCheck(_ file: String) throws {
     let huge = zip([(word, Data(count: 70_000_000))])
     precondition(huge.count < 1_000_000 && trouble(make("bomb.docx", huge)) == "it unpacks to far too much")
     precondition(trouble(make("liar.docx", zip([(word, Data(count: 70_000_000))], size: 1000))) == "it is damaged")
+    var wide = parts(cases.read[1])
+    wide[wide.firstIndex { $0.0.hasSuffix("sheet1.xml") }!].1 = Data(("<worksheet><sheetData><row>" + String(repeating: "<c r=\"ZZZ1\"/>", count: 1_000_000) + "</row></sheetData></worksheet>").utf8)
+    let row = try Reader.read(make("wide.xlsx", zip(wide)), most: 20_000)
+    precondition(row.isCut && row.text.count <= 20_000 && row.sums.isEmpty)
     precondition(trouble(make("binary.txt", Data([65, 0, 66]))) == "it isn't text" && trouble(folder.path + "/none.txt") == "it isn't there" && trouble(make("broken.pdf", Data("%PDF-1.4 no".utf8))) == "it is damaged")
     try FileManager.default.createSymbolicLink(atPath: folder.path + "/link.txt", withDestinationPath: "/etc/hosts")
     mkfifo(folder.path + "/pipe.txt", 0o600)
@@ -163,6 +167,23 @@ func filesCheck(_ file: String) throws {
     wait("a folder that is gone") { index.state.files == 3 && index.state.waiting == 0 && names("Lisbon").isEmpty }
     precondition(said("Index the home folder").isEmpty == false && said("Index the papers folder").hasPrefix("I already index") && said("Which folders do you index?") == "I index “Papers”. I know 3 files.", said("Which folders do you index?"))
     precondition((try? FileManager.default.attributesOfItem(atPath: place.path))?[.posixPermissions] as? Int == 0o600)
+    // A file that brings the app down is tried once, and then kept by its name. The copy is what the disk holds at that moment.
+    _ = make("Deadly/killer.txt", Data("words".utf8))
+    _ = make("Deadly/other.txt", Data("words".utf8))
+    let deadly = folder.path + "/Deadly", left = folder.appending(path: "left.db"), first = folder.appending(path: "first.db")
+    var tried: [String] = []
+    let dying = FileIndex(first, mayRead: { _ in true }, isPaused: { false }) { path in
+        if path.hasSuffix("killer.txt") { try? FileManager.default.copyItem(at: first, to: left) }
+        return ""
+    }
+    dying.begin([deadly])
+    wait("the deadly file") { dying.state.files == 2 && dying.state.waiting == 0 }
+    dying.delete()
+    let after = FileIndex(left, mayRead: { _ in true }, isPaused: { false }) { tried.append(($0 as NSString).lastPathComponent); return "words" }
+    after.begin([deadly])
+    wait("the files after it") { after.state.files == 2 && after.state.waiting == 0 }
+    precondition(!tried.contains("killer.txt") && after.search("killer").map(\.name) == ["killer.txt"], "\(tried)")
+    after.delete()
     // Another start: what changed in between, and a damaged file.
     index.begin([])
     write("late.txt", "A giraffe")

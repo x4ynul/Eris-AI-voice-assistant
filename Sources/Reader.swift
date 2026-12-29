@@ -94,19 +94,20 @@ enum Reader {
     // MARK: Excel
 
     private static func xlsx(_ zip: Zip, _ most: Int) throws -> Found {
-        var sheets: [(name: String, id: String)] = [], targets: [String: String] = [:], shared: [String] = [], formats: [String: String] = [:], styles: [Bool] = [], is1904 = false
+        var sheets: [(name: String, id: String)] = [], targets: [String: String] = [:], shared: [String] = [], formats: [String: String] = [:], styles: [Bool] = [], is1904 = false, isCut = false
         try Xml.parse(zip.part("xl/workbook.xml")) { tag, about in
-            if tag == "sheet" { sheets.append((about["name"] ?? "", about.first { $0.key.hasSuffix(":id") }?.value ?? "")) }
+            if tag == "sheet", sheets.count < 100 { sheets.append((about["name"] ?? "", about.first { $0.key.hasSuffix(":id") }?.value ?? "")) }
             if tag == "workbookPr" { is1904 = ["1", "true"].contains(about["date1904"] ?? "") }
             return true
         }
         try Xml.parse(zip.part("xl/_rels/workbook.xml.rels")) { tag, about in
-            if tag == "Relationship", let id = about["Id"], let target = about["Target"] { targets[id] = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target }
+            if tag == "Relationship", targets.count < 10_000, let id = about["Id"], let target = about["Target"] { targets[id] = target.hasPrefix("/") ? String(target.dropFirst()) : "xl/" + target }
             return true
         }
         if zip.has("xl/sharedStrings.xml") {
             var one = "", isText = false, hidden = 0
             try Xml.parse(zip.part("xl/sharedStrings.xml")) { tag, _ in
+                if shared.count >= mostShared { isCut = true; return false }
                 if tag == "si" { one = "" }
                 if tag == "rPh" { hidden += 1 }
                 isText = tag == "t" && hidden == 0
@@ -122,17 +123,17 @@ enum Reader {
             try Xml.parse(zip.part("xl/styles.xml")) { tag, about in
                 if tag == "numFmt", let id = about["numFmtId"] { formats[id] = about["formatCode"] ?? "" }
                 if tag == "cellXfs" { isUsed = true }
-                if tag == "xf", isUsed { styles.append(isDate(about["numFmtId"] ?? "", formats)) }
+                if tag == "xf", isUsed, styles.count < 100_000 { styles.append(isDate(about["numFmtId"] ?? "", formats)) }
                 return true
             } end: { if $0 == "cellXfs" { isUsed = false } }
         }
-        var text = "", size = 0, sums: [String] = [], isCut = false
-        for sheet in sheets.prefix(100) {
+        var text = "", size = 0, sums: [String] = []
+        for sheet in sheets {
             guard let name = targets[sheet.id], zip.has(name) else { continue }
             if size > most * 4 { isCut = true; break }
             text += (text.isEmpty ? "" : "\n") + "Sheet: \(sheet.name)\n"
             var row: [String] = [], column = 0, kind = "", isDay = false, value = "", isValue = false
-            var titles: [Int: String] = [:], totals: [Int: (sum: Double, count: Int)] = [:]
+            var wasCut = false, titles: [Int: String] = [:], totals: [Int: (sum: Double, count: Int)] = [:]
             try Xml.parse(zip.part(name)) { tag, about in
                 switch tag {
                 case "row": row = []
@@ -143,8 +144,8 @@ enum Reader {
                 case "v", "t": isValue = true
                 default: break
                 }
-                isCut = size > most * 4
-                return !isCut
+                wasCut = size > most * 4
+                return !wasCut
             } text: { if isValue { value += $0 } } end: { tag in
                 switch tag {
                 case "v", "t": isValue = false
@@ -159,16 +160,16 @@ enum Reader {
                         }
                     }
                     if kind != "n", !value.isEmpty, titles[column] == nil { titles[column] = value }
+                    size += column - row.count + value.utf8.count + 1 // already here, because one row alone can be without end
                     while row.count < column { row.append("") }
                     row.append(value.split(whereSeparator: \.isNewline).joined(separator: " "))
                 case "row":
-                    let line = row.joined(separator: "\t") + "\n"
-                    text += line
-                    size += line.utf8.count
+                    text += row.joined(separator: "\t") + "\n"
+                    size += 1
                 default: break
                 }
             }
-            if !isCut { // of a part, a sum would be wrong
+            if wasCut { (text, isCut) = (text + row.joined(separator: "\t"), true) } else { // of a part, a sum would be wrong
                 sums += totals.filter { $0.value.count > 1 }.sorted { $0.key < $1.key }.prefix(30).map { "\(sheet.name), column \(letters($0.key))\(titles[$0.key].map { " “\($0.prefix(60))”" } ?? ""): \(String(format: "%.15g", ($0.value.sum * 1e6).rounded() / 1e6)) from \($0.value.count) numbers" }
             }
         }
@@ -273,6 +274,7 @@ enum Reader {
         var added: [String] = [], removed: [String] = [], changed: [[String]] = [] // the old one and the new one
         var isEmpty: Bool { added.isEmpty && removed.isEmpty && changed.isEmpty }
     }
+    private static let mostShared = 1_000_000 // texts of a table
     static let mostLines = 3000 // of each
     static func lines(_ text: String) -> [String] { text.split(whereSeparator: \.isNewline).map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.filter { !$0.isEmpty } }
 

@@ -24,11 +24,10 @@ final class FileIndex {
     }
     static func title(_ folder: String) -> String { Timeline.tidy((folder as NSString).lastPathComponent) }
     static let mostFiles = 20_000, mostText = 40_000_000 // letters
-    private static let textOfOne = 200_000
     /// What programs put there, not the user.
     private static let left: Set = ["node_modules", "bower_components", "__pycache__", "venv", "site-packages", "pods", "deriveddata"]
 
-    private let file: URL, latency: Double, mayRead: (String) -> Bool, isPaused: () -> Bool
+    private let file: URL, latency: Double, mayRead: (String) -> Bool, isPaused: () -> Bool, read: (String) -> String
     private let work = DispatchQueue(label: "file index", qos: .background)
     private let lock = NSRecursiveLock() // around everything below
     private var database: Database?
@@ -39,8 +38,9 @@ final class FileIndex {
     private var turn = 0 // goes up when a folder is taken away: what is being read right now is dropped then
     private var isGoing = false, power: CFRunLoopSource?, listening: NSObjectProtocol?, mode = Settings.mode
 
-    init(_ file: URL, latency: Double = 5, mayRead: @escaping (String) -> Bool = Guard.isOrdinary, isPaused: @escaping () -> Bool = { FileIndex.whyPaused != nil }) {
-        (self.file, self.latency, self.mayRead, self.isPaused) = (file, latency, mayRead, isPaused)
+    init(_ file: URL, latency: Double = 5, mayRead: @escaping (String) -> Bool = Guard.isOrdinary, isPaused: @escaping () -> Bool = { FileIndex.whyPaused != nil },
+         read: @escaping (String) -> String = { (try? Reader.read($0, most: 200_000))?.text ?? "" }) {
+        (self.file, self.latency, self.mayRead, self.isPaused, self.read) = (file, latency, mayRead, isPaused, read)
     }
     deinit { stopListening() }
 
@@ -164,15 +164,22 @@ final class FileIndex {
         }
         guard !folders.isEmpty else { lock.unlock(); return false }
         let row: [Any?]?
-        do { row = try open().run("select id, path from files where state = 0 order by changed desc limit 1").first } catch { lock.unlock(); return failed(error) }
+        do {
+            row = try open().run("select id, path from files where state = 0 order by changed desc limit 1").first
+            // Should this file bring the app down, it isn't the first one again after the next start.
+            if let id = row?[0] as? Double { try open().run("update files set state = 2 where id = ?", id) }
+        } catch { lock.unlock(); return failed(error) }
         let isFull = letters >= Self.mostText
         lock.unlock()
         guard let row, let id = row[0] as? Double, let path = row[1] as? String else { return false }
         // Without the lock: this may take a while.
-        var text = isFull ? "" : (try? Reader.read(path, most: Self.textOfOne))?.text ?? ""
+        var text = isFull ? "" : read(path)
         if Redact.hide(text) != text { text = "" } // it holds a password or a key
         return lock.withLock {
-            guard turn == self.turn else { return true }
+            guard turn == self.turn else { // another folder was taken away: this file is read again, if it is still here
+                if !folders.isEmpty { _ = try? open().run("update files set state = 0 where path = ?", path) }
+                return true
+            }
             do {
                 try open().together {
                     try open().run("update words set text = ? where rowid = cast(? as integer)", text, id)

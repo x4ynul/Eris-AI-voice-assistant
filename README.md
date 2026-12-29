@@ -118,6 +118,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | See what it uses | Open the settings and choose **AI**. With a Claude plan you see how much of your 5-hour and weekly limits is used |
 | Keep nothing of a conversation | Press the crossed-out eye at the top of the command centre, or say "Start a private session". Say "End the private session" to leave it |
 | Find a file by what it says | Say "index my Documents folder" once, then "find the contract with the landlord" or "which document mentions Lisbon?" |
+| Ask about a file | "Summarise report.docx", "what does the contract say about notice?", "compare old plan.docx with new plan.docx" |
 | Keep an app out of it | Open the settings, choose **Privacy** and add the app under **Excluded apps** |
 | Change the voice | Open the settings and choose one of 54 under **Voice**. **Add voice…** takes a `.pt` or `.bin` voice made for Kokoro. Eris copies only the numbers in it and never runs anything from the file |
 | Save battery, or get more speed | Open the settings and choose a **Mode** under **Voice**. **Eco** does one thing at a time and frees memory soon. **Balanced** is the normal one. **Performance** allows six requests at once and keeps the voice loaded. All three ask for your OK in the same cases |
