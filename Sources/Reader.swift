@@ -222,6 +222,7 @@ enum Reader {
         private var parts: [String: (method: Int, packed: Int, size: Int, at: Int)] = [:]
         private let data: [UInt8]
         private var room = Reader.unpacked
+        private(set) var isOdd = false // it holds a link, or a name twice
         var names: [String] { Array(parts.keys) }
         func has(_ name: String) -> Bool { parts[name] != nil }
 
@@ -241,7 +242,9 @@ enum Reader {
                 let length = try number(at + 28, 2), flags = try number(at + 8, 2)
                 _ = try number(at + 46, length)
                 if flags & 1 != 0 { throw Trouble(text: "it needs a password") }
-                parts[String(decoding: self.data[(at + 46)..<(at + 46 + length)], as: UTF8.self)] = (try number(at + 10, 2), try number(at + 20, 4), try number(at + 24, 4), try number(at + 42, 4))
+                let name = String(decoding: self.data[(at + 46)..<(at + 46 + length)], as: UTF8.self)
+                if try parts[name] != nil || number(at + 38, 4) >> 28 == 0xA { isOdd = true }
+                parts[name] = (try number(at + 10, 2), try number(at + 20, 4), try number(at + 24, 4), try number(at + 42, 4))
                 at += 46 + length + (try number(at + 30, 2)) + (try number(at + 32, 2))
             }
         }

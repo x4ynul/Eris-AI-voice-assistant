@@ -1,0 +1,9 @@
+{
+  "format": "eris-skill",
+  "version": 1,
+  "name": "Run a shortcut",
+  "description": "Runs one shortcut. Eris asks each time, because a shortcut can do anything.",
+  "phrases": ["run the shortcut {{shortcut}}"],
+  "inputs": [{ "name": "shortcut", "question": "Which shortcut?" }],
+  "steps": [{ "run": "shortcuts run {{shortcut}}" }]
+}

@@ -1,0 +1,30 @@
+{
+  "format": "eris-extensions",
+  "extensions": [
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "version": "1.0.0",
+      "author": "Eris",
+      "about": "Asks your Obsidian vault, writes notes into it, and files new Markdown downloads in its inbox.",
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "apple-shortcuts",
+      "name": "Apple Shortcuts",
+      "version": "1.0.0",
+      "author": "Eris",
+      "about": "Lists the shortcuts of Apple's Shortcuts app and runs one by its name.",
+      "system": "mac",
+      "reviewed": "2026-12-29"
+    },
+    {
+      "id": "home-assistant",
+      "name": "Home Assistant",
+      "version": "1.0.0",
+      "author": "Eris",
+      "about": "Connects Eris to your own Home Assistant, through its address and a key you make there.",
+      "reviewed": "2026-12-29"
+    }
+  ]
+}

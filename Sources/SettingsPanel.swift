@@ -142,6 +142,7 @@ struct SettingsPanel: View {
         }
         card { UsageMeter(provider: provider) }
         card { CompareCard() }
+        card { ExtensionsCard() }
         card {
             row("Read my calendar") { Toggle("Read my calendar", isOn: $readsCalendar) }
             if readsCalendar {

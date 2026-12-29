@@ -1,0 +1,11 @@
+{
+  "format": "eris-skill",
+  "version": 1,
+  "name": "Ask my vault",
+  "description": "Answers from the notes in your vault.",
+  "phrases": ["ask my vault {{question}}"],
+  "inputs": [{ "name": "question", "question": "What do you want to know?" }],
+  "steps": [
+    { "ai": "Search the Markdown files in the folder {{vault}} and answer only from them: {{question}} Name the notes you used. If they don't say, tell me so. Change nothing." }
+  ]
+}

@@ -212,15 +212,15 @@ func filesCheck(_ file: String) throws {
     print("files passed")
 }
 
-/// A zip file. `size`: what it says that its parts unpack to.
-private func zip(_ parts: [(String, Data)], size: Int? = nil) -> Data {
+/// A zip file. `size`: what it says that its parts unpack to. `mode`: what kind of files it says they are.
+func zip(_ parts: [(String, Data)], size: Int? = nil, mode: Int = 0) -> Data {
     func bytes(_ number: Int, _ count: Int) -> Data { Data((0..<count).map { UInt8(truncatingIfNeeded: number >> (8 * $0)) }) }
     var all = Data(), list = Data()
     for (name, data) in parts {
         var packed = Data(count: data.count + 1000)
         let count = packed.withUnsafeMutableBytes { to in data.withUnsafeBytes { compression_encode_buffer(to.baseAddress!.assumingMemoryBound(to: UInt8.self), to.count, $0.baseAddress!.assumingMemoryBound(to: UInt8.self), data.count, nil, COMPRESSION_ZLIB) } }
         let about = bytes(20, 2) + bytes(0, 2) + bytes(8, 2) + bytes(0, 8) + bytes(count, 4) + bytes(size ?? data.count, 4) + bytes(name.utf8.count, 2) + bytes(0, 2)
-        list += bytes(0x0201_4B50, 4) + bytes(20, 2) + about + bytes(0, 10) + bytes(all.count, 4) + Data(name.utf8)
+        list += bytes(0x0201_4B50, 4) + bytes(20, 2) + about + bytes(0, 6) + bytes(mode, 4) + bytes(all.count, 4) + Data(name.utf8)
         all += bytes(0x0403_4B50, 4) + about + Data(name.utf8) + packed.prefix(count)
     }
     return all + list + bytes(0x0605_4B50, 4) + bytes(0, 4) + bytes(parts.count, 2) + bytes(parts.count, 2) + bytes(list.count, 4) + bytes(all.count, 4) + bytes(0, 2)

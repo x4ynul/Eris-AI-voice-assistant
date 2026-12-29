@@ -118,7 +118,7 @@ struct Skill: Equatable {
         if !isKept, let problem { throw Problem(text: problem) }
     }
 
-    private static let taken: Set<String> = ["last", "item", "file", "files", "today", "time"]
+    static let taken: Set<String> = ["last", "item", "file", "files", "today", "time"]
 
     private static func step(_ box: Box, isUndo: Bool = false) throws -> Step {
         let acts = Act.allCases.filter { box.has($0.rawValue) }
@@ -239,8 +239,8 @@ struct Skill: Equatable {
     var file: String { text([.sortedKeys, .withoutEscapingSlashes, .prettyPrinted]) }
     private func text(_ options: JSONSerialization.WritingOptions) -> String { (try? JSONSerialization.data(withJSONObject: json, options: options)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
 
-    /// Reads the parts of a skill, and says in plain words what is wrong with them.
-    private struct Box {
+    /// Reads the parts of a skill or an extension, and says in plain words what is wrong with them.
+    struct Box {
         let json: [String: Any], name: String
         init(_ json: [String: Any], _ name: String) { (self.json, self.name) = (json.filter { !($0.value is NSNull) }, name) } // an AI writes null for what it leaves out
         private func wrong(_ key: String) -> Problem { Problem(text: "“\(key)” in \(name) isn't right.") }

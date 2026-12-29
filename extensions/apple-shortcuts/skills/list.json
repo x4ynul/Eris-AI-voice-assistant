@@ -1,0 +1,8 @@
+{
+  "format": "eris-skill",
+  "version": 1,
+  "name": "My shortcuts",
+  "description": "Says which shortcuts there are.",
+  "phrases": ["which shortcuts do I have", "list my shortcuts"],
+  "steps": [{ "run": "shortcuts list" }, { "say": "Your shortcuts: {{last}}" }]
+}

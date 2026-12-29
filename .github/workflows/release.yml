@@ -24,7 +24,7 @@ jobs:
       - run: test "$TAG" = "v$(cat VERSION)"
       - run: ./build.sh
       - run: ditto -c -k --keepParent build/Eris.app Eris.app.zip
-      - run: git archive --format=zip --prefix=Eris/ -o Eris-windows.zip HEAD windows voice VERSION
+      - run: git archive --format=zip --prefix=Eris/ -o Eris-windows.zip HEAD windows voice extensions VERSION
       - run: gh release create "$TAG" Eris.app.zip Eris-windows.zip --verify-tag --generate-notes --title "Eris ${TAG#v}" --prerelease
 
   # Installed the way people do it. Only then does it become the version that everyone gets.

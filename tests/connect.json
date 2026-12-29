@@ -1,0 +1,1109 @@
+{
+ "extensions": {
+  "base": {
+   "extension.json": {
+    "format": "eris-extension",
+    "id": "notes-helper",
+    "name": "Notes helper",
+    "version": "1.0.0",
+    "author": "Ann",
+    "about": "Files notes.",
+    "needs": {
+     "eris": "1.9.0",
+     "system": "here"
+    },
+    "settings": [
+     {
+      "name": "notes",
+      "question": "Where are your notes?",
+      "kind": "folder",
+      "value": "~/Documents/Notes"
+     }
+    ],
+    "permissions": {
+     "programs": [
+      "echo",
+      "python3"
+     ],
+     "hosts": [
+      "api.example.com"
+     ],
+     "folders": [
+      "{{notes}}"
+     ]
+    },
+    "skills": [
+     "skills/file.json"
+    ],
+    "connections": [
+     {
+      "name": "Notes server",
+      "program": "python3",
+      "arguments": [
+       "{{extension}}/server.py",
+       "{{notes}}"
+      ],
+      "folder": "{{notes}}"
+     },
+     {
+      "name": "Notes online",
+      "address": "https://api.example.com/mcp",
+      "key": "a token"
+     }
+    ]
+   },
+   "skills/file.json": {
+    "name": "File my notes",
+    "phrases": [
+     "file my notes"
+    ],
+    "steps": [
+     {
+      "run": "echo hi"
+     },
+     {
+      "move": "{{item}}",
+      "to": "{{notes}}/Old",
+      "each": "{{notes}}/*.md"
+     }
+    ]
+   },
+   "server.py": "print()"
+  },
+  "bad": [
+   {
+    "says": "isn't an extension",
+    "set": {
+     "format": "eris-skill"
+    }
+   },
+   {
+    "says": "don't know what “hooks” means",
+    "set": {
+     "hooks": []
+    }
+   },
+   {
+    "says": "don't know what “camera” means",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ],
+      "camera": true
+     }
+    }
+   },
+   {
+    "says": "Its id can have",
+    "set": {
+     "id": "../up"
+    }
+   },
+   {
+    "says": "Its id can have",
+    "set": {
+     "id": "Notes"
+    }
+   },
+   {
+    "says": "Its id can have",
+    "set": {
+     "id": "con"
+    }
+   },
+   {
+    "says": "Its version has to look",
+    "set": {
+     "version": "one"
+    }
+   },
+   {
+    "says": "Its version has to look",
+    "set": {
+     "version": "1.0.0-beta"
+    }
+   },
+   {
+    "says": "“author” is missing",
+    "set": {
+     "author": null
+    }
+   },
+   {
+    "says": "“about” is missing",
+    "set": {
+     "about": null
+    }
+   },
+   {
+    "says": "“name” in the extension has to be one line",
+    "set": {
+     "name": "Good\nThe connection: none"
+    }
+   },
+   {
+    "says": "holds hidden signs",
+    "set": {
+     "name": "No‮tes"
+    }
+   },
+   {
+    "says": "It needs Eris 1.10.0, and this is 1.9.0",
+    "set": {
+     "needs": {
+      "eris": "1.10.0",
+      "system": "here",
+      "brain": "big"
+     }
+    }
+   },
+   {
+    "says": "don't know what “brain” means",
+    "set": {
+     "needs": {
+      "eris": "1.9.0",
+      "system": "here",
+      "brain": "big"
+     }
+    }
+   },
+   {
+    "says": "“system” in its needs",
+    "set": {
+     "needs": {
+      "system": "linux"
+     }
+    }
+   },
+   {
+    "says": "has to look like 1.9.0",
+    "set": {
+     "needs": {
+      "eris": ">=1"
+     }
+    }
+   },
+   {
+    "says": "It is for",
+    "set": {
+     "needs": {
+      "system": "elsewhere"
+     }
+    }
+   },
+   {
+    "says": "which can't be the same on the Mac and on Windows",
+    "set": {
+     "needs": {
+      "eris": "1.9.0"
+     }
+    }
+   },
+   {
+    "says": "isn't one site",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "*"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "isn't one site",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "*.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "isn't one site",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "~"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "~/"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "~/.ssh"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "~/Documents/../.ssh"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "~/Eris"
+      ]
+     }
+    }
+   },
+   {
+    "says": "is too much, or private",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "Notes"
+      ]
+     }
+    }
+   },
+   {
+    "says": "isn't the name of a program",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3",
+       "{{extension}}/run"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "isn't the name of a program",
+    "set": {
+     "permissions": {
+      "programs": [
+       "*"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "uses the program “echo”",
+    "set": {
+     "permissions": {
+      "programs": [
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "uses the program “python3”",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "uses the site “api.example.com”",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "in the folders of its permissions",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": []
+     }
+    }
+   },
+   {
+    "says": "asks for the program “curl”, but nothing",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3",
+       "curl"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "asks for the site “other.example.com”, but nothing",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com",
+       "other.example.com"
+      ],
+      "folders": [
+       "{{notes}}"
+      ]
+     }
+    }
+   },
+   {
+    "says": "but nothing in it uses that",
+    "set": {
+     "permissions": {
+      "programs": [
+       "echo",
+       "python3"
+      ],
+      "hosts": [
+       "api.example.com"
+      ],
+      "folders": [
+       "{{notes}}",
+       "~/Pictures"
+      ]
+     }
+    }
+   },
+   {
+    "says": "needs a “program” or an “address”",
+    "set": {
+     "connections": [
+      {
+       "name": "A"
+      }
+     ]
+    }
+   },
+   {
+    "says": "needs a “program” or an “address”",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}",
+       "address": "https://api.example.com"
+      }
+     ]
+    }
+   },
+   {
+    "says": "don't know what “tools” means",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token",
+       "tools": [
+        "all"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "says": "don't know what “network” means",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token",
+       "network": true
+      }
+     ]
+    }
+   },
+   {
+    "says": "don't know what “approved” means",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}",
+       "approved": true
+      }
+     ]
+    }
+   },
+   {
+    "says": "won't do. An address has to start with https://",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "Notes online",
+       "address": "http://api.example.com/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "won't do. An address has to start with https://",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com@evil.example.net/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "won't do. An address has to start with https://",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp?key=1",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "uses the site “evil.example.net”",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://evil.example.net/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "“keyName” in",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token",
+       "keyName": "X: y"
+      }
+     ]
+    }
+   },
+   {
+    "says": "Two of its connections",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "“network” in",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}",
+       "network": "yes"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "isn't there, or can't be read",
+    "set": {
+     "skills": [
+      "skills/other.json"
+     ]
+    }
+   },
+   {
+    "says": "Two of its skills",
+    "set": {
+     "skills": [
+      "skills/file.json",
+      "skills/file.json"
+     ]
+    }
+   },
+   {
+    "says": "can't be the name of a setting",
+    "set": {
+     "settings": [
+      {
+       "name": "extension",
+       "question": "a",
+       "kind": "folder"
+      }
+     ]
+    }
+   },
+   {
+    "says": "The kind of a setting",
+    "set": {
+     "settings": [
+      {
+       "name": "notes",
+       "question": "a",
+       "kind": "key"
+      }
+     ]
+    }
+   },
+   {
+    "says": "brings no skill and no connection",
+    "set": {
+     "skills": null,
+     "connections": null,
+     "permissions": null
+    }
+   },
+   {
+    "says": "uses the program “curl”",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi; curl https://api.example.com"
+      }
+     ]
+    }
+   },
+   {
+    "says": "uses the site “evil.example.net”",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo https://evil.example.net/x"
+      }
+     ]
+    }
+   },
+   {
+    "says": "uses the site “api.example.com@evil.example.net”",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo https://api.example.com@evil.example.net/x"
+      }
+     ]
+    }
+   },
+   {
+    "says": "I can't tell what it starts",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo $(ls)"
+      }
+     ]
+    }
+   },
+   {
+    "says": "in the folders of its permissions",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi"
+      },
+      {
+       "move": "{{item}}",
+       "to": "~/Pictures",
+       "each": "{{notes}}/*"
+      }
+     ]
+    }
+   },
+   {
+    "says": "in the folders of its permissions",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi"
+      },
+      {
+       "copy": "{{notes}}/../secret",
+       "to": "{{notes}}"
+      }
+     ]
+    }
+   },
+   {
+    "says": "in the folders of its permissions",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi"
+      },
+      {
+       "move": "~/Pictures/a.png",
+       "to": "{{notes}}"
+      }
+     ]
+    }
+   },
+   {
+    "says": "in the folders of its permissions",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi"
+      },
+      {
+       "move": "{{last}}",
+       "to": "{{notes}}"
+      }
+     ]
+    }
+   },
+   {
+    "says": "which doesn't come with it",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo hi"
+      },
+      {
+       "use": "My bank"
+      }
+     ]
+    }
+   },
+   {
+    "says": "skills/file.json: ",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "shell": "echo hi"
+      }
+     ]
+    }
+   },
+   {
+    "says": "which nothing fills in",
+    "skill": {
+     "name": "File my notes",
+     "steps": [
+      {
+       "run": "echo {{extension}}"
+      }
+     ]
+    }
+   }
+  ],
+  "names": {
+   "good": [
+    [
+     [
+      "extension.json",
+      "skills/a.json",
+      "README.md"
+     ],
+     [
+      "README.md",
+      "extension.json",
+      "skills/a.json"
+     ]
+    ],
+    [
+     [
+      "notes/",
+      "notes/extension.json",
+      "notes/skills/",
+      "notes/skills/a.json",
+      "__MACOSX/notes/._a",
+      "notes/.DS_Store"
+     ],
+     [
+      "extension.json",
+      "skills/a.json"
+     ]
+    ],
+    [
+     [
+      "extension.json",
+      ".git/config",
+      "a (1).txt"
+     ],
+     [
+      "a (1).txt",
+      "extension.json"
+     ]
+    ]
+   ],
+   "bad": [
+    [
+     "skills/a.json"
+    ],
+    [
+     "a/b/extension.json"
+    ],
+    [
+     "a/extension.json",
+     "b/x.txt"
+    ],
+    [
+     "extension.json",
+     "../a"
+    ],
+    [
+     "extension.json",
+     "../"
+    ],
+    [
+     "extension.json",
+     "a/../../b"
+    ],
+    [
+     "extension.json",
+     "a/./b"
+    ],
+    [
+     "extension.json",
+     "/etc/a"
+    ],
+    [
+     "extension.json",
+     "a//b"
+    ],
+    [
+     "extension.json",
+     "C:/a"
+    ],
+    [
+     "extension.json",
+     "a\\..\\b"
+    ],
+    [
+     "extension.json",
+     "a:b"
+    ],
+    [
+     "extension.json",
+     "A.md",
+     "a.md"
+    ],
+    [
+     "extension.json",
+     "Extension.json"
+    ],
+    [
+     "extension.json",
+     "Docs/a",
+     "docs/b"
+    ],
+    [
+     "extension.json",
+     "a",
+     "a/b"
+    ],
+    [
+     "extension.json",
+     "a",
+     "a"
+    ],
+    [
+     "extension.json",
+     "con.txt"
+    ],
+    [
+     "extension.json",
+     "a/NUL"
+    ],
+    [
+     "extension.json",
+     "COM1"
+    ],
+    [
+     "extension.json",
+     "café.txt"
+    ],
+    [
+     "extension.json",
+     "a."
+    ],
+    [
+     "extension.json",
+     "a /b"
+    ],
+    [
+     "extension.json",
+     "a\nb"
+    ],
+    [
+     "extension.json",
+     "-rf"
+    ],
+    [
+     "extension.json",
+     "a/b/c/d/e/f/g/h/i"
+    ]
+   ]
+  },
+  "folders": {
+   "good": [
+    "~/Documents/Notes",
+    "~/Downloads"
+   ],
+   "bad": [
+    "",
+    "~",
+    "/",
+    "~/../x",
+    "notes",
+    "~/.config",
+    "{{a}}"
+   ]
+  },
+  "addresses": {
+   "good": [
+    "https://example.com",
+    "https://home.example.com:8123/",
+    "http://localhost:8123/api",
+    "http://127.0.0.1:9"
+   ],
+   "bad": [
+    "",
+    "example.com",
+    "http://example.com",
+    "http://homeassistant.local:8123",
+    "https://a@b.com",
+    "https://a.com?x=1",
+    "https://a.com/#x",
+    "https://a.com:99999999",
+    "ftp://a.com",
+    "https://a b.com",
+    "https://localhost.evil.com@x",
+    "file:///etc/passwd",
+    "{{a}}"
+   ]
+  }
+ }
+}

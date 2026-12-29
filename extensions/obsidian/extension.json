@@ -1,0 +1,14 @@
+{
+  "format": "eris-extension",
+  "id": "obsidian",
+  "name": "Obsidian",
+  "version": "1.0.0",
+  "author": "Eris",
+  "about": "Asks your Obsidian vault, writes notes into it, and files new Markdown downloads in its inbox.",
+  "needs": { "eris": "1.9.0" },
+  "settings": [
+    { "name": "vault", "question": "Which folder is your vault?", "kind": "folder", "value": "~/Documents/Obsidian" }
+  ],
+  "permissions": { "folders": ["{{vault}}", "~/Downloads"] },
+  "skills": ["skills/ask.json", "skills/note.json", "skills/inbox.json"]
+}

@@ -1,0 +1,11 @@
+{
+  "format": "eris-extension",
+  "id": "apple-shortcuts",
+  "name": "Apple Shortcuts",
+  "version": "1.0.0",
+  "author": "Eris",
+  "about": "Lists the shortcuts of Apple's Shortcuts app and runs one by its name.",
+  "needs": { "eris": "1.9.0", "system": "mac" },
+  "permissions": { "programs": ["shortcuts"] },
+  "skills": ["skills/list.json", "skills/run.json"]
+}

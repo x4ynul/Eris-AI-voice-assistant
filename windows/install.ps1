@@ -153,6 +153,7 @@ function Install-Eris($Checkout) {
     if (Test-Path "$source\windows\requirements.txt") { Copy-Item "$source\windows\requirements.txt" "$app-next\windows" }
     Copy-Item "$source\voice\server.py" "$app-next\voice"
     Copy-Item "$source\VERSION" "$app-next"
+    if (Test-Path "$source\extensions") { Copy-Item "$source\extensions" "$app-next" -Recurse }
     Run $python "$app-next\windows\eris.py" --self-check
 
     # A running copy locks its files.

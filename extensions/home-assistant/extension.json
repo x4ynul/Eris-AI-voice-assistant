@@ -1,0 +1,20 @@
+{
+  "format": "eris-extension",
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "version": "1.0.0",
+  "author": "Eris",
+  "about": "Connects Eris to your own Home Assistant, through its address and a key you make there.",
+  "needs": { "eris": "1.9.0" },
+  "settings": [
+    { "name": "home", "question": "The address of your Home Assistant. It has to start with https://", "kind": "address" }
+  ],
+  "permissions": { "hosts": ["{{home}}"] },
+  "connections": [
+    {
+      "name": "Home Assistant",
+      "address": "{{home}}/api/mcp",
+      "key": "a long-lived access token, from the Security tab of your profile in Home Assistant. The integration “Model Context Protocol Server” has to be on."
+    }
+  ]
+}
