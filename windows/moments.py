@@ -213,7 +213,7 @@ def wish(text, is_after=False):
     is_bare = not match[3] and not match[4] and match[1][0] != "0" and (match[7] or "")[:1] != "p" and match[8] != "noon"
     is_twelve = is_bare and start // 60 == 12
     is_lunch = is_twelve and not match[7] and not match[8] and stop < 300
-    begin, end = clock(1, is_bare and 360 <= start < 720 and stop < start or is_twelve and not is_lunch and stop < 720), clock(5, is_lunch)
+    begin, end = clock(1, is_bare and 360 <= start < 720 and stop <= start or is_twelve and not is_lunch and stop < 720), clock(5, is_lunch)
     return ("quiet", begin, end) if begin and end and begin != end else None
 
 

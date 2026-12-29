@@ -162,7 +162,7 @@ enum Moments {
             // "From 10 to 7" is a night, "from 9 to 5 pm" a day.
             guard let start = clock(1).flatMap(minutes), let end = clock(5).flatMap(minutes) else { return nil }
             let isBare = part(3) == nil && part(4) == nil && part(1)?.hasPrefix("0") == false && part(7)?.first != "p" && part(8) != "noon", isTwelve = isBare && start / 60 == 12
-            let isLunch = isTwelve && part(7) == nil && part(8) == nil && end < 300, isNight = isBare && (360..<720 ~= start && end < start || isTwelve && !isLunch && end < 720)
+            let isLunch = isTwelve && part(7) == nil && part(8) == nil && end < 300, isNight = isBare && (360..<720 ~= start && end <= start || isTwelve && !isLunch && end < 720)
             guard let from = clock(1, isOther: isNight), let to = clock(5, isOther: isLunch), from != to else { return nil }
             return ["quiet", from, to]
         }

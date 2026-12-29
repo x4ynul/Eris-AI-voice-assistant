@@ -85,6 +85,7 @@
       ["Set quiet hours from 10 to 7 am", ["quiet", "22:00", "07:00"]],
       ["Be quiet between 9 and 7 am", ["quiet", "21:00", "07:00"]],
       ["Quiet hours from 10:30 to 7", ["quiet", "22:30", "07:00"]],
+      ["Quiet hours from 8 to 8", ["quiet", "20:00", "08:00"]],
       ["Quiet hours from 12 to 7", ["quiet", "00:00", "07:00"]],
       ["Quiet hours from 12 to 2", ["quiet", "12:00", "14:00"]],
       ["Quiet hours from 9 to 11 am", ["quiet", "09:00", "11:00"]],

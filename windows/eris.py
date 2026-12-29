@@ -1694,6 +1694,8 @@ def main():
             """What nobody asked for, old and new: moments decides whether it is said now, only shown, kept for later or left out."""
             now = moments.look()
             verdict = moments.decide(one.kind, now)
+            if verdict == "no" and one.kind == "reminder" and not any(other.kind == "reminder" for other in self.state.held):
+                summary.undo = None  # not wanted, so not after a restart either
             if verdict == "no" or one.text in [other.text for other in self.state.held] or one.text in self.announcements:
                 return
             if not one.is_logged and not (verdict == "wait" and "private" in now):  # what waits for the end of a private session isn't part of it

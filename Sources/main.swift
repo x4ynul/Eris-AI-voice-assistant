@@ -1441,6 +1441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// What nobody asked for, old and new: `Moments` decides whether it is said now, only shown, kept for later or left out.
     private func remark(_ new: Moments.Remark, isAgain: Bool = false) {
         let now = Moments.look(), verdict = Moments.verdict(new.kind, now)
+        if verdict == .no, new.kind == .reminder, !state.held.contains(where: { $0.kind == .reminder }) { Deadlines.undo = nil } // not wanted, so not after a restart either
         guard verdict != .no, !state.held.contains(where: { $0.text == new.text }), !announcements.contains(new.text) else { return }
         var one = new
         if one.entry == nil, verdict != .wait || !now.isPrivate { // what waits for the end of a private session isn't part of it
