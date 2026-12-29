@@ -35,7 +35,7 @@ enum Settings {
     static let localModel = ProcessInfo.processInfo.physicalMemory >= 16 << 30 ? "gpt-oss:20b" : "qwen3:4b"
     static let defaults: [String: Any] = [
         "onboarded": false, "tourOpen": false, "tourDone": [String](), "assistantName": "Eris", "userName": "",
-        "voice": "lily", "voiceName": "", "pace": 1.05, "manner": Manner.butler.rawValue, "ownManner": "", "pronunciations": [String: String](),
+        "voice": "lily", "voiceName": "", "pace": 1.05, "manner": Manner.butler.rawValue, "ownManner": "", "pronunciations": [String: String](), "liking": [String](),
         "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": localModel, "backup": "", "keepPrivate": true,
         "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,

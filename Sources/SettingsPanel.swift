@@ -112,6 +112,7 @@ struct SettingsPanel: View {
             if manner == .own { SoftField("How it should sound", "Like a calm radio host", $ownManner).onChange(of: ownManner) { if ownManner.count > Manner.most { ownManner = String(ownManner.prefix(Manner.most)) } } }
             note(manner.note(assistantName))
         }
+        card { LikingList(all: Liking.all) }.id("Answers")
         card {
             VoicePicker(preview: actions.preview).id("Voice")
             slider("Pace", $pace, 0.8...1.3, 0.05, String(format: "%.2f×", pace), whenDone: actions.preview)

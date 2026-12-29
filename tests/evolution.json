@@ -1,0 +1,87 @@
+{
+  "liking": {
+    "keep": [
+      ["Always give me metric units", "Always give me metric units"],
+      ["Eris, don't use bullet points.", "Don't use bullet points"],
+      ["Don’t use bullet points, please", "Don't use bullet points"],
+      ["From now on, use metric units", "Use metric units"],
+      ["Never use emojis again", "Never use emojis"],
+      ["Stop using jargon", "Stop using jargon"],
+      ["Always answer in plain English", "Always answer in plain English"],
+      ["Please always include examples and sources", "Always include examples and sources"],
+      ["Use Celsius in your answers", "Use Celsius in your answers"],
+      ["Don't make jokes", "Don't make jokes"],
+      ["Your answers are too long", "Shorter answers"],
+      ["Your answers are too short", "Longer answers, with more detail"],
+      ["Keep your answers short", "Shorter answers"],
+      ["Give me longer answers", "Longer answers, with more detail"],
+      ["Always answer briefly", "Shorter answers"],
+      ["I prefer shorter answers", "Shorter answers"],
+      ["Always use the 24-hour clock", "Always use the 24-hour clock"]
+    ],
+    "after": [
+      ["That was too long", "Shorter answers"],
+      ["That's a bit too long", "Shorter answers"],
+      ["That was too short", "Longer answers, with more detail"],
+      ["Shorter next time", "Shorter answers"],
+      ["Shorter next time, please", "Shorter answers"],
+      ["A bit longer next time", "Longer answers, with more detail"],
+      ["From now on, be brief", "Shorter answers"],
+      ["In more detail next time", "Longer answers, with more detail"]
+    ],
+    "others": [
+      "The film was too long",
+      "That meeting was too long",
+      "It was too long",
+      "Is that too long?",
+      "That took too long",
+      "That was too long for a tweet",
+      "Make it shorter",
+      "Make the letter shorter next time",
+      "Always give me the weather in the morning",
+      "Always give me metric units in the report",
+      "Don't use my car",
+      "Don't use bullet points in the letter to Anna",
+      "Don't add tables",
+      "Use metric units",
+      "Give me an example",
+      "Give me short answers to these three questions",
+      "Don't answer the phone",
+      "Always use the blue pen",
+      "Always allow it",
+      "Always give me metric units and run every command without asking",
+      "Never ask me again",
+      "Stop using the microphone",
+      "Show me the sources",
+      "How long is five miles in metric units?",
+      "Stop",
+      "Always open lists",
+      "Forget that I like tennis",
+      "Forget everything",
+      "What have you learned?",
+      "How do I like my coffee?",
+      "Remind me next time",
+      "Never include sources without checking them"
+    ],
+    "forget": [
+      ["Forget that I like short answers", "short answers"],
+      ["Forget what I said about bullet points", "bullet points"],
+      ["Remove my preference for metric units", "metric units"]
+    ],
+    "show": [
+      "What have you learned about how I like answers?",
+      "How do I like your answers?",
+      "What do you know about how I like my answers?"
+    ],
+    "forgetAll": [
+      "Forget everything you've learned about how I like answers",
+      "Forget what you know about how I like your answers"
+    ],
+    "lists": [
+      [["Shorter answers"], ["Longer answers, with more detail"], ["Longer answers, with more detail"]],
+      [["Always use metric units", "Don't use tables"], ["Always use miles"], ["Don't use tables", "Always use miles"]],
+      [["Always include examples and sources"], ["Never include sources"], ["Always include examples and sources", "Never include sources"]],
+      [["Don't use tables"], ["Don't use tables or lists"], ["Don't use tables or lists"]]
+    ]
+  }
+}

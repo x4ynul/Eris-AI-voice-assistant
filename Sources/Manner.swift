@@ -20,8 +20,8 @@ enum Manner: String, CaseIterable {
         }
     }
 
-    private static let mark = "«\(UUID().uuidString.prefix(8))»" // the same until Eris is closed, because new instructions need a new connection
-    private static let limits = "It changes only how you word what you say. Every rule above stays as it is, also about <quiet/>, notes, tools and what needs the user's OK."
+    static let mark = "«\(UUID().uuidString.prefix(8))»" // the same until Eris is closed, because new instructions need a new connection
+    static let limits = "It changes only how you word what you say. Every rule above stays as it is, also about <quiet/>, notes, tools and what needs the user's OK."
     /// What the AI is told after everything else. Butler is what the rest describes, so it adds nothing.
     func instructions(own: String = Manner.described) -> String {
         switch self {
@@ -44,7 +44,7 @@ func mannerCheck(_ file: String) throws {
     let store = UserDefaults.standard, before = store.volatileDomain(forName: UserDefaults.argumentDomain)
     defer { store.setVolatileDomain(before, forName: UserDefaults.argumentDomain) }
     func persona(_ manner: String, _ own: String = "") -> String {
-        store.setVolatileDomain(before.merging(["manner": manner, "ownManner": own, "pace": 1.0]) { $1 }, forName: UserDefaults.argumentDomain)
+        store.setVolatileDomain(before.merging(["manner": manner, "ownManner": own, "pace": 1.0, "liking": [String]()]) { $1 }, forName: UserDefaults.argumentDomain)
         return Brain.persona(for: .claude)
     }
     let usual = persona("butler")

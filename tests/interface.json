@@ -90,7 +90,7 @@
   },
   "reach": {
     "pages": ["Orb", "Activity", "Skills", "Memory", "Conversation", "Settings"],
-    "settings": [["Name", "Voice"], ["Calls you", "Voice"], ["Start at login", "Voice"], ["Look for updates", "Voice"], ["Mode", "Voice"], ["Manner", "Voice"], ["Voice", "Voice"], ["Pace", "Voice"], ["Pronunciation", "Voice"],
+    "settings": [["Name", "Voice"], ["Calls you", "Voice"], ["Start at login", "Voice"], ["Look for updates", "Voice"], ["Mode", "Voice"], ["Manner", "Voice"], ["Answers", "Voice"], ["Voice", "Voice"], ["Pace", "Voice"], ["Pronunciation", "Voice"],
       ["Size", "Orb"], ["Colour", "Orb"], ["Position", "Orb"], ["Which AI", "AI"], ["Thinking", "AI"], ["If it can't answer", "AI"], ["Compare your AIs", "AI"], ["Read my calendar", "AI"], ["Read my email", "AI"],
       ["Remember things", "AI"], ["Keep private things here", "AI"], ["Remind me of dates", "AI"], ["Wake word", "Listening"], ["Microphone", "Listening"], ["Silent mode", "Listening"], ["Speak up by itself", "Listening"],
       ["Quiet hours", "Listening"], ["Keep talking", "Listening"], ["Advanced", "Listening"], ["Stop everything", "Listening"], ["Shortcut to find things", "Listening"], ["Notifications", "Listening"], ["Connections", "Connections"], ["Private session", "Privacy"], ["Save conversations", "Privacy"], ["Excluded apps", "Privacy"]],

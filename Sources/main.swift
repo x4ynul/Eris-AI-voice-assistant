@@ -1003,9 +1003,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         return true
     }
-    /// "What can Notion do?", "disconnect Notion". And "say Nguyen as Win".
+    /// "What can Notion do?", "disconnect Notion". And "say Nguyen as Win", "shorter next time".
     private func connections(_ text: String, typed: Bool = false) -> Bool {
         if let said = Pronunciation.reply(to: text) { return replied(text, Timeline.Reply(text: said), typed: typed) }
+        if let said = Liking.reply(to: text, last: state.log.last { !$0.fromUser }, isOutside: brain.hasReadOutside) { return replied(text, Timeline.Reply(text: said), typed: typed) }
         guard let (said, isOutside) = Use.reply(to: text) else { return false }
         return replied(text, Timeline.Reply(text: said, isOutside: isOutside), typed: typed)
     }
@@ -1787,6 +1788,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try suitedCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try paletteCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try reachCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try likingCheck(CommandLine.arguments[i + 1] + "/evolution.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

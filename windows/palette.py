@@ -11,7 +11,7 @@ PAGES = [("Orb", "home start talk"), ("Activity", "history undo what it did"), (
 SETTINGS = [
     ("Name", "Voice", "assistant rename"), ("Calls you", "Voice", "my name"), ("Start at login", "Voice", "automatically open"),
     ("Look for updates", "Voice", "version new"), ("Mode", "Voice", "eco balanced performance battery"),
-    ("Manner", "Voice", "tone personality style"), ("Voice", "Voice", "speaker sound"), ("Pace", "Voice", "speed faster slower"),
+    ("Manner", "Voice", "tone personality style"), ("Answers", "Voice", "liking preferences shorter longer units"), ("Voice", "Voice", "speaker sound"), ("Pace", "Voice", "speed faster slower"),
     ("Pronunciation", "Voice", "say words"), ("Size", "Orb", "orb bigger smaller"), ("Colour", "Orb", "orb color look"),
     ("Position", "Orb", "orb place move"), ("Appearance", "Orb", "theme dark light system look"), ("Which AI", "AI", "status claude chatgpt ollama local provider sign in"),
     ("Thinking", "AI", "effort deep quick"), ("If it can't answer", "AI", "backup other"), ("Compare your AIs", "AI", "test"),
