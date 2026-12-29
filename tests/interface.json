@@ -1,0 +1,19 @@
+{
+  "start": {
+    "suited": [
+      [{"memory": 8, "free": 40, "chosen": "claude", "mode": "balanced", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing"}}, "claude", "balanced", "Claude is ready, so"],
+      [{"memory": 8, "free": 40, "chosen": "claude", "mode": "balanced", "state": {"claude": "signed_out", "chatgpt": "ready", "local": "missing"}}, "chatgpt", "balanced", "ChatGPT is ready, so"],
+      [{"memory": 32, "free": 300, "chosen": "chatgpt", "mode": "balanced", "state": {"claude": "ready", "chatgpt": "ready", "local": "ready"}}, "chatgpt", "balanced", "ChatGPT is ready, so"],
+      [{"memory": 32, "free": 300, "chosen": "claude", "mode": "performance", "state": {"claude": "missing", "chatgpt": "missing", "local": "ready"}}, "local", "performance", "nothing you say leaves it"],
+      [{"memory": 8, "free": 40, "chosen": "local", "mode": "performance", "state": {"claude": "missing", "chatgpt": "missing", "local": "ready"}}, "local", "eco", "makes more mistakes"],
+      [{"memory": 8, "free": 40, "chosen": "claude", "mode": "performance", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing"}}, "claude", "balanced", "Claude is ready, so"],
+      [{"memory": 4, "free": 40, "chosen": "claude", "mode": "balanced", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing"}}, "claude", "eco", "Claude is ready, so"],
+      [{"memory": 16, "free": 90, "chosen": "claude", "mode": "balanced", "state": {"claude": "missing", "chatgpt": "signed_out", "local": "missing"}}, "chatgpt", "balanced", "only needs you to sign in"],
+      [{"memory": 16, "free": 90, "chosen": "claude", "mode": "balanced", "state": {"claude": "missing", "chatgpt": "missing", "local": "no_model"}}, "local", "balanced", "still needs its model"],
+      [{"memory": 16, "free": 10, "chosen": "claude", "mode": "balanced", "state": {"claude": "missing", "chatgpt": "missing", "local": "no_model"}}, "claude", "balanced", "isn't installed yet"],
+      [{"memory": 8, "free": 90, "chosen": "local", "mode": "balanced", "state": {"claude": "missing", "chatgpt": "missing", "local": "missing"}}, "claude", "balanced", "isn't installed yet"],
+      [{"memory": 16, "free": 2, "chosen": "custom", "mode": "eco", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing", "custom": "ready"}}, "custom", "balanced", "little space left"],
+      [{"memory": 16, "free": 90, "chosen": "custom", "mode": "balanced", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing", "custom": "unreachable"}}, "claude", "balanced", "Claude is ready, so"]
+    ]
+  }
+}

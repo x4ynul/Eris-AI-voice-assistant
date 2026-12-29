@@ -532,7 +532,8 @@ class SettingsPanel(Glass):
         def changed():
             explained.setText(settings.mode()["note"])
             app.keep_ready()
-        power.stack("Mode", self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed))
+        self.modes = self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed)
+        power.stack("Mode", self.modes)
         explained = power.note(settings.mode()["note"])
         def sounds():
             own.setVisible(manner.now() == "own")
@@ -623,7 +624,8 @@ class SettingsPanel(Glass):
                 settings.put("backup", "")
             empty(others)
             others.addWidget(self._choice("If it can't answer", "backup", [("", "Any other"), ("none", "None"), *((p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS if p != chosen and ai.is_set_up(p))]))
-        brain.column.addWidget(self._choice("AI", "provider", [(p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS], lambda: (show(), status.check())))
+        which = self._choice("AI", "provider", [(p, ai.PROVIDERS[p][0]) for p in ai.PROVIDERS], lambda: (show(), status.check()))
+        brain.column.addWidget(which)
         brain.row("Status", status)
         model_label = text("Model")
         brain.column.addWidget(model_label)
@@ -659,7 +661,12 @@ class SettingsPanel(Glass):
             notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "
                        "and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
         show()
-        return self._page(brain, special, used, rivals, diary, notes)
+
+        def suited():
+            which.buttons[list(ai.PROVIDERS).index(settings.get("provider"))].setChecked(True)
+            self.modes.buttons[list(settings.MODES).index(settings.get("mode"))].setChecked(True)
+        from suitedcard import SuitedCard  # it needs this module
+        return self._page(SuitedCard(app, suited), brain, special, used, rivals, diary, notes)
 
     def show_private(self):
         """It can also be switched by voice and from the menu."""
@@ -1154,6 +1161,12 @@ class Onboarding(QWidget):
         left.addStretch()
         left.addWidget(orb, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addWidget(big, 0, Qt.AlignmentFlag.AlignHCenter)
+        left.addSpacing(14)
+        choices = {}
+        from suitedcard import SuitedCard  # it needs this module
+        suited = SuitedCard(app, lambda: settings.get("provider") in choices and choices[settings.get("provider")].setChecked(True), is_first=True)
+        suited.setFixedWidth(380)
+        left.addWidget(suited, 0, Qt.AlignmentFlag.AlignHCenter)
         left.addStretch()
 
         panel = Glass()
@@ -1177,7 +1190,8 @@ class Onboarding(QWidget):
                 continue  # it needs an address, which has its place in the settings
             choice = self.Choice(title, detail)
             choice.setChecked(settings.get("provider") == provider)
-            choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check()))
+            choice.toggled.connect(lambda on, p=provider: on and (settings.put("provider", p), status.check(), suited.show_advice()))
+            choices[provider] = choice
             lines.addWidget(choice)
         lines.addLayout(row("Status", status))
         lines.addSpacing(8)

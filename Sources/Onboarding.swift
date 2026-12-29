@@ -26,6 +26,9 @@ struct Onboarding: View {
                     .contentTransition(.numericText())
                     .animation(.smooth(duration: 0.4), value: name)
                     .lineLimit(1)
+                if !asksPermission {
+                    SuitedCard(isFirst: true).font(.system(size: 13)).padding(14).frame(width: 380).glass(16).padding(.top, 18).transition(.opacity)
+                }
             }
             .frame(maxWidth: .infinity)
 

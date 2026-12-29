@@ -119,6 +119,7 @@ struct SettingsPanel: View {
     }
 
     @ViewBuilder private var aiPage: some View {
+        card { SuitedCard() }
         card {
             Segments(title: "AI", options: Provider.allCases.map { ($0.label, $0) }, selection: $provider)
             row("Status") { ProviderStatus(provider: provider, model: provider == .local ? localModel : provider == .custom ? "\(serviceAddress) \(customModel) \(keyChanges)" : "") }
