@@ -2,7 +2,7 @@
 import os, queue, re, subprocess, sys, threading, time, uuid
 from datetime import datetime
 from pathlib import Path
-import activity, box, codex, diary, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, usage, wakeword
+import activity, box, codex, diary, elements, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, touch, usage, wakeword
 import provider as ai
 
 BREAK = 15 * 60  # an old conversation costs tokens on every turn, so start fresh after a break
@@ -124,6 +124,10 @@ class Job:
         self.has_read_outside = False  # and not only in the box, which has no way out
         self.has_read_private = False  # the calendar or email, which must not leak out
         self.has_read_secret = False  # a private note
+        self.window = self.deed = None  # where it may ask for a step, because the user did, and the step it asks for
+        self.touches = 0
+        self.is_touch = False  # one step that the app understood by itself
+        self.saw_window = False  # its answer may hold what anybody wrote there
         self.sources = set()  # what it has read that others may have written, now or earlier in the conversation
         # The user talked over this reply: is_cut while it still arrives, then `cut` holds it. It isn't said again.
         self.is_cut, self.cut = False, None
@@ -456,7 +460,7 @@ class Brain:
                     return go(other)
                 self._declined.add(ai.company(other))
                 give_up()
-            approval = guard.Approval(job, f"ask {ai.title(other)} this time", f"{error} {ai.title(other)} would get this request{", the picture of your window" if picture else ""} and what was said before, without what is private.", answered, 3)
+            approval = guard.Approval(job, f"ask {ai.title(other)} this time", f"{error} {ai.title(other)} would get this request{"" if not picture else ", the picture of your window" if isinstance(picture[0], bytes) else ", what your window says"} and what was said before, without what is private.", answered, 3)
             self.approvals.append(approval)
             self.on_approvals_change()
             on_event(job, "ask", approval)
@@ -529,7 +533,7 @@ class Brain:
 
     def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None, read=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
-        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request.
+        from the calendar or email. picture is (JPEG or the elements of the window, app, its text or None). advice is for the AI, about this request.
         data comes from what was kept, and others may have written some of it. read is what stood in front of the user."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
@@ -617,6 +621,7 @@ class Brain:
             self._saw_private = self._saw_secret = True
         self._saw_private = self._saw_private or is_private
         self._saw_window = self._saw_window or bool(picture)
+        job.saw_window = bool(picture)
         self._saw_files = self._saw_files or bool(picture)
         self._saw_outside = self._saw_outside or bool(picture)
         self._sources |= {source for source, is_read in (("messages", is_private), ("window", picture)) if is_read}
@@ -638,6 +643,7 @@ class Brain:
 
         if picture:
             context.append(look.note(picture, provider))
+        job.window = picture[0] if picture and getattr(picture[0], "may_touch", False) else None
 
         if read:
             context.append(read)
@@ -674,7 +680,7 @@ class Brain:
             # Never down within a conversation: the other model would have to read all of it again.
             self._effort = max(routing.effort(prompt), routing.NORMAL if picture else routing.EASY, self._effort if has_session else routing.EASY)
             model = routing.CLAUDE[self._effort]
-        link.send("\n".join(f"[{c}]" for c in context) + "\n\n" + prompt, picture[0] if picture and provider in ai.SEES_PICTURES else None, **({"model": model} if model else {}))
+        link.send("\n".join(f"[{c}]" for c in context) + "\n\n" + prompt, picture[0] if picture and isinstance(picture[0], bytes) and provider in ai.SEES_PICTURES else None, **({"model": model} if model else {}))
 
     def _receive(self, job, kind, value, on_event, pass_on=None):
         link = job.link
@@ -720,6 +726,7 @@ class Brain:
                 problem = "\nI couldn't change that note."
                 value += problem
                 on_event(job, "delta", problem)
+            job.deed = touch.draft(value) if job.window else None
             job.is_quiet = "<quiet" in value.lower()
             draft = teach.draft(value) if job.may_teach else None
             if not job.is_background:
@@ -734,6 +741,13 @@ class Brain:
         elif kind == "delta" and job.boxed:
             return
         elif kind == "done":
+            if job.deed and not value:
+                def send(note):
+                    if not link.is_usable:
+                        return self._finish(job, health.words("stopped", link.provider), on_event)
+                    link.on_event = lambda kind, value: self._receive(job, kind, value, on_event)
+                    link.send(f"[{note}]")
+                return self._touch_for(job, on_event, send)
             if job.mistake and not value:
                 problem, job.mistake, job.was_corrected = job.mistake, None, True
                 link.on_event = lambda kind, value: self._receive(job, kind, value, on_event)
@@ -748,6 +762,7 @@ class Brain:
 
     def _finish(self, job, value, on_event):
         link = job.link
+        job.window = None  # what was read for one request is forgotten after it
         activity.note_looks(job.group)
         if job.unsaid:
             on_event(job, "text", job.unsaid)
@@ -780,6 +795,97 @@ class Brain:
             if value:
                 self._session = None
         on_event(job, "done", value)
+
+    # Windows
+
+    def _is_at_work(self, job):
+        return self.foreground is job or job in self.background
+
+    def _touch(self, deed, item, window, job, done):
+        """One step in a window. It always goes through guard; without a permission for the app it waits for the user. Returns what it waits with."""
+        step = touch.step(deed, item, window)
+        concern = guard.verdict(step, front="")
+        level, grant = guard.level(step, concern), guard.grant(step, concern)
+        note = lambda what, detail, is_held: activity.add(job.prompt, what, detail, is_held=is_held, level=level, is_private=job.in_private, group=job.group)
+
+        def act(how):
+            def came(outcome):
+                is_done = outcome in (touch.DONE, touch.UNSURE)
+                note(touch.TITLES[deed.kind] + how if is_done else f"Held back: {concern}", concern if is_done else touch.words(outcome), not is_done)
+                if self._is_at_work(job):
+                    done(outcome)
+            touch.perform_soon(deed, item, window, lambda: self._is_at_work(job), came, self._post)
+
+        def answered(is_allowed, span):
+            if not is_allowed:
+                note(f"Held back: {concern}", "You didn't allow it", True)
+                return self._post(lambda: self._is_at_work(job) and done(touch.REFUSED))
+            if grant and span and not (span == "conversation" and job.is_forgotten):
+                permissions.add(grant, span)
+            act(", which you allowed")
+        job.has_acted = True
+        job.on_act()
+        if grant and permissions.allows(grant, job.is_forgotten):
+            return act(f", as you allowed for {grant.place}")
+        approval = guard.Approval(job, concern, step.detail, answered, level, grant)
+        self.approvals.append(approval)
+        self.on_approvals_change()
+        return approval
+
+    def touch(self, deed, item, window, heard, done):
+        """For a step that the app understood by itself. It stands among the tasks, so that it can be stopped."""
+        job = Job(heard, False)
+        job.is_skill = job.is_background = job.is_touch = True
+        self.background.append(job)
+
+        def came(outcome):
+            self.background.remove(job)
+            done(outcome)
+        if self._touch(deed, item, window, job, came):
+            self.on_ask()
+
+    def stop_touching(self):
+        """Its window may be gone by the next request."""
+        for job in [job for job in self.background if job.is_touch]:
+            self.cancel(job)
+
+    def _touch_for(self, job, on_event, send):
+        """The step the AI asks for. send tells it what came of it, with the window as it is then."""
+        window, wanted, job.deed, job.touches = job.window, job.deed, None, job.touches + 1
+        is_last = job.touches >= touch.MOST
+
+        def end(text):
+            job.window = None
+            send(f"{text} Do nothing more in the window, and tell the user in a sentence how far it got.")
+        again = lambda problem: end(problem) if is_last else send(f"The app didn't take that step: {problem} Try once more, or say what's wrong.")
+        if isinstance(wanted, str):
+            return again(wanted)
+        deed, number = wanted
+        item = next((item for item in window.items if item.number == number), None)
+        if not item:
+            return again(f"There is no element {number}.")
+        if not touch.fits(deed.kind, item):
+            return again(f"Element {number} is a {item.role}{' that is off' if 'off' in item.state else ''}, so it can't take “{deed.kind}”.")
+
+        def came(outcome):
+            if outcome in (touch.REFUSED, touch.STOPPED):
+                return end("The user didn't allow that step.")
+            told = "The step is done." if outcome == touch.DONE else f"About that step: {touch.words(outcome)}"
+
+            def seen(now, _):
+                if not self._is_at_work(job):
+                    return
+                if not now or now.process != window.process:
+                    return end(f"{told} Another window is in front now, or it can't be read.")
+                if is_last:
+                    return end(f"{told} That was the last of {touch.MOST} steps. {now.note('')}\n")
+                job.window = now
+                send(f"{told} {now.note('Give the next block, or finish as you were told.')}")
+            later = threading.Timer(0.5, lambda: elements.read_soon(seen, self._post))  # until the window shows what came of it
+            later.daemon = True
+            later.start()
+        if asked := self._touch(deed, item, window, job, came):
+            on_event(job, "ask", asked)
 
     def _check(self, step, job, link):
         """Records an action, and holds it if it needs the user's consent."""

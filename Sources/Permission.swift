@@ -16,9 +16,9 @@ enum Level: Int, Codable {
 }
 
 /// Something the user allowed for longer than once: to change files in one folder, to open one site after reading files, to control one app after reading,
-/// or one command, word for word. Nothing wider exists.
+/// one command, word for word, or to press and type in the windows of one app. Nothing wider exists.
 struct Grant: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case folder, site, app, command }
+    enum Kind: String, Codable { case folder, site, app, command, window }
     let kind: Kind
     let place: String // where the folder really is, the name of the site or app, or the command
     var since = Date()
@@ -33,6 +33,7 @@ struct Grant: Codable, Equatable, Identifiable {
         case .folder: "Change files in \((place as NSString).abbreviatingWithTildeInPath)"
         case .app: "Control \(place) after reading pages or files"
         case .command: "Run exactly: \(place)"
+        case .window: "Press and type in \(place) when you ask for it"
         }
     }
     var end: String {
@@ -62,6 +63,7 @@ enum Grants {
     private static func usable(_ kind: Grant.Kind, _ isForgotten: Bool) -> [Grant] { all.filter { $0.kind == kind && !($0.isBrief && isForgotten) } }
     static func sites(isForgotten: Bool = false) -> Set<String> { Set(usable(.site, isForgotten).map(\.place)) }
     static func allowsApp(_ name: String, isForgotten: Bool = false) -> Bool { usable(.app, isForgotten).contains { $0.place.lowercased() == name.lowercased() } }
+    static func allowsWindow(_ app: String, isForgotten: Bool = false) -> Bool { usable(.window, isForgotten).contains { $0.place.lowercased() == app.lowercased() } }
     static func allowsCommand(_ command: String, isForgotten: Bool = false) -> Bool { usable(.command, isForgotten).contains { $0.place == command } }
     static func allowsFile(_ path: String, isForgotten: Bool = false) -> Bool {
         usable(.folder, isForgotten).contains { path.lowercased().hasPrefix($0.place.lowercased() + "/") }

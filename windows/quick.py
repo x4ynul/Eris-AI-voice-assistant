@@ -20,7 +20,7 @@ SIMPLE = [(re.compile(pattern), command) for pattern, command in [
     (r"(?:play |go back to |go to )?(?:the )?(?:previous|last) (?:song|track)|previous|go back a (?:song|track)", ("previous",)),
     (r"(?:turn )?(?:the )?(?:screen )?brightness up|turn up the brightness|(?:increase|raise) the brightness|(?:make it |make the screen )?brighter", ("brightness", 20)),
     (r"(?:turn )?(?:the )?(?:screen )?brightness down|turn down the brightness|(?:decrease|lower) the brightness|(?:make it |make the screen )?dimmer|dim the screen", ("brightness", -20)),
-    (r"scroll down(?: a (?:bit|little|page))?", ("scroll", "down")), (r"scroll up(?: a (?:bit|little|page))?", ("scroll", "up")),
+    (r"scroll down(?: a (?:bit|little|page))?(?: (?:in|on) (?:this|the) (?:window|page))?", ("scroll", "down")), (r"scroll up(?: a (?:bit|little|page))?(?: (?:in|on) (?:this|the) (?:window|page))?", ("scroll", "up")),
     (r"what time is it|(?:what|what is|tell me) the time|(?:do you know|tell me) what time it is", ("time",)),
     (r"what (?:day|date) is it(?: today)?|(?:what|what is) the day(?: today)?|(?:what|what is) the date(?: today)?|(?:what|what is) today date", ("date",)),
 ]]
@@ -224,7 +224,8 @@ def run(command, timers):
         elif kind in ("next", "previous"):
             win.press(0xB0 if kind == "next" else 0xB1)
         elif kind == "scroll":
-            if win.process_of(win.front_window()) == os.getpid():
+            import elements
+            if win.process_of(win.front_window()) == os.getpid() or elements.refusal(win.program_of(win.front_window()) or "", ""):
                 return None
             win.press(0x22 if given[0] == "down" else 0x21)
         elif kind == "brightness":
