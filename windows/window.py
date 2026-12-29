@@ -601,6 +601,8 @@ class SettingsPanel(Glass):
         notes.note("Keeps short notes on this PC about you, your projects and where things are. Only the ones that fit a request are sent to your AI.")
         notes.row("Keep private things here", Switch("keepPrivate", "Keep private things here"))
         notes.note(f"With Ollama and a model on this PC, private things are answered here. Without them, {settings.name()} asks before a private note is sent.")
+        notes.row("Remind me of dates", Switch("remindDeadlines", "Remind me of dates"))
+        notes.note("For events in my memory that have a date: at nine on the day before, and at nine on the day. It doesn't look in your calendar, and names nothing private.")
         if memory.folder().is_dir():
             notes.row("Old note files", Button("Show the old note files", self._show_files, "Show"))
             notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "

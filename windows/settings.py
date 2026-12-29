@@ -34,7 +34,7 @@ DEFAULTS = {
     # The pop-up: a colour as six hex digits, or empty for the original ones, and a place from the bottom left (0, 0)
     # to the top right (1, 1) of the screen.
     "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-    "remember": True, "saveTalks": True, "keepDays": 0, "excludedApps": [], "seenAt": 0.0, "readCalendar": False, "readMail": False, "findUpdates": True, "suggestSkills": True, "showChat": True, "showSettings": False,
+    "remember": True, "saveTalks": True, "keepDays": 0, "excludedApps": [], "seenAt": 0.0, "readCalendar": False, "readMail": False, "findUpdates": True, "suggestSkills": True, "remindDeadlines": False, "remindedUntil": 0.0, "showChat": True, "showSettings": False,
     # Answers as text at the top of the screen, never spoken; the phrase that switches it; and where its button sits.
     "silentMode": False, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6, "silentScreen": "",
 }
@@ -54,7 +54,7 @@ MODES = {
                     "note": "Up to six requests at once. The voice and the speech recognition stay loaded, so answers start sooner, but that takes over half a gigabyte of memory."},
 }
 RANGES = {"pace": (0.5, 2), "endSilence": (1, 60), "pause": (0.3, 10), "hold": (0.3, 10), "orbSize": (0.2, 2), "orbX": (0, 1), "orbY": (0, 1),
-          "silentX": (0, 1), "silentY": (0, 1), "seenAt": (0, 1e11)}
+          "silentX": (0, 1), "silentY": (0, 1), "seenAt": (0, 1e11), "remindedUntil": (0, 1e11)}
 
 
 def _valid(key, value):

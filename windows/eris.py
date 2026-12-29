@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, takeback, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, takeback, timeline):
+    for part in (skill, forge, triggers, chronos, takeback, timeline, summary):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -659,6 +659,8 @@ def main():
 
         def refresh_notes(self):
             self._set("notes", memory.everything())
+            if self.is_skilled and settings.get("remindDeadlines"):
+                self.triggers.plan()  # a date may be new
 
         # Silent mode
 
@@ -1051,7 +1053,7 @@ def main():
             activity.reached("done", is_end=not is_spoken)
             self._add(Entry(True, words), Entry(False, said if is_spoken else said + "."))
             activity.add(words, "Answered without the AI" if is_spoken else "Did it without the AI", said, group=uuid.uuid4().hex)
-            self.brain.tell(f"Meanwhile the app itself handled “{words}”: {said}")
+            self.brain.tell(f"Meanwhile the app itself handled “{words}”: {'it gave a summary of ' + commands[-1][1] if commands[-1][0] == 'summary' else said}")
             # The microphone would take a song for a request.
             kinds = {command[0] for command in commands}
             has_sound = bool(kinds & {"play", "next", "previous"}) or "pause" not in kinds and quick.is_playing()
@@ -1221,7 +1223,8 @@ def main():
             deep = self.state.deep_next or thinking.asks_for_deep_dive(words)
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
-            job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice)
+            job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice,
+                                 summary.data(when) if not (advice or picture) and (when := summary.wanted(words)) else None)
             if not advice and not picture:
                 self._offer_skill(words)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
@@ -1533,6 +1536,7 @@ if __name__ == "__main__":
             forge.check_shared(shared / "skills.json")
             takeback.check_shared(shared / "chronos.json")
             timeline.check_shared(shared / "chronos.json")
+            summary.check_shared(shared / "chronos.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

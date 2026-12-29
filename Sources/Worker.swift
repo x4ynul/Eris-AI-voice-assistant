@@ -136,7 +136,7 @@ final class Worker {
         switch step.act {
         case .say, .ask, .wait: return true
         case .ai: return run.marks[i].isUntouched
-        case .do: return (Quick.all(in: step.text) ?? []).allSatisfy { switch $0 { case .volume, .mute, .open, .centre, .time, .date, .timeLeft: true; default: false } }
+        case .do: return (Quick.all(in: step.text) ?? []).allSatisfy { switch $0 { case .volume, .mute, .open, .centre, .time, .date, .timeLeft, .summary, .due: true; default: false } }
         case .run, .use, .move, .copy: return false
         }
     }

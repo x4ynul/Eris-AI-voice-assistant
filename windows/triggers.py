@@ -3,7 +3,7 @@
 The app calls tick() every second. That only compares numbers, unless something is due."""
 import os, re, sys, time
 from datetime import datetime, timedelta
-import activity, forge, guard, privacy, quick, skill, worker
+import activity, forge, guard, privacy, quick, settings, skill, summary, worker
 
 _MOST_AN_HOUR = 20
 _HALF = (".crdownload", ".download", ".part", ".partial", ".tmp", ".opdownload")  # half of a download isn't a file yet
@@ -13,7 +13,8 @@ class Triggers:
     def __init__(self, later):
         self._later = later
         self.start = lambda kept, values, reason: None  # or why not
-        self.missed = lambda text: None
+        self.missed = lambda text: None  # also what is due
+        self._reminds = False
         self.is_running = lambda id: False
         self.on_folders = lambda folders: None  # which ones to watch; the app then calls look()
         self._next = None  # when the next one is due
@@ -45,7 +46,7 @@ class Triggers:
 
     def tick(self, now=None):
         now = now or datetime.now()
-        if self._next and now >= self._next:
+        if self._next and now >= self._next or self._reminds != settings.get("remindDeadlines"):
             self.plan(now)
         if self._programs is not None or any(one.is_ready and one.skill.event and one.skill.event.kind != "file" for one in forge.everything()):
             if not privacy.is_on and time.monotonic() - self._looked >= 3:
@@ -57,6 +58,7 @@ class Triggers:
     def plan(self, now=None):
         """Runs what is due, and notes when the next one is."""
         now, self._next, soonest = now or datetime.now(), None, None
+        self._reminds = settings.get("remindDeadlines")
         if privacy.is_on:
             return  # it starts nothing that would leave traces
         for one in forge.everything():
@@ -75,7 +77,10 @@ class Triggers:
                         self.missed(f"I missed “{one.skill.name}” at {at:%H:%M on %A}, because I wasn't running.")
             if soon := schedule.next(now, last):
                 soonest = min(soonest or soon, soon)
-        self._next = soonest
+        news, soon = summary.remind(now)
+        if news:
+            self.missed(news)
+        self._next = min(filter(None, (soonest, soon)), default=None)
 
     def _start(self, one, values, words):
         if problem := self.start(one, values, skill.capital(words)):

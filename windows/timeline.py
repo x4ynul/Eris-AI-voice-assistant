@@ -271,7 +271,11 @@ class Reply:
 def reply(wish):
     found = events(wish.about or None, wish.span.start, wish.span.end)
     one = wish.about and project_named(wish.about, memory.everything())
-    return Reply(summary(found, wish, gap(wish.span.start)), Look(wish.about, span=wish.span) if found else None, bool(one and one.is_private))
+    said = summary(found, wish, gap(wish.span.start))
+    if not wish.about and wish.span.title:
+        import summary as whole  # it needs this one
+        said = whole.of(found, wish.span.title, gap(wish.span.start))
+    return Reply(said, Look(wish.about, span=wish.span) if found else None, bool(one and one.is_private))
 
 
 def count(number, kind):

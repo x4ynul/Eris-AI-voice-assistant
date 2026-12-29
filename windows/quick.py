@@ -73,6 +73,11 @@ def _command(said, apps):
     match = re.fullmatch(start + r"(.+?) timer", said)
     if match and (length := seconds_in(match[1])):
         return "timer", length, ""
+    import summary  # it needs parts that need this one
+    if when := summary.span(said):
+        return "summary", when
+    if when := summary.due_span(said):
+        return "due", when
     if match := re.fullmatch(r"(open|launch|show|bring up|pull up|close|hide)(?: up)?(?: me)? (?:the |your |my )?command cent(?:re|er)(?: window)?", said):
         return "centre", match[1] not in ("close", "hide")
     for verb, pattern in [("open", r"(?:open|launch)(?: up)? (?:the |my )?(.+?)(?: app| application)?"), ("quit", r"quit (?:the )?(.+?)(?: app| application)?")]:
@@ -182,6 +187,9 @@ def run(command, timers):
     if kind == "date":
         now = datetime.now()
         return f"It's {now:%A} {now.day} {now:%B}.", True
+    if kind in ("summary", "due"):
+        import summary
+        return (summary.text if kind == "summary" else summary.due)(given[0]), True
     if kind == "centre":
         show_centre(given[0])
         return "Done", False

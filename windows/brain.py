@@ -522,12 +522,13 @@ class Brain:
         """What the user should see now."""
         return next((a for a in self.approvals if not a.is_resting), None)
 
-    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None):
+    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
-        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request."""
+        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request.
+        data comes from what was kept, and others may have written some of it."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
-        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice)
+        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice, data)
         return job
 
     # Skills
@@ -588,7 +589,7 @@ class Brain:
         self._begin(job, provider, lambda provider: "", on_event, False, None)
         return job
 
-    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None):
+    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None, data=None):
         """Also for a second try with another AI, perhaps while the user goes on with something else."""
         prompt, deep = job.prompt, job.is_deep
         if not job.in_private:
@@ -631,6 +632,10 @@ class Brain:
         if picture:
             context.append(look.note(picture, provider))
 
+        if data:
+            context.append(data)
+            self._saw_files = self._saw_outside = True
+            self._sources.add("files")
         if advice:
             context.append(advice)
         job.may_teach = bool(advice) or not job.is_background and self._teaches and has_session
@@ -650,7 +655,7 @@ class Brain:
         if job.has_read_others:
             job.has_read_web = job.has_read_files = job.has_read_outside = True
             job.sources |= {"web", "files"}
-        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice), on_event, picture)
+        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice, data), on_event, picture)
         link.on_event = lambda kind, value: self._receive(job, kind, value, on_event, pass_on)
         model = None
         if provider == "claude" and not deep and settings.get("claudeModel") == "auto":
