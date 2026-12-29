@@ -14,7 +14,7 @@ enum Palette {
     }
 
     /// `CommandCentre.go` opens them by their name.
-    static let pages = [("Orb", "home start talk"), ("Activity", "history undo what it did"), ("Skills", "workspaces routines automation"), ("Memory", "notes map timeline"), ("Conversation", "chat messages"), ("Settings", "options preferences")]
+    static let pages = [("Orb", "home start talk"), ("Activity", "history undo what it did"), ("Skills", "workspaces routines automation"), ("Memory", "notes map timeline projects"), ("Conversation", "chat messages"), ("Settings", "options preferences")]
     /// The name of the row, its page in the settings, and other words for it.
     static let settings = [
         ("Name", "Voice", "assistant rename"), ("Calls you", "Voice", "my name"), ("Start at login", "Voice", "automatically open"), ("Look for updates", "Voice", "version new"),
@@ -29,7 +29,7 @@ enum Palette {
     ]
     /// Sentences that the app understands by itself.
     static let sentences = [("Brief me", "briefing morning day"), ("What did I do today?", "summary recap"), ("What is due soon?", "deadlines dates"), ("Where did we leave off?", "continue resume last"),
-                            ("Show me my projects", "list"), ("Show me around", "tour help try new"), ("Check yourself", "help not working broken trouble microphone")]
+                            ("Show me around", "tour help try new"), ("Check yourself", "help not working broken trouble microphone")]
 
     /// What there is to find now. In a private session no conversations, and never one whose first words were private.
     static func items(skills: [Forge.Kept], places: [String], talks: [Talk], isPrivate: Bool, isSilent: Bool, losesTalk: Bool) -> [Item] {
@@ -196,7 +196,7 @@ func paletteCheck(_ file: String) throws {
     for one in cases.settings { precondition(Palette.settings.contains { [$0.0, $0.1] == one }, one[0]) }
     precondition(Palette.sentences.map(\.0) == cases.sentences)
     for text in cases.sentences + ["Stop everything"] {
-        precondition(Moments.wish(in: text) != nil || Timeline.wish(in: text, notes: { [] }, items: { [] }, find: { _ in [] }) != nil || Helping.wish(in: text) != nil || Resume.isMeant(by: text) || Halt(text) != nil || Quick.all(in: text, name: "Eris", learned: [], apps: [:]) != nil, "for the AI: \(text)")
+        precondition(Moments.wish(in: text) != nil || Helping.wish(in: text) != nil || Resume.isMeant(by: text) || Halt(text) != nil || Quick.all(in: text, name: "Eris", learned: [], apps: [:]) != nil, "for the AI: \(text)")
     }
     let some = cases.items.map { Palette.Item(kind: .setting, title: $0[0], also: $0[1], go: .newTalk) }
     for one in cases.find { precondition(Palette.find(one.type, in: some).map(\.title) == one.titles, "\(one.type): \(Palette.find(one.type, in: some).map(\.title))") }

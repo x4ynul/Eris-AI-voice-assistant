@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 # MainWindow._go opens them by their name.
 PAGES = [("Orb", "home start talk"), ("Activity", "history undo what it did"), ("Skills", "workspaces routines automation"),
-    ("Memory", "notes map timeline"), ("Conversation", "chat messages"), ("Settings", "options preferences")]
+    ("Memory", "notes map timeline projects"), ("Conversation", "chat messages"), ("Settings", "options preferences")]
 # The name of the row, its page in the settings, and other words for it.
 SETTINGS = [
     ("Name", "Voice", "assistant rename"), ("Calls you", "Voice", "my name"), ("Start at login", "Voice", "automatically open"),
@@ -26,7 +26,7 @@ SETTINGS = [
 # Sentences that the app understands by itself.
 SENTENCES = [("Brief me", "briefing morning day"), ("What did I do today?", "summary recap"), ("What is due soon?", "deadlines dates"),
     ("Where did we leave off?", "continue resume last"),
-    ("Show me my projects", "list"), ("Show me around", "tour help try new"), ("Check yourself", "help not working broken trouble microphone")]
+    ("Show me around", "tour help try new"), ("Check yourself", "help not working broken trouble microphone")]
 
 
 @dataclass
@@ -88,7 +88,7 @@ def line(words):
 
 
 def check_shared(file):
-    import helping, moments, quick, resume, timeline, wakeword
+    import helping, moments, quick, resume, wakeword
     from forge import Kept
     from skill import Skill, Step
     from talks import Entry, Talk
@@ -97,7 +97,7 @@ def check_shared(file):
     assert {tuple(one) for one in cases["settings"]} <= {(title, page) for title, page, _ in SETTINGS}
     assert [title for title, _ in SENTENCES] == cases["sentences"]
     for words in [*cases["sentences"], "Stop everything"]:
-        assert moments.wish(words) or timeline.wish(words, lambda: [], lambda: [], lambda name: []) or helping.wish(words) or resume.is_meant(words) or wakeword.halt(words) or quick.commands_in(words, "Eris", [], {}), f"for the AI: {words}"
+        assert moments.wish(words) or helping.wish(words) or resume.is_meant(words) or wakeword.halt(words) or quick.commands_in(words, "Eris", [], {}), f"for the AI: {words}"
     some = [Item("Setting", title, also, ("new",)) for title, also in cases["items"]]
     for one in cases["find"]:
         assert [item.title for item in find(one["type"], some)] == one["titles"], one

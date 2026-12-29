@@ -94,7 +94,7 @@
       ["Size", "Orb"], ["Colour", "Orb"], ["Position", "Orb"], ["Which AI", "AI"], ["Thinking", "AI"], ["If it can't answer", "AI"], ["Compare your AIs", "AI"], ["Read my calendar", "AI"], ["Read my email", "AI"],
       ["Remember things", "AI"], ["Keep private things here", "AI"], ["Remind me of dates", "AI"], ["Wake word", "Listening"], ["Microphone", "Listening"], ["Silent mode", "Listening"], ["Speak up by itself", "Listening"],
       ["Quiet hours", "Listening"], ["Keep talking", "Listening"], ["Advanced", "Listening"], ["Stop everything", "Listening"], ["Shortcut to find things", "Listening"], ["Notifications", "Listening"], ["Connections", "Connections"], ["Private session", "Privacy"], ["Save conversations", "Privacy"], ["Excluded apps", "Privacy"]],
-    "sentences": ["Brief me", "What did I do today?", "What is due soon?", "Where did we leave off?", "Show me my projects", "Show me around", "Check yourself"],
+    "sentences": ["Brief me", "What did I do today?", "What is due soon?", "Where did we leave off?", "Show me around", "Check yourself"],
     "items": [["Read my calendar", "events"], ["Calls you", "my name"], ["Name", "rename"], ["Café plan", ""], ["If it can't answer", "backup"], ["Quiet hours", "night"], ["The quiet name", ""]],
     "find": [
       {"type": "name", "titles": ["Name", "The quiet name", "Calls you"]},
