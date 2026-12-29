@@ -184,13 +184,13 @@ func filesCheck(_ file: String) throws {
     _ = make("Deadly/killer.txt", Data("words".utf8))
     _ = make("Deadly/other.txt", Data("words".utf8))
     let deadly = folder.path + "/Deadly", left = folder.appending(path: "left.db"), first = folder.appending(path: "first.db")
-    var tried: [String] = []
+    var tried: [String] = [], isCopied = false
     let dying = FileIndex(first, mayRead: { _ in true }, isPaused: { false }) { path in
-        if path.hasSuffix("killer.txt") { try? FileManager.default.copyItem(at: first, to: left) }
+        if path.hasSuffix("killer.txt") { try? FileManager.default.copyItem(at: first, to: left); isCopied = true }
         return ""
     }
     dying.begin([deadly])
-    wait("the deadly file") { dying.state.files == 2 && dying.state.waiting == 0 }
+    wait("the deadly file") { isCopied && dying.state.files == 2 && dying.state.waiting == 0 }
     dying.delete()
     let after = FileIndex(left, mayRead: { _ in true }, isPaused: { false }) { tried.append(($0 as NSString).lastPathComponent); return "words" }
     after.begin([deadly])
