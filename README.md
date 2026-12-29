@@ -136,6 +136,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Keep a decision or a place | "Remember that we decided to use blue for the podcast", "What did we decide about the podcast?", "Bookmark this as pilot", "Open the bookmark pilot" |
 | Take everything back | "Undo all of that", or **Undo all of it** under **Activity**. What you changed yourself since then stays as it is |
 | Sum up a day or a week | "Sum up my week", "Every Friday at 5 pm, sum up my week". For reminders of dates in the memory, switch on **Remind me of dates** in the settings |
+| Speak up, or keep quiet | "Brief me", "Be proactive", "Set quiet hours from 10 pm to 7 am", and after a remark "Why do you tell me this?" or "Don't tell me that again". It is off until you choose it, in the settings under **Listening** |
 | Find an earlier version of a file | "Are there earlier versions of report.txt?", "What are the latest commits in the podcast project?" It only finds what Git or Eris itself has kept, and puts it beside your file |
 | Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". It survives quitting |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
