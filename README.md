@@ -11,6 +11,7 @@ A voice assistant for Mac and Windows that does things instead of just talking a
 - **Talks like a person.** A natural British voice that runs on your computer, with four to choose from. English only for now.
 - **Remembers.** Tell it something once, and it keeps a linked note on your computer. The command centre draws them as a map, where you can search them and add your own by typing or speaking.
 - **Learns.** "When I say movie time, dim the screen, turn on silent mode and open Netflix." It shows you the steps, and after your OK it does them whenever you say so, at a set time, or when a file lands.
+- **Picks up where you left off.** "Where were we?", "What happened with the podcast this week?", "Save this as my podcast setup." It reopens your apps, keeps your decisions, sums up your week, and takes back everything a request changed if you don't like it.
 - **Quick.** Everyday commands such as volume, play, pause, opening apps or the command centre, and timers usually happen at once, without the AI or the internet. When it isn't sure what you mean, the AI takes over.
 - **Multitasks.** Long jobs move to the background, and it tells you when they are done.
 
@@ -121,6 +122,12 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Save battery, or get more speed | Open the settings and choose a **Mode** under **Voice**. **Eco** does one thing at a time and frees memory soon. **Balanced** is the normal one. **Performance** allows six requests at once and keeps the voice loaded. All three ask for your OK in the same cases |
 | Start it with your computer | Switch on **Start at login** in the settings, under **Voice** |
 | See what it did | Press **Activity** at the top of the command centre. Take back notes and file edits there, or copy error details for a bug report |
+| Pick up where you left off | "Where were we?", "What did I do yesterday?", "What happened with the podcast this week?" **Memory**, then **Timeline** shows all of it |
+| Keep a set of apps together | "Save this as my podcast setup", then "open my podcast setup". Windows go back to their places where the app allows it. **Skills** lists them all |
+| Keep a decision or a place | "Remember that we decided to use blue for the podcast", "What did we decide about the podcast?", "Bookmark this as pilot", "Open the bookmark pilot" |
+| Take everything back | "Undo all of that", or **Undo all of it** under **Activity**. What you changed yourself since then stays as it is |
+| Sum up a day or a week | "Sum up my week", "Every Friday at 5 pm, sum up my week". For reminders of dates in the memory, switch on **Remind me of dates** in the settings |
+| Find an earlier version of a file | "Are there earlier versions of report.txt?", "What are the latest commits in the podcast project?" It only finds what Git or Eris itself has kept, and puts it beside your file |
 | Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". It survives quitting |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
 

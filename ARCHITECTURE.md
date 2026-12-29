@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.6.0). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.7.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -34,7 +34,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Nexus | `Brain`, `Provider`, `Codex`, `Routing`, `Health`, `Handover`, `Service`, `Compare`, `Usage` | `brain.py`, `provider.py`, `codex.py`, `routing.py`, `health.py`, `service.py`, `compare.py`, `usage.py`; the handover is in `talks.py` |
 | Forge | `Skill` (the form), `Forge` (the library and what an approval covers), `Teach`, `Worker` (the runner), `Triggers`, `SkillsView`, `SkillCheck` | `skill.py`, `forge.py`, `teach.py`, `worker.py`, `triggers.py`, `skillsview.py` |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
-| Chronos | `Talks` and undo in `Activity` | The same |
+| Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
 | Vision | `Look` | `look.py` |
 | Connect | `Diary` (calendar and email, read only) | `diary.py` (Outlook) |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
@@ -49,6 +49,7 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Settings | `UserDefaults`, `app.eris.assistant` | `%LOCALAPPDATA%\Eris\settings.json` |
 | Memory (SQLite) | `~/Library/Application Support/Eris/memory.db` | `%LOCALAPPDATA%\Eris\memory.db` |
 | Skills with their last 20 versions, and work that is not finished (SQLite) | `~/Library/Application Support/Eris/forge.db` | `%LOCALAPPDATA%\Eris\forge.db` |
+| Workspaces (50), decisions and bookmarks (500 each) (SQLite) | `~/Library/Application Support/Eris/chronos.db` | `%LOCALAPPDATA%\Eris\chronos.db` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |
@@ -92,3 +93,7 @@ All of it is plain text that only the user's account can reach. Only private not
 24. **What is unsure after a crash is not repeated** (phase 4). Each step is written down before it starts and after it ends. If Eris ended in between, a harmless step runs again; for any other it asks, because it may already have happened.
 25. **Nothing waits by asking the clock** (phase 4). On the Mac, one alarm is set for the next schedule, and macOS reports files and apps. Windows looks at the clock and the open apps in the tick that Eris has anyway, and lets the system report files.
 26. **Suggestions keep a fingerprint, not the request** (phase 4). A request made for the third time is recognised by a hash of its words.
+27. **The timeline is not stored** (phase 5). It is put together from the activity, the notes, the conversations and what was kept, when somebody asks. So deleting something deletes it everywhere, and there is no second record of the user's day.
+28. **Undo never overwrites newer work** (phase 5). Eris notes the size and the time of a file as it left it, not what it says. If that has changed since, the file stays as it is and is named.
+29. **Git is only read** (phase 5). A folder from a stranger can carry settings that start programs, so Eris runs Git without them, without the network and with a limit on time and output. An earlier version is written as a new file beside the present one.
+30. **Workspaces keep no window titles** (phase 5). A title says what someone works on. The place and the size are enough to put a window back.

@@ -103,3 +103,16 @@ The numbers are the tasks in the specification.
 - [x] Suggestions, which can be switched off (15)
 - [x] Added on the way: allow controlling one app or one exact command for longer, and see all of that in the memory map
 - [x] The release
+
+## Phase 5, step by step
+
+- [x] Workspaces: keep which apps belong together, and open them again; storage limits from the start (1 to 3, 19, 20)
+- [x] Windows return to their place, where the app allows it (4)
+- [x] A workspace can belong to a project and open its folders (5)
+- [x] The timeline of a project or a day (6, 9, 16)
+- [x] Decisions and bookmarks (7, 8)
+- [x] Git history, read only, and earlier versions of a file if they really exist (10, 11)
+- [x] "Where were we?" (15)
+- [x] Undo everything from one request (17, 18)
+- [x] Summaries of a day or a week, also on a schedule, and reminders of dates (12 to 14)
+- [x] The release

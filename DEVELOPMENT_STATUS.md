@@ -1,6 +1,6 @@
 # Development status
 
-As of 28 December 2026, 1.6.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.7.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -112,9 +112,10 @@ Each gets a full table when it begins. Until then: what is already there.
 - Tried once with the real Claude (Sonnet, without tools) and five requests: four became valid skills, three of them after the one correction that the AI makes by itself, and one led to a sensible question. None of them was run.
 - Not tried yet: a skill written by another real AI, a schedule or event over days, and all of it on a personal Windows PC.
 
-**5 Chronos.** Priority medium, size L.
-- Partial: activity (9), session (15) and task history (16), undo (18), limits by number (19).
-- Missing: 1 to 8, 10 to 14, 17, 20.
+**5 Chronos.** Released as 1.7.0. Checked on the Mac and with test programs for Windows.
+- Implemented: 1 to 20. Browser tabs are not part of a workspace, on purpose for now.
+- Limits: a window returns only if its app allows it, and on the Mac only with the Accessibility permission. The last 300 actions are kept. An earlier version of a file exists only if Eris changed it or Git has it.
+- Not tried yet: windows on several real screens, reminders over days, and all of it on a personal Windows PC.
 
 **6 Vision.** Priority medium, size L.
 - Implemented: pictures on request, for a local model the text in them (1), active window and app (2, 3), context that expires with the conversation (22).
