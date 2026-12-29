@@ -144,7 +144,7 @@ enum Helping {
     /// "Show me around" is the tour, "something isn't working" the check-up. Only as a whole sentence: "the printer isn't working" is for the AI.
     static func wish(in text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs) -> String? {
         let said = WakeWord.remainder(of: text, name: name, learned: learned).replacing(#/^(please|can you|could you) | please$/#, with: "")
-        if said.wholeMatch(of: #/show me around|(give me|show me|start|take|continue|open) (a|the) (short |quick )?tour|what can i try/#) != nil { return "tour" }
+        if said.wholeMatch(of: #/show me around|(give me|show me|start|take|continue|open) (a|the) (short |quick )?tour/#) != nil { return "tour" }
         return said.wholeMatch(of: #/something( isn t| is not| not) (working|right)( with you)?|something( is| s)? wrong with you|(you re|you are) not working|you (don t|do not) work|check yourself|why (can t|don t) you hear me|what( s| is)? wrong with you/#) != nil ? "checkup" : nil
     }
     static func open(_ part: String) {

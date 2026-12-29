@@ -46,10 +46,10 @@ def wish(said, notes):
     if "project" not in said:
         return None
     if re.fullmatch(r"(?:show|list)(?: me)? (?:all )?(?:of )?(?:the |my |our )?projects|(?:what|which) projects do (?:i|we) have", said):
-        return timeline.Wish("project") if any(not one.is_private for one in timeline.projects(notes())) else None
+        return timeline.Wish("project") if any(not one.is_private and _is_open(one.name) for one in timeline.projects(notes())) else None
     found = re.fullmatch(r"show(?: me)? (?:the |my |our )?(.+) project", said)
     one = found and timeline.project_named(found[1], notes())
-    return timeline.Wish("project", one.name) if one and not one.is_private else None
+    return timeline.Wish("project", one.name) if one and not one.is_private and _is_open(one.name) else None
 
 
 def reply(wish, notes=None):
@@ -80,5 +80,6 @@ def check_shared(file):
     for said in cases["other"]:
         assert not (one := find(said)) or one.kind != "project", said
     assert find("Show me my projects", []) is None
+    assert find("Show me my projects", [memory.Note("My therapy", kind="project")]) is None
     said = reply(timeline.Wish("project"), known)
     assert said.look == timeline.Look(is_project=True) and "Clinic" not in said.text

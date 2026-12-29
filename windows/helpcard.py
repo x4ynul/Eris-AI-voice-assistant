@@ -30,6 +30,8 @@ class Mark(QWidget):
 
 
 class HelpCard(Card):
+    is_covered = False  # by the saved conversations
+
     def __init__(self, app):
         super().__init__()
         self.app = app
@@ -43,7 +45,7 @@ class HelpCard(Card):
         except RuntimeError:
             return  # the window changed meanwhile
         is_open = helping.is_checking or settings.get("tourOpen")
-        self.setVisible(bool(is_open))
+        self.setVisible(bool(is_open) and not self.is_covered)
         if helping.is_checking:
             self._checkup()
         elif is_open:

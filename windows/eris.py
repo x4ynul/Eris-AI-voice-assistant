@@ -1884,6 +1884,8 @@ def main():
                 self.confirm_timer.stop()
                 self.state.is_confirming = False
             self.state.phase = phase
+            if phase == "asking":
+                self.window.end_find()
             if replacing and caption != self.state.caption:
                 self.state.caption_id += 1
             self.state.caption = caption

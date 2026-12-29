@@ -310,7 +310,7 @@ private struct InputBar: View {
                 .textFieldStyle(.plain).font(.system(size: 14))
                 .focused($typing).accessibilityLabel("Ask me anything")
                 .disabled(state.showsPalette) // or a search could end up here, and be sent
-                .onChange(of: state.showsPalette) { if !state.showsPalette { DispatchQueue.main.async { typing = true } } } // the keyboard has to be somewhere
+                .onChange(of: state.showsPalette) { if !state.showsPalette, state.phase != .asking { DispatchQueue.main.async { typing = true } } } // the keyboard has to be somewhere
                 .onSubmit(send)
 
             Button(action: draft.isEmpty ? (active ? actions.stop : actions.talk) : send) {

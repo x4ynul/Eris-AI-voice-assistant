@@ -32,7 +32,7 @@ enum Palette {
                             ("Show me around", "tour help try new"), ("Check yourself", "help not working broken trouble microphone")]
 
     /// What there is to find now. In a private session no conversations, and never one whose first words were private.
-    static func items(skills: [Forge.Kept], places: [String], talks: [Talk], isPrivate: Bool, isSilent: Bool, losesTalk: Bool) -> [Item] {
+    static func items(skills: [Forge.Kept], places: [String], talks: [Talk], isPrivate: Bool, isSilent: Bool, losesTalk: Bool, excluded: (String) -> Bool = { Timeline.namesExcluded($0) }) -> [Item] {
         var all = pages.map { Item(kind: .page, title: $0.0, also: $0.1, go: .page($0.0)) }
         if !losesTalk { // otherwise what is on screen would be gone, and that needs its own button
             all.append(Item(kind: .command, title: "New conversation", also: "start fresh chat", go: .newTalk))
@@ -41,12 +41,12 @@ enum Palette {
         all.append(Item(kind: .command, title: isSilent ? "Leave silent mode" : "Turn on silent mode", also: "quiet mute voice text", go: .silent))
         all.append(Item(kind: .command, title: "Stop everything", also: "cancel halt quit", go: .say("Stop everything")))
         all += sentences.map { Item(kind: .command, title: $0.0, also: $0.1, go: .say($0.0)) }
-        all += skills.map { Item(kind: .skill, title: line($0.skill.name), also: $0.isReady ? "run" : "", go: $0.isReady ? .skill($0.id) : .page("Skills")) }
-        all += places.map { Item(kind: .workspace, title: line($0), also: "open setup", go: .say("open my \($0) setup")) }
+        all += skills.filter { !excluded($0.skill.name) }.map { Item(kind: .skill, title: line($0.skill.name), also: $0.isReady ? "run" : "", go: $0.isReady ? .skill($0.id) : .page("Skills")) }
+        all += places.filter { !excluded($0) }.map { Item(kind: .workspace, title: line($0), also: "open setup", go: .say("open my \($0) setup")) }
         all += settings.map { Item(kind: .setting, title: $0.0, also: $0.2 + " " + $0.1, go: .setting(page: $0.1, $0.0)) }
-        if !isPrivate {
+        if !isPrivate, !losesTalk {
             all += talks.compactMap { talk in
-                guard let first = talk.entries.first(where: \.fromUser) ?? talk.entries.first, first.isPrivate != true, first.isSecret != true else { return nil }
+                guard let first = talk.entries.first(where: \.fromUser) ?? talk.entries.first, first.isPrivate != true, first.isSecret != true, !excluded(first.text) else { return nil }
                 let title = line(first.text)
                 return title.isEmpty ? nil : Item(kind: .talk, title: title, go: .talk(talk.id))
             }
@@ -207,6 +207,14 @@ func paletteCheck(_ file: String) throws {
     func all(isPrivate: Bool = false, losesTalk: Bool = false) -> [Palette.Item] { Palette.items(skills: [skill], places: ["podcast"], talks: [open, closed], isPrivate: isPrivate, isSilent: false, losesTalk: losesTalk) }
     precondition(all().filter { $0.kind == .talk }.map(\.title) == ["Plan the trip"] && !all(isPrivate: true).contains { $0.kind == .talk || $0.go == .beginPrivate })
     precondition(all().first { $0.kind == .skill }?.go == .page("Skills"), "a skill that isn't approved doesn't run")
-    precondition(!all(losesTalk: true).contains { $0.go == .newTalk || $0.go == .beginPrivate }, "nothing is lost by pressing Return")
+    precondition(!all(losesTalk: true).contains { $0.go == .newTalk || $0.go == .beginPrivate || $0.kind == .talk }, "nothing is lost by pressing Return")
     precondition(Set(all().map(\.id)).count == all().count)
+    let named = Palette.items(skills: [skill], places: ["podcast"], talks: [open, closed], isPrivate: false, isSilent: false, losesTalk: false) { _ in true }
+    precondition(!named.contains { $0.kind == .skill || $0.kind == .workspace || $0.kind == .talk }, "excluded apps are not named")
+    let state = OrbState()
+    state.showsPalette = true
+    state.phase = .asking
+    precondition(!state.showsPalette, "a question is never covered")
+    state.showsPalette = true
+    precondition(!state.showsPalette)
 }

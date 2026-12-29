@@ -2,6 +2,7 @@
 so every question stays. What was typed is only searched, never asked. Nothing here allows or deletes anything. The same as Sources/Palette.swift."""
 import json, re, unicodedata
 from dataclasses import dataclass
+import timeline
 
 # MainWindow._go opens them by their name.
 PAGES = [("Orb", "home start talk"), ("Activity", "history undo what it did"), ("Skills", "workspaces routines automation"),
@@ -41,7 +42,7 @@ class Item:
         return f"Setting · {self.go[1]}" if self.go[0] == "setting" else self.kind
 
 
-def items(skills, places, talks, is_private, is_silent, loses_talk):
+def items(skills, places, talks, is_private, is_silent, loses_talk, excluded=timeline.names_excluded):
     """What there is to find now. In a private session no conversations, and never one whose first words were private."""
     found = [Item("Page", title, also, ("page", title)) for title, also in PAGES]
     if not loses_talk:  # otherwise what is on screen would be gone, and that needs its own button
@@ -51,12 +52,12 @@ def items(skills, places, talks, is_private, is_silent, loses_talk):
     found.append(Item("Command", "Leave silent mode" if is_silent else "Turn on silent mode", "quiet mute voice text", ("silent", not is_silent)))
     found.append(Item("Command", "Stop everything", "cancel halt quit", ("say", "Stop everything")))
     found += [Item("Command", title, also, ("say", title)) for title, also in SENTENCES]
-    found += [Item("Skill", line(one.skill.name), "run", ("skill", one.id)) if one.is_ready else Item("Skill", line(one.skill.name), "", ("page", "Skills")) for one in skills]
-    found += [Item("Workspace", line(name), "open setup", ("say", f"open my {name} setup")) for name in places]
+    found += [Item("Skill", line(one.skill.name), "run", ("skill", one.id)) if one.is_ready else Item("Skill", line(one.skill.name), "", ("page", "Skills")) for one in skills if not excluded(one.skill.name)]
+    found += [Item("Workspace", line(name), "open setup", ("say", f"open my {name} setup")) for name in places if not excluded(name)]
     found += [Item("Setting", title, f"{also} {page}", ("setting", page, title)) for title, page, also in SETTINGS]
-    for talk in () if is_private else talks:
+    for talk in () if is_private or loses_talk else talks:
         first = next((e for e in talk.entries if e.from_user), talk.entries[0] if talk.entries else None)
-        if first and not (first.is_private or first.is_secret) and (title := line(first.text)):
+        if first and not (first.is_private or first.is_secret or excluded(first.text)) and (title := line(first.text)):
             found.append(Item("Conversation", title, "", ("talk", talk.id)))
     return found
 
@@ -112,4 +113,5 @@ def check_shared(file):
     assert [item.title for item in everything() if item.kind == "Conversation"] == ["Plan the trip"]
     assert not any(item.kind == "Conversation" or item.go == ("private",) for item in everything(is_private=True))
     assert next(item for item in everything() if item.kind == "Skill").go == ("page", "Skills")  # one that isn't approved doesn't run
-    assert not any(item.go in (("new",), ("private",)) for item in everything(loses_talk=True))  # nothing is lost by pressing Enter
+    assert not any(item.go in (("new",), ("private",)) or item.kind == "Conversation" for item in everything(loses_talk=True))  # nothing is lost by pressing Enter
+    assert not {item.kind for item in items([kept], ["podcast"], [opened, closed], False, False, False, lambda words: True)} & {"Skill", "Workspace", "Conversation"}  # excluded apps are not named

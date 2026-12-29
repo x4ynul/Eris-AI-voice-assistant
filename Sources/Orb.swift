@@ -22,7 +22,7 @@ enum Phase: String {
 }
 
 final class OrbState: ObservableObject {
-    @Published var phase = Phase.idle
+    @Published var phase = Phase.idle { didSet { if phase == .asking { showsPalette = false } } }
     @Published var caption = ""
     @Published var captionID = 0 // changes when a new caption replaces the old one, not when it grows
     @Published var visible = false
@@ -44,7 +44,7 @@ final class OrbState: ObservableObject {
     @Published var held: [Moments.Remark] = [] // what Eris wanted to say, but not now
     @Published var skills: [Forge.Kept] = []
     @Published var showsSkills = false
-    @Published var showsPalette = false
+    @Published var showsPalette = false { didSet { if showsPalette, phase == .asking { showsPalette = false } } } // nothing may lie over a question
     @Published var setting: (page: String, row: String)? // to show in the settings
     @Published var timeline: Timeline.Look? // what was asked for, to show in the memory window
     @Published var hits: [FileIndex.Hit] = [] // files that were found

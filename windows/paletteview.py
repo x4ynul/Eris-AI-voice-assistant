@@ -97,10 +97,14 @@ class PaletteView(QWidget):
             self.close_it()
             self._choose(item)
 
-    def close_it(self):
+    def close_it(self, is_done=True):
+        """is_done: False when something else ends it. What is typed next must not land in the text box, where Enter sends it."""
+        if not is_done:
+            self.window().setFocus()
         self.hide()
+        self.parent().palette_view = None  # Qt deletes this one now
         self.deleteLater()
-        if self._before:
+        if is_done and self._before:
             self._before.setFocus()
 
     def eventFilter(self, box, event):

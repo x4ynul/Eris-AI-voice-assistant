@@ -881,6 +881,7 @@ class ConversationPanel(Glass):
         self.title.setText("Saved conversations" if on else "Conversation")
         self.area.setVisible(not on)
         self.talks.setVisible(on)
+        self.help.is_covered = on
         self.help.setVisible(not on and bool(helping.is_checking or settings.get("tourOpen")))
         self.hint.setVisible(not on and not self._said)
 
@@ -1255,10 +1256,14 @@ class MainWindow(QMainWindow):
         """Opens the palette, or closes it. show: only opens it."""
         if self.palette_view and self.palette_view.isVisible():
             return show or self.palette_view.close_it()
-        if self.stage:
+        if self.stage and self.app.state.phase != "asking":  # nothing may lie over a question
             state = self.app.state
             self.palette_view = PaletteView(self, palette.items(state.skills, [one.name for one in workspaces.everything()], state.talks, privacy.is_on, settings.get("silentMode"),
                                                                 bool(state.log) and not privacy.keeps_talks()), self._go)
+
+    def end_find(self):
+        if self.palette_view and self.palette_view.isVisible():
+            self.palette_view.close_it(is_done=False)
 
     def _go(self, item):
         """The same ways as the buttons and the text box."""
@@ -1400,6 +1405,7 @@ class MainWindow(QMainWindow):
     def private_changed(self):
         if self.stage:
             self.private_button.setChecked(privacy.is_on)
+            self.end_find()  # it may still list conversations
             self.settings_panel.show_private()
             helping.on_change()  # the tour ticks nothing off then
             self.rename()

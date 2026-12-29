@@ -31,9 +31,9 @@ enum Projects {
     static func wish(_ said: String, _ notes: () -> [Note]) -> Timeline.Wish? {
         guard said.contains("project") else { return nil }
         if said.wholeMatch(of: #/(?:show|list)(?: me)? (?:all )?(?:of )?(?:the |my |our )?projects|(?:what|which) projects do (?:i|we) have/#) != nil {
-            return Timeline.projects(notes()).contains { !$0.isPrivate } ? .init(kind: "project") : nil
+            return Timeline.projects(notes()).contains { !$0.isPrivate && isShown($0.name) } ? .init(kind: "project") : nil
         }
-        guard let found = said.wholeMatch(of: #/show(?: me)? (?:the |my |our )?(.+) project/#), let one = Timeline.project(String(found.1), among: notes()), !one.isPrivate else { return nil }
+        guard let found = said.wholeMatch(of: #/show(?: me)? (?:the |my |our )?(.+) project/#), let one = Timeline.project(String(found.1), among: notes()), !one.isPrivate, isShown(one.name) else { return nil }
         return .init(kind: "project", about: one.name)
     }
     static func reply(to wish: Timeline.Wish, _ notes: [Note] = Memory.all()) -> Timeline.Reply {
@@ -138,6 +138,7 @@ func projectsCheck(_ file: String) throws {
     for one in cases.said { precondition(wish(one[0]) == .init(kind: "project", about: one[1]), "\(one)") }
     for text in cases.other { precondition(wish(text)?.kind != "project", text) }
     precondition(Timeline.wish(in: "Show me my projects", notes: { [] }, items: { [] }, find: { _ in [] }) == nil)
+    precondition(Timeline.wish(in: "Show me my projects", notes: { [Note(name: "My therapy", key: "t", created: 1, kind: .project)] }, items: { [] }, find: { _ in [] }) == nil)
     precondition(Projects.reply(to: .init(kind: "project"), known).look == .init(isProject: true) && !Projects.reply(to: .init(kind: "project"), known).text.contains("Clinic"))
 
     let now = Date(), notes = [Note(name: "Podcast", facts: "A show about tea.", key: "a", created: 1, kind: .project), Note(name: "Garden", facts: "Roses.", key: "b", created: 2, kind: .project),

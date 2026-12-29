@@ -143,7 +143,7 @@ def close():
 def wish(text, name=None, learned=None):
     """"Show me around" is the tour, "something isn't working" the check-up. Only as a whole sentence: "the printer isn't working" is for the AI."""
     said = re.sub(r"^(please|can you|could you) | please$", "", wakeword.remainder(text, name, learned))
-    if re.fullmatch(r"show me around|(give me|show me|start|take|continue|open) (a|the) (short |quick )?tour|what can i try", said):
+    if re.fullmatch(r"show me around|(give me|show me|start|take|continue|open) (a|the) (short |quick )?tour", said):
         return "tour"
     if re.fullmatch(r"something( isn t| is not| not) (working|right)( with you)?|something( is| s)? wrong with you|(you re|you are) not working|you (don t|do not) work|check yourself"
                     r"|why (can t|don t) you hear me|what( s| is)? wrong with you", said):

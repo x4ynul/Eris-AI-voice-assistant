@@ -44,7 +44,7 @@
       "Give me a tour": "tour",
       "Start the tour": "tour",
       "Can you give me a quick tour?": "tour",
-      "What can I try?": "tour",
+      "What can I try?": "",
       "Something isn't working": "checkup",
       "Something is not working.": "checkup",
       "Eris, something's not working": "checkup",
