@@ -1,0 +1,13 @@
+{
+  "overview": {
+    "sizes": [["0", "less than 1 MB"], ["999999", "less than 1 MB"], ["1000000", "1 MB"], ["412400000", "412 MB"], ["1240000000", "1.2 GB"]],
+    "shares": [["0", "less than 1%"], ["0.009", "less than 1%"], ["0.034", "3%"], ["0.5", "50%"], ["1.7", "100%"]],
+    "wave": [[0, 2], [0.25, 10], [1, 18], [7, 18], [-1, 2]],
+    "projects": ["Podcast", "Summer trip"],
+    "said": [["Show me my projects", ""], ["Eris, please list all my projects.", ""], ["What projects do I have?", ""], ["Which projects do we have", ""],
+             ["Show me the podcast project", "Podcast"], ["Can you show me my summer trip project, please?", "Summer trip"], ["Show the Podcast project", "Podcast"]],
+    "other": ["Show me the project plan", "Show me projects like the podcast", "What projects do I have to finish this week?", "Show me the podcast project folder", "Start a new project",
+              "Show me how the podcast project works", "Is the podcast a project?", "Show my projects folder", "What projects do you have in mind?", "Show me the Berlin project",
+              "Show me the clinic project", "Open the podcast project", "Open my projects", "Delete the podcast project", "Show me a school project"]
+  }
+}

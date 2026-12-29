@@ -67,6 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 setPrivate: { [weak self] in self?.setPrivate($0) },
                 run: { [weak self] in self?.run($0, [:], heard: $0.skill.name, typed: true) },
                 held: { [weak self] in self?.chose($1, for: $0) },
+                wake: { [weak self] in self?.openCentre() },
+                hasVoice: { [weak self] in self?.speaker.isLoaded == true },
                 file: { [weak self] in self?.open($0, inFolder: $1, heard: "The list of files") })))
         window.center()
         window.setFrameAutosaveName("CommandCentre")
@@ -159,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         beginSkills()
         brain.onBackgroundChange = { [weak self] in self?.state.tasks = self?.brain.background.filter { $0.parent == nil } ?? [] }
         brain.onApprovalsChange = { [weak self] in
+            if let self { self.state.waiting = self.brain.approvals.count }
             // Answered, cancelled or too late: go on with what was happening.
             guard let self, !self.isStopping, self.state.phase == .asking, self.brain.asking !== self.asked else { return }
             self.state.isConfirming = false
@@ -1743,6 +1746,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         languageCheck()
         try mannerCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try branchCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try overviewCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try projectsCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try waveCheck(CommandLine.arguments[i + 1] + "/interface.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

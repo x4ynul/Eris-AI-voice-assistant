@@ -4,6 +4,7 @@ import SwiftUI
 struct EventList: View {
     @ObservedObject var state: OrbState
     @Binding var chosen: String? // the note
+    var only = "" // the project whose page this is part of. Nothing private is shown there
     let open: (Talk) -> Void
     @State private var look = Timeline.Look()
     @State private var events: [Timeline.Event] = []
@@ -15,7 +16,7 @@ struct EventList: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                choice("Project", look.project.isEmpty ? "All projects" : look.project, [("All projects", "")] + projects.map { ($0, $0) }) { look.project = $0 }
+                if only.isEmpty { choice("Project", look.project.isEmpty ? "All projects" : look.project, [("All projects", "")] + projects.map { ($0, $0) }) { look.project = $0 } }
                 choice("Kind", Self.kinds.first { $0.1 == look.kind }?.0 ?? "Everything", Self.kinds) { look.kind = $0 }
                 if !look.span.title.isEmpty { Chip(title: look.span.title.capitalizedFirst, symbol: "xmark") { look.span = .init() }.help("Show all of the time").accessibilityLabel("Only \(look.span.title). Show all of the time") }
             }
@@ -37,8 +38,8 @@ struct EventList: View {
                 .frame(maxWidth: 540).frame(maxWidth: .infinity).padding(.horizontal, 12).padding(.bottom, 10)
             }
         }
-        .onAppear { look = state.timeline ?? look; load() }
-        .onChange(of: state.timeline) { if let wanted = state.timeline { look = wanted } }
+        .onAppear { look = only.isEmpty ? state.timeline ?? look : .init(project: only); load() }
+        .onChange(of: state.timeline) { if only.isEmpty, let wanted = state.timeline { look = wanted } }
         .onChange(of: look) { told = nil; load() }
         .onChange(of: state.acts.last?.id) { load() }
         .onChange(of: state.notes) { load() }
@@ -53,6 +54,7 @@ struct EventList: View {
         gap = wanted.file.isEmpty ? Timeline.gap(from: wanted.span.from) : nil
         var all: [Timeline.Event] = []
         if wanted.file.isEmpty { all = Timeline.events(project: wanted.project.isEmpty ? nil : wanted.project, from: wanted.span.from, to: wanted.span.to) }
+        if !only.isEmpty { all = all.filter(Projects.isShown) }
         events = wanted.kind.isEmpty ? all : all.filter { $0.kind == wanted.kind }
         if !(wanted.project.isEmpty && wanted.file.isEmpty), ["", "commit"].contains(wanted.kind) { DispatchQueue.global().async { addCommits(wanted, notes) } }
     }
@@ -61,7 +63,7 @@ struct EventList: View {
         let found = wanted.file.isEmpty ? Versions.events(project: wanted.project, from: wanted.span.from, to: wanted.span.to, notes: notes) : Versions.events(at: wanted.file, notes: notes)
         DispatchQueue.main.async {
             guard wanted == look else { return }
-            events = (events.filter { $0.kind != "commit" } + found).sorted { $0.at > $1.at }
+            events = (events.filter { $0.kind != "commit" } + (only.isEmpty ? found : found.filter(Projects.isShown))).sorted { $0.at > $1.at }
         }
     }
 

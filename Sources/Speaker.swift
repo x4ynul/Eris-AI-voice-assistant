@@ -28,6 +28,7 @@ final class Speaker {
     var onIdle: () -> Void = {}
     var onLevel: (Double) -> Void = { _ in }
     private(set) var saying = "" // since it last fell silent
+    var isLoaded: Bool { process?.isRunning == true }
     var isSpeaking: Bool { utterances + queue.count + reading > 0 }
 
     init() {

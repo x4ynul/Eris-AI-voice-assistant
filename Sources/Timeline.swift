@@ -121,7 +121,10 @@ enum Timeline {
     /// What tells of itself elsewhere, what was only an answer, private sessions, and apps that the user excluded.
     private static func isLeftOut(_ act: Act) -> Bool {
         if act.isPrivate == true || ["Remembered something", "Read a note", "Answered without the AI", "Kept a decision", "Set a bookmark"].contains(act.what) || act.what.contains("on your list of excluded apps") { return true }
-        let words = " \(WakeWord.words(String((act.heard + " " + act.what + " " + act.detail).prefix(3000)))) "
+        return namesExcluded(act.heard + " " + act.what + " " + act.detail)
+    }
+    static func namesExcluded(_ text: String) -> Bool {
+        let words = " \(WakeWord.words(String(text.prefix(3000)))) "
         return Excluded.all.values.contains { words.contains(" \(WakeWord.words($0)) ") }
     }
     private static func line(_ acts: [Act]) -> String {
@@ -199,7 +202,7 @@ enum Timeline {
     static func wish(in text: String, notes: () -> [Note] = Memory.all, items: () -> [Chronos.Item] = { Chronos.all() }, find: (String) -> [String] = Versions.find, now: Date = Date()) -> Wish? {
         let said = WakeWord.remainder(of: text).replacing(#/^((please|hey|ok|okay|now|so) )+|( please)+$/#, with: "").replacing(#/^(can|could|would|will) you (please )?/#, with: "")
         guard said.count < 600 else { return nil }
-        return kept(Teach.plain(text), said, notes, items, now) ?? happened(said, notes, now) ?? Versions.wish(Teach.plain(text), notes, find)
+        return kept(Teach.plain(text), said, notes, items, now) ?? Projects.wish(said, notes) ?? happened(said, notes, now) ?? Versions.wish(Teach.plain(text), notes, find)
     }
 
     private static func happened(_ said: String, _ notes: () -> [Note], _ now: Date) -> Wish? {
@@ -220,6 +223,7 @@ enum Timeline {
     struct Look: Equatable {
         var project = "", kind = "", span = Span()
         var file = "" // the versions of a file or a folder in Git
+        var isProject = false // the page of the project, or of all of them
     }
     struct Reply {
         var text: String
@@ -231,6 +235,7 @@ enum Timeline {
     }
 
     static func reply(to wish: Wish, heard: String) -> Reply {
+        if wish.kind == "project" { return Projects.reply(to: wish) }
         if wish.kind != "happened" { return answer(wish, heard: heard) }
         let found = events(project: wish.about.isEmpty ? nil : wish.about, from: wish.span.from, to: wish.span.to)
         return Reply(text: wish.about.isEmpty && !wish.span.title.isEmpty ? Summary.text(found, wish.span.title, gap: gap(from: wish.span.from)) : summary(found, wish, gap: gap(from: wish.span.from)), look: found.isEmpty ? nil : Look(project: wish.about, span: wish.span), isPrivate: !wish.about.isEmpty && project(wish.about, among: Memory.all())?.isPrivate == true)

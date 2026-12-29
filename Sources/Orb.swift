@@ -40,6 +40,7 @@ final class OrbState: ObservableObject {
     @Published var update: String? // a newer version
     @Published var problem: (title: String, command: String?)? // with the AI in use
     @Published var notes: [Note] = [] // the long-term memory
+    @Published var waiting = 0 // actions that need the user's OK
     @Published var held: [Moments.Remark] = [] // what Eris wanted to say, but not now
     @Published var skills: [Forge.Kept] = []
     @Published var showsSkills = false
@@ -215,7 +216,8 @@ struct OrbCaption: View {
     @ObservedObject var state: OrbState
     var maxHeight: CGFloat = 92
     var side = Alignment.center // where the orb is
-    var backed = true // a soft shadow, so the words stay readable over any window
+    var backed = true // a soft shadow, so the words stay readable over any window. Only the pop-up has it
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 7) {
@@ -228,10 +230,11 @@ struct OrbCaption: View {
                     .transition(.blurReplace)
             }
             .animation(.smooth(duration: 0.5), value: state.status)
+            if hasWave { WaveView(state: state).transition(.opacity) }
             ZStack(alignment: .top) {
                 if state.phase == .asking { question.transition(.opacity) } else {
                     // Speech runs at about three words a second; the words keep just ahead of it.
-                    FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.speed : 0.065)
+                    FlowingText(text: state.caption, maxHeight: hasWave ? maxHeight - Wave.tallest - 7 : maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.speed : 0.065)
                         .id(state.captionID)
                         .transition(.opacity.animation(.smooth(duration: 0.25)))
                 }
@@ -244,6 +247,8 @@ struct OrbCaption: View {
         .frame(maxWidth: 430, alignment: side)
         .animation(.smooth(duration: 0.5), value: state.captionID)
     }
+
+    private var hasWave: Bool { backed && Wave.isShown(state.phase, visible: state.visible, reduceMotion: reduceMotion) }
 
     /// The question, what would be done exactly, and how to answer.
     private var question: some View {

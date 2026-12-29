@@ -362,6 +362,7 @@ enum Diagnostics {
 
 struct ActivityView: View {
     @ObservedObject var state: OrbState
+    let actions: CentreActions
     @State private var isCopied = false
     @State private var asked: Whole?
     @State private var outcome = ""
@@ -379,26 +380,26 @@ struct ActivityView: View {
                 .help("Versions and the last errors, for a bug report. Your requests are not included, but read it before you share it: an error can name a file.")
                 Chip(title: "Clear", action: Activity.clear).disabled(state.acts.isEmpty)
             }
-            if state.acts.isEmpty {
-                Text("Everything \(Settings.assistantName) does on this Mac shows up here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
-                Spacer()
-            } else {
-                let acts = Array(state.acts.reversed()), many = Whole.groups(in: acts)
-                if !outcome.isEmpty { Text(outcome).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 7) {
-                        ForEach(Array(acts.enumerated()), id: \.element.id) { index, act in
-                            if index == 0 || acts[index - 1].heard != act.heard || acts[index - 1].group != act.group {
-                                header(act, many).padding(.top, index == 0 ? 0 : 10)
-                            }
-                            row(act)
-                        }
+            let acts = Array(state.acts.reversed()), many = Whole.groups(in: acts)
+            if !outcome.isEmpty { Text(outcome).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
+            ScrollViewReader { reader in ScrollView {
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    OverviewCard(state: state, actions: actions) { job in
+                        if let first = acts.first(where: { $0.group == job.group }) { withAnimation(.glide) { reader.scrollTo(first.id, anchor: .top) } }
                     }
-                    .padding(.vertical, 8)
+                    .padding(.bottom, 8)
+                    if acts.isEmpty { Text("Everything \(Settings.assistantName) does on this Mac shows up here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)) }
+                    ForEach(Array(acts.enumerated()), id: \.element.id) { index, act in
+                        if index == 0 || acts[index - 1].heard != act.heard || acts[index - 1].group != act.group {
+                            header(act, many).padding(.top, index == 0 ? 0 : 10)
+                        }
+                        row(act)
+                    }
                 }
-                .scrollIndicators(.never)
-                .mask(fadedEdges)
+                .padding(.vertical, 8)
             }
+            .scrollIndicators(.never)
+            .mask(fadedEdges) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

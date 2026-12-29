@@ -9,8 +9,9 @@ struct MemoryView: View {
     @State private var chosen: String?
     @State private var words = "" // to search for
     @State private var kind: Kind?
-    private enum Page { case map, changes, timeline }
+    private enum Page { case map, changes, timeline, projects }
     @State private var page = Page.map
+    @State private var project = "" // whose page is open
     @State private var draft: Note? // the note that is being changed
     @State private var opened: Note? // as it was then
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
@@ -34,7 +35,7 @@ struct MemoryView: View {
                 Spacer()
             } else {
                 tools
-                if page == .timeline { EventList(state: state, chosen: $chosen, open: open) } else if page == .changes { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
+                if page == .projects { ProjectsView(state: state, chosen: $chosen, project: $project, open: open) } else if page == .timeline { EventList(state: state, chosen: $chosen, open: open) } else if page == .changes { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
             }
             if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
             else if showsPermission {
@@ -51,14 +52,19 @@ struct MemoryView: View {
         .onDisappear { (state.isWritingNote, state.timeline) = (false, nil) }
         .onAppear {
             state.notes = Memory.all()
-            if state.timeline != nil { page = .timeline }
+            turn(to: state.timeline)
         }
-        .onChange(of: state.timeline) { if state.timeline != nil { page = .timeline } }
+        .onChange(of: state.timeline) { turn(to: state.timeline) }
         .onChange(of: state.grants) { if note == nil, !showsPermission { chosen = nil } }
         .onChange(of: state.notes) {
             if note == nil, !showsPermission { chosen = nil }
             if let one = kind, !state.notes.contains(where: { $0.kind == one }) { kind = nil }
         }
+    }
+
+    private func turn(to look: Timeline.Look?) {
+        guard let look else { return }
+        (page, project) = look.isProject ? (.projects, look.project) : (.timeline, project)
     }
 
     /// What the search and the chosen kind leave over, or nil if all of it.
@@ -75,9 +81,9 @@ struct MemoryView: View {
     private var tools: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                SoftField("Search the memory", "Search", $words).frame(maxWidth: 200)
+                SoftField("Search the memory", "Search", $words).frame(maxWidth: 170)
                     .onSubmit { if let first = state.notes.first(where: { fitting?.contains($0.id) == true }) { chosen = first.id } }
-                Segments(title: "Memory view", options: [("Map", .map), ("Changes", .changes), ("Timeline", .timeline)], selection: $page).frame(width: 205)
+                Segments(title: "Memory view", options: [("Map", .map), ("Changes", .changes), ("Timeline", .timeline), ("Projects", .projects)], selection: $page).frame(width: 268)
                 Chip(title: "Add", symbol: "plus", action: addOne).help("Add a memory by typing or speaking")
                 Menu {
                     Button("Export…", action: takeAlong)

@@ -16,6 +16,8 @@ struct CentreActions {
     var setPrivate: (Bool) -> Void = { _ in }
     var run: (Forge.Kept) -> Void = { _ in }
     var held: (Moments.Remark, HeldChip.Choice) -> Void = { _, _ in } // about something that waits
+    var wake: () -> Void = {} // shows the question that waits
+    var hasVoice: () -> Bool = { false } // whether it is loaded
     var file: (FileIndex.Hit, Bool) -> Void = { _, _ in } // opens it, or shows it in its folder
 }
 
@@ -133,12 +135,12 @@ private struct Stage: View {
     var body: some View {
         VStack(spacing: 0) {
             if showMemory { MemoryView(state: state, dictate: actions.dictate, open: actions.open).transition(.opacity) }
-            else if showActivity { ActivityView(state: state).transition(.opacity) }
+            else if showActivity { ActivityView(state: state, actions: actions).transition(.opacity) }
             else if showSkills { SkillsView(state: state, run: actions.run).transition(.opacity) }
             else { orb.transition(.opacity) }
             if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }
             HitList(state: state, open: actions.file)
-            tasks
+            if !showActivity { tasks } // there they have more room
             InputBar(state: state, actions: actions)
         }
         .animation(.smooth(duration: 0.45), value: showMemory)
