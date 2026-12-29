@@ -202,7 +202,7 @@ struct SoftField: View {
     }
 
     var body: some View {
-        TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(ink(0.45)))
+        TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
             .accessibilityLabel(label)
             .multilineTextAlignment(alignment)
