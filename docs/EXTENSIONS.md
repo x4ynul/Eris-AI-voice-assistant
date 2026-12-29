@@ -97,7 +97,7 @@ An address:
 
 | Word | What it says |
 |---|---|
-| `arguments` | One text each. `{{extension}}` is the folder in which Eris keeps your files |
+| `arguments` | One text each. `{{extension}}` is the folder in which Eris keeps your files. Any other file you name here has to be in one of your `folders`; the program can read it, and the user is told |
 | `folder` | One folder of the user's that the program may read and write besides its own |
 | `network` | `true` if the program needs the internet. It can then reach any address, and the user is told so |
 | `key` | What kind of key the user has to enter, in words. The key itself is typed under the connection and kept by the system. It never belongs in your files |
