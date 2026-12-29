@@ -3,7 +3,7 @@ from PySide6.QtCore import QEvent, QRectF, QSize, Qt
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QColor
 from PySide6.QtWidgets import QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QWidget
 import palette
-from style import Glass, accent, column, faded, painter_for, text, white
+from style import Glass, accent, column, dress, faded, painter_for, painting, raised, text, white
 
 ROW, MOST = 32, 10
 
@@ -14,6 +14,7 @@ class _Row(QStyledItemDelegate):
         return QSize(100, ROW)
 
     def paint(self, p, option, index):
+        painting(self.parent())
         p.save()
         p.setRenderHint(p.RenderHint.Antialiasing)
         area, font = QRectF(option.rect).adjusted(1, 1, -1, -1), option.font
@@ -39,7 +40,7 @@ class _Box(Glass):
     def paintEvent(self, event):
         p = painter_for(self)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(13, 17, 23))
+        p.setBrush(raised())
         p.drawRoundedRect(QRectF(self.rect()), self.radius, self.radius)
         p.end()
         super().paintEvent(event)
@@ -63,7 +64,7 @@ class PaletteView(QWidget):
         self.ask.returnPressed.connect(self._open)
         self.ask.installEventFilter(self)
         self.list = QListWidget()
-        self.list.setStyleSheet("QListWidget { background: transparent; border: none; outline: none; }")
+        dress(self.list, "QListWidget { background: transparent; border: none; outline: none; }")
         self.list.setItemDelegate(_Row(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # the arrow keys work from the text box

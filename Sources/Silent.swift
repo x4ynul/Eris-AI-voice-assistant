@@ -49,6 +49,7 @@ private func floatingPanel(_ panel: NSPanel) {
     panel.backgroundColor = .clear
     panel.hasShadow = false
     panel.hidesOnDeactivate = false
+    panel.appearance = NSAppearance(named: .darkAqua) // it lies over anything
 }
 
 private final class FirstClickView<Content: View>: NSHostingView<Content> {

@@ -72,7 +72,7 @@ struct MicrophoneTestRow: View {
             }
             if test.isOn { LevelBar(level: test.level) }
             Text(test.said.isEmpty ? "Opens the microphone for ten seconds and shows how loud it is. Nothing is recorded." : test.said)
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
         }
         .onDisappear { test.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { // closed, in the Dock, covered or behind the lock screen
@@ -85,7 +85,7 @@ struct LevelBar: View {
     let level: Double
     var body: some View {
         GeometryReader { place in
-            Capsule().fill(.white.opacity(0.09)).overlay(alignment: .leading) { Capsule().fill(accent).frame(width: place.size.width * level) }
+            Capsule().fill(ink(0.09)).overlay(alignment: .leading) { Capsule().fill(accent).frame(width: place.size.width * level) }
         }
         .frame(height: 4)
         .accessibilityElement().accessibilityLabel("Loudness").accessibilityValue("\(Int(level * 100)) percent")

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QM
 import activity, forge, skill, teach, worker
 from panels import FAINT, TalkRow, confirmed, told, when
 from workspacesview import WorkspaceList
-from style import WARNING, Button, Elided, Glass, Switch, Words, accent, column, empty, heading, row, scrolling, text, white
+from style import WARNING, Button, Elided, Glass, Switch, Words, accent, column, dress, empty, heading, row, scrolling, text, white
 
 _HINTS = {"do": "dim the screen", "say": "Enjoy the film", "run": "Start-Process 'https://…'", "ai": "Tell me the weather in Berlin", "ask": "Shall I go on?", "use": "Movie time",
           "move": "~/Downloads/a.pdf", "copy": "~/Downloads/a.pdf", "wait": "5"}
@@ -94,7 +94,7 @@ class SkillsView(QWidget):
         inside.addWidget(Button("Add a step", self._add, "Add a step"))
         self.source = QPlainTextEdit()
         self.source.setAccessibleName("The skill as text")
-        self.source.setStyleSheet("QPlainTextEdit { background: rgba(255,255,255,0.06); border: none; border-radius: 9px; padding: 6px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; }")
+        dress(self.source, "QPlainTextEdit { background: rgba(255,255,255,0.06); border: none; border-radius: 9px; padding: 6px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; }")
         self.pages = QStackedWidget()
         self.pages.addWidget(as_list)
         self.pages.addWidget(self.source)
@@ -173,11 +173,11 @@ class SkillsView(QWidget):
 
     def _menu(self):
         kept, menu = self._kept(), QMenu(self)
-        menu.setStyleSheet(_MENU)
+        dress(menu, _MENU)
         menu.addAction("Export…", lambda: self._take_along(kept.skill))
         if past := forge.versions(kept.id):
             before = menu.addMenu("Earlier versions")
-            before.setStyleSheet(_MENU)
+            dress(before, _MENU)
             for at, old in past:
                 before.addAction(when(at), lambda old=old: self._begin(old, kept.id))
         menu.addSeparator()
@@ -225,7 +225,7 @@ class SkillsView(QWidget):
         number = text(str(i + 1), FAINT)
         number.setFixedWidth(18)
         kind.setAccessibleName(f"What step {i + 1} does")
-        kind.setStyleSheet("QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 6px 10px; } QComboBox QAbstractItemView { background: #11161f; }")
+        dress(kind, "QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 6px 10px; } QComboBox QAbstractItemView { background: #11161f; }")
         for act, title in skill.ACTS.items():
             kind.addItem(title, act)
         kind.setCurrentIndex(list(skill.ACTS).index(step.act))

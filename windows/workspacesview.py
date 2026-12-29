@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QMenu, QWidget
 import activity, memory, skill, workspaces
 from panels import FAINT, TalkRow, confirmed
-from style import WARNING, Button, column, empty, heading, scrolling, text, white
+from style import WARNING, Button, column, dress, empty, heading, scrolling, text, white
 
 
 class WorkspaceList(QWidget):
@@ -83,7 +83,7 @@ class WorkspaceList(QWidget):
 
     def _menu(self, button, lines):
         menu = QMenu(self)
-        menu.setStyleSheet("QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; } QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: #232c3a; }")
+        dress(menu, "QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; } QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: #232c3a; }")
         for words, action in lines:
             menu.addAction(words.replace("&", "&&"), action)
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))

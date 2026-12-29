@@ -40,7 +40,7 @@ enum Settings {
         "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "microphone": "", "microphoneName": "", "language": "", "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
-        "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
+        "orbSize": 0.75, "orbColor": "", "appearance": "dark", "orbX": 0.5, "orbY": 0.3,
         "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false,
         "proactive": Moments.Level.off.rawValue, "quietFrom": "", "quietTo": "", "mutedKinds": [String](), "notNow": [String: String](), "briefMorning": false, "briefMail": false, "briefedOn": "", "showChat": true, "showSettings": false,
         "reachKey": "", "notify": false, "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
@@ -111,6 +111,7 @@ enum Settings {
     static var orbSize: Double { store.double(forKey: "orbSize") }
     /// Six hex digits, or empty for the original colours.
     static var orbColor: String { string("orbColor") }
+    static var appearance: Appearance { Appearance(rawValue: string("appearance")) ?? .dark }
     /// Where the pop-up sits, from the bottom left (0, 0) to the top right (1, 1) of the screen.
     static var orbPlace: CGPoint { CGPoint(x: store.double(forKey: "orbX"), y: store.double(forKey: "orbY")) }
     /// Answers are shown at the top of the screen instead of spoken, and a button to talk is always there.

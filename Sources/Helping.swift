@@ -180,12 +180,12 @@ struct TourCard: View {
             ForEach(Tour.allCases, id: \.self) { step in
                 let isDone = done.contains(step.rawValue)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: isDone ? "checkmark.circle.fill" : "circle").foregroundStyle(isDone ? accent : .white.opacity(0.5)).font(.system(size: 11))
+                    Image(systemName: isDone ? "checkmark.circle.fill" : "circle").foregroundStyle(isDone ? accent : ink(0.5)).font(.system(size: 11))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(step.title).foregroundStyle(.white.opacity(isDone ? 0.55 : 0.92))
+                        Text(step.title).foregroundStyle(ink(isDone ? 0.55 : 0.92))
                         if step == next {
                             Text("“\(step.sentence)”").foregroundStyle(accent)
-                            Text(step.hint).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                            Text(step.hint).font(.system(size: 11)).foregroundStyle(ink(0.6))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -194,7 +194,7 @@ struct TourCard: View {
                 .accessibilityLabel(isDone ? step.title : "\(step.title): \(step.sentence) \(step.hint)").accessibilityValue(isDone ? "Done" : "To do")
             }
             Text(isPrivate ? "In a private session I tick nothing off." : next == nil ? "There is more under Skills and Connections." : "Leave it whenever you like. “Show me around” brings it back.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if done != Tour.done { done = Tour.done } }
     }
@@ -212,8 +212,8 @@ struct CheckupCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: line.isFine ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(line.isFine ? accent : warning).font(.system(size: 11))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(line.part).foregroundStyle(.white.opacity(0.92))
-                        Text(line.words).font(.system(size: 11)).foregroundStyle(line.isFine ? .white.opacity(0.6) : warning)
+                        Text(line.part).foregroundStyle(ink(0.92))
+                        Text(line.words).font(.system(size: 11)).foregroundStyle(line.isFine ? ink(0.6) : warning)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -240,7 +240,7 @@ private struct HelpCard<Content: View>: View {
             HStack {
                 Text(title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7)).frame(width: 20, height: 20) }
+                Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink(0.7)).frame(width: 20, height: 20) }
                     .buttonStyle(SoftButton()).help("Close").accessibilityLabel("Close: \(title)")
             }
             content()
@@ -248,7 +248,7 @@ private struct HelpCard<Content: View>: View {
         .font(.system(size: 12))
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(ink(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

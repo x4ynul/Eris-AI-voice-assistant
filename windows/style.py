@@ -1,7 +1,7 @@
 """The look: dark glass, soft buttons and gentle motion, all following the orb's colour."""
-import html, math, re, sys
+import functools, html, math, re, sys
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextOption
+from PySide6.QtGui import QColor, QFontMetricsF, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient, QTextOption
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QScrollArea, QSizePolicy, QSlider, QTextEdit,
                                QVBoxLayout, QWidget)
 import settings
@@ -10,8 +10,78 @@ from orb import phase_color, reduce_motion, tint
 WARNING = QColor(255, 115, 128)
 
 
-def accent():
-    return phase_color("idle") if tint(settings.get("orbColor")) else QColor(82, 224, 255)
+# The two themes. Colours are written as they are on dark, and this turns them into those for light. The same as in Sources/Style.swift.
+INK = (13, 18, 28)  # stands for white on light
+SHEET = {"#11161f": "#ffffff", "#232c3a": "#e3e7ed", "#2a3442": "#c3cad4", "#e9edf2": "#5b6675", "color: white": "color: rgb(13,18,28)"}  # pop-ups, controls, edges, the slider's handle
+light = False  # the window's theme
+_lit = False  # that of the widget that is being painted: the orb, the map and pop-ups over other apps stay dark
+
+
+def look_up():
+    """Reads the theme from the setting, or from Windows. Says whether it has changed."""
+    global light
+    before, wanted, hints, themes = light, settings.get("appearance"), QGuiApplication.styleHints(), Qt.ColorScheme
+    hints.setColorScheme({"light": themes.Light, "system": themes.Unknown}.get(wanted, themes.Dark))  # Unknown is the one of Windows. This also colours what Qt draws, such as menus
+    light = wanted == "light" or wanted == "system" and hints.colorScheme() == themes.Light
+    return light != before
+
+
+def on_light(alpha):
+    """Faint text needs more ink on light to stay readable."""
+    return alpha if alpha < 0.4 else 0.6 + 0.4 * (alpha - 0.4) / 0.6
+
+
+@functools.lru_cache(256)
+def _darkened(red, green, blue):
+    """Until text in it stands out from white, 8 to 1. Then it is still 4.5 to 1 on a tinted button in a pane."""
+    part = lambda value: value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+    while 1.05 / (0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue) + 0.05) < 8:
+        red, green, blue = red * 0.97, green * 0.97, blue * 0.97
+    return red, green, blue
+
+
+def readable(color, is_light=None):
+    """A bright colour as it is on dark, and a darker shade of it on light."""
+    if not (_lit if is_light is None else is_light):
+        return color
+    return QColor.fromRgbF(*_darkened(*color.getRgbF()[:3]), color.alphaF())
+
+
+def themed(style, is_light):
+    """A style sheet for one of the themes. ACCENT stands for the orb's colour."""
+    style = style.replace("ACCENT", accent(is_light).name())
+    if not is_light:
+        return style
+    for dark, bright in {**SHEET, WARNING.name(): readable(WARNING, True).name()}.items():
+        style = style.replace(dark, bright)
+    return re.sub(r"rgba\(255,255,255,([\d.]+)\)", lambda found: f"rgba({INK[0]},{INK[1]},{INK[2]},{on_light(float(found[1])):.3f})", style)
+
+
+def dress(widget, style):
+    """Gives a widget its style sheet, and remembers it for a change of theme."""
+    widget.setProperty("written", style)
+    widget.setStyleSheet(themed(clear(style), light and not widget.property("dark")))
+
+
+def painting(widget):
+    global _lit
+    _lit = light
+    while _lit and widget:
+        _lit, widget = not widget.property("dark"), widget.parentWidget()
+
+
+def accent(is_light=None):
+    return readable(phase_color("idle") if tint(settings.get("orbColor")) else QColor(82, 224, 255), is_light)
+
+
+def well():
+    """Something sunk in, such as a row of choices."""
+    return QColor(0, 0, 0, 18 if _lit else 77)
+
+
+def raised():
+    """Something that lies above the window."""
+    return QColor(255, 255, 255) if _lit else QColor(13, 17, 23)
 
 
 def asks_contrast():
@@ -29,7 +99,9 @@ contrast = False  # MainWindow asks when it is shown
 
 
 def white(alpha):
-    return QColor(255, 255, 255, 255 if contrast and alpha >= 0.4 else round(min(1, alpha * (2.2 if contrast else 1)) * 255))
+    """Text, lines and panes: white on dark, nearly black on light."""
+    alpha = 1 if contrast and alpha >= 0.4 else min(1, alpha * (2.2 if contrast else 1))
+    return QColor(*INK, round(on_light(alpha) * 255)) if _lit else QColor(255, 255, 255, round(alpha * 255))
 
 
 def clear(style):
@@ -47,9 +119,10 @@ def css(color):
     return f"rgba({color.red()},{color.green()},{color.blue()},{color.alphaF():.3f})"
 
 
-def sheet():
-    a = accent()
-    return f"""
+def sheet(is_dark=False):
+    is_light = light and not is_dark
+    a = accent(is_light)
+    return themed(f"""
 * {{ font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 13px; color: rgba(255,255,255,0.9); }}
 QLabel, QScrollArea, QTextEdit, #clear {{ background: transparent; border: none; }}
 QToolTip {{ background: #11161f; color: white; border: 1px solid #2a3442; padding: 4px; }}
@@ -67,7 +140,7 @@ QScrollBar:vertical {{ width: 5px; background: transparent; }}
 QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.16); border-radius: 2px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
 QCheckBox:focus, QComboBox:focus, QPlainTextEdit:focus {{ border: 1px solid {css(faded(a, 0.6))}; }}
-""" + ("#card, QLineEdit { border: 1px solid rgba(255,255,255,0.5); }" if contrast else "")
+""" + ("#card, QLineEdit { border: 1px solid rgba(255,255,255,0.5); }" if contrast else "") + ("QLineEdit { placeholder-text-color: rgba(255,255,255,0.4); }" if is_light else "QMenu { background: #11161f; }" if light else ""), is_light)
 
 
 # Motion
@@ -182,6 +255,7 @@ def draw_icon(p, name, area, color):
 # Parts
 
 def painter_for(widget):
+    painting(widget)
     p = QPainter(widget)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     return p
@@ -263,7 +337,7 @@ class Button(QAbstractButton):
         p = painter_for(self)
         if not self.isEnabled():
             p.setOpacity(0.35)
-        area, color = QRectF(self.rect()).adjusted(1, 1, -1, -1), self.color()
+        area, color = QRectF(self.rect()).adjusted(1, 1, -1, -1), readable(self.color())
         if self.isDown():
             p.translate(area.center())
             p.scale(0.95, 0.95)
@@ -275,7 +349,7 @@ class Button(QAbstractButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(color.lighter(round(100 + 14 * self._glow)))
             p.drawRoundedRect(area, radius, radius)
-            ink = QColor(0, 0, 0)
+            ink = QColor(255, 255, 255) if _lit else QColor(0, 0, 0)
         elif self.look == "glass":
             draw_glass(p, area, radius, (1.5 if is_on else 0.8) + self._glow * 0.6)
             ink = color if is_on else white(0.7 + 0.25 * self._glow)
@@ -356,7 +430,7 @@ class Segments(QWidget):
     def paintEvent(self, event):
         p, area = painter_for(self), QRectF(self.rect())
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 77))
+        p.setBrush(well())
         p.drawRoundedRect(area, area.height() / 2, area.height() / 2)
         last = len(self.buttons) - 1
         first = max(0, min(last, int(self._place)))
@@ -452,6 +526,14 @@ class Drawer(QWidget):
         self.panel.setGeometry(self.width() - self._full if self._from_left else 0, 0, self._full, self.height())
 
 
+def draw_stage(p, area):
+    """The dark pane that the orb and the map get in the light theme, because their light needs the dark."""
+    if light:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(8, 9, 13))
+        p.drawRoundedRect(area, 24, 24)
+
+
 class Backdrop(QWidget):
     """Black, with the orb's light in it. The light moves only when the assistant wakes or rests."""
     def __init__(self, state):
@@ -483,7 +565,7 @@ class Backdrop(QWidget):
 
     def paintEvent(self, event):
         p, w, h, on = QPainter(self), self.width(), self.height(), self._awake
-        p.fillRect(self.rect(), QColor(4, 5, 7))
+        p.fillRect(self.rect(), QColor(244, 246, 249) if light else QColor(4, 5, 7))
         for alpha, size, x, y in [(0.2, 0.75, 0.44 + 0.12 * on, 0.4), (0.1, 0.6, 0.24 - 0.16 * on, 0.86 + 0.14 * on),
                                   (0.08, 0.5, 0.98 - 0.18 * on, 0.16 - 0.14 * on)]:
             glow = QRadialGradient(QPointF(w * x, h * y), w * size / 2)
@@ -496,7 +578,7 @@ class Backdrop(QWidget):
 def text(words, style="", wrap=False):
     label = QLabel(words)
     label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setStyleSheet(clear(style))
+    dress(label, style)
     label.setWordWrap(wrap)
     label.setIndent(0)
     return label
@@ -507,7 +589,7 @@ class Elided(QLabel):
     def __init__(self, words="", style=""):
         super().__init__()
         self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setStyleSheet(style)
+        dress(self, style)
         self.setText(words)
 
     def setText(self, words):
@@ -594,3 +676,16 @@ def column(parent=None, spacing=11, margins=(0, 0, 0, 0)):
     layout.setSpacing(spacing)
     layout.setContentsMargins(*margins)
     return layout
+
+
+def check():
+    global light, _lit
+    before = light, _lit
+    try:
+        light = _lit = False
+        assert white(0.6) == QColor(255, 255, 255, 153) and readable(WARNING) == WARNING and "255,255,255,0.9" in sheet() and "ACCENT" not in themed("color: ACCENT", False)
+        light = _lit = True
+        assert white(1).red() < 20 and white(0.04).alpha() == 10 and white(0.5).alpha() > 153 and readable(WARNING).red() < 200 and readable(QColor(0, 0, 0)) == QColor(0, 0, 0)
+        assert not re.search("255,255,255|color: white|#11161f|#ff7380", sheet() + themed(f"color: {WARNING.name()}", True)) and "255,255,255,0.9" in sheet(is_dark=True)
+    finally:
+        light, _lit = before

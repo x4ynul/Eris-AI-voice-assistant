@@ -173,7 +173,7 @@ struct SettingsPanel: View {
                 note("Reads the inbox of Apple's Mail app. For Gmail, add your Google account there once. The first time, macOS asks whether Eris may control Mail.")
                 row("Accounts") { Chip(title: "Open Mail") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mail.app")) } }
             }
-            note(provider.readsDiary ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider.readsDiary ? .white.opacity(0.6) : warning)
+            note(provider.readsDiary ? "\(assistantName) looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later actions in that conversation need your OK more often." : "This only works with Claude.", color: provider.readsDiary ? ink(0.6) : warning)
         }
         card {
             row("Remember things") { Toggle("Remember things", isOn: $remember) }
@@ -238,7 +238,7 @@ struct SettingsPanel: View {
         }
         card {
             row("Stop everything") { Text("⌃⌘⎋").foregroundStyle(accent).accessibilityLabel("Control Command Escape") }
-            note(StopKey.isOn ? "Works in every app. It ends what \(assistantName) is doing, also in the background, and says no to anything that waits for your OK." : "Another app uses these keys. “Stop everything”, by voice or in the menu bar, still works.", color: StopKey.isOn ? .white.opacity(0.6) : warning)
+            note(StopKey.isOn ? "Works in every app. It ends what \(assistantName) is doing, also in the background, and says no to anything that waits for your OK." : "Another app uses these keys. “Stop everything”, by voice or in the menu bar, still works.", color: StopKey.isOn ? ink(0.6) : warning)
         }
         card { Permissions() }.id("Permissions")
     }
@@ -249,7 +249,7 @@ struct SettingsPanel: View {
         VStack(alignment: .leading, spacing: 13, content: content)
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).modifier(ContrastEdge(radius: 16))
+            .background(ink(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).modifier(ContrastEdge(radius: 16))
     }
 
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
@@ -269,7 +269,7 @@ struct SettingsPanel: View {
         .id(title)
     }
 
-    private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View {
+    private func note(_ text: String, color: Color = ink(0.6)) -> some View {
         Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -307,7 +307,7 @@ struct GrantList: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(grant.title).lineLimit(2).truncationMode(.middle).help(grant.title)
-                                Text(grant.end.prefix(1).uppercased() + grant.end.dropFirst()).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                                Text(grant.end.prefix(1).uppercased() + grant.end.dropFirst()).font(.system(size: 11)).foregroundStyle(ink(0.6))
                             }
                             Spacer(minLength: 8)
                             Chip(title: "Take back") {
@@ -320,7 +320,7 @@ struct GrantList: View {
                     Text(failed ? "This one is over for now, but could not be removed from the disk, so it may be back after a restart." : valid.isEmpty
                         ? "Nothing. When \(Settings.assistantName) asks to change files in a folder, open a site, control an app, run a command or look something up in a connection, this window offers to allow it for longer."
                         : "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time.")
-                        .font(.system(size: 11)).foregroundStyle(failed ? warning : .white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 11)).foregroundStyle(failed ? warning : ink(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -364,7 +364,7 @@ struct Permissions: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(isFirst ? .semibold : .regular)
-                if isFirst { Text(reason).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)) }
+                if isFirst { Text(reason).font(.system(size: 11)).foregroundStyle(ink(0.65)) }
             }
             Spacer()
             if granted {
@@ -438,7 +438,7 @@ private struct ServiceFields: View {
                     SoftField("Price in dollars for writing", "out $", $priceOut, alignment: .trailing).frame(width: 52)
                 }
             }
-            hint("Works with services that offer OpenAI's “Responses”, such as LM Studio and OpenRouter. The key stays in your keychain and only goes to this address. \(Service.isHere ? "This one runs on this Mac, so nothing leaves it unless you set it up that way." : "What you say goes to whoever runs it.")", .white.opacity(0.6))
+            hint("Works with services that offer OpenAI's “Responses”, such as LM Studio and OpenRouter. The key stays in your keychain and only goes to this address. \(Service.isHere ? "This one runs on this Mac, so nothing leaves it unless you set it up that way." : "What you say goes to whoever runs it.")", ink(0.6))
         }
         .onChange(of: address) { (key, problem) = ("", "") }
     }

@@ -81,17 +81,17 @@ struct UsageMeter: View {
                 ForEach(plan, id: \.name) { bar($0, now: context.date) }
                 if !plan.isEmpty {
                     Text("Your whole Claude plan, not only \(Settings.assistantName). As of \(when(usage.time)).")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                        .font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
                 if plan.isEmpty, provider.reportsPlan {
-                    Text("With a Claude plan, its limits show up here after the next answer.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                    Text("With a Claude plan, its limits show up here after the next answer.").font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
                 line("Asked today", usage.total(today: true))
                 line("Last 7 days", usage.total(today: false))
                 let ais = usage.byAI
-                if ais.count > 1 { ForEach(ais, id: \.name) { line($0.name, $0.total, isShort: true).padding(.leading, 12).foregroundStyle(.white.opacity(0.75)) } }
+                if ais.count > 1 { ForEach(ais, id: \.name) { line($0.name, $0.total, isShort: true).padding(.leading, 12).foregroundStyle(ink(0.75)) } }
                 if usage.total(today: false).cost != nil {
-                    Text("Costs are estimates, for AIs that charge by use. Your bill counts.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                    Text("Costs are estimates, for AIs that charge by use. Your bill counts.").font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -103,10 +103,10 @@ struct UsageMeter: View {
             HStack {
                 Text(use.name)
                 Spacer()
-                Text(isOver ? "started afresh" : "resets \(when(use.resets))").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                Text(isOver ? "started afresh" : "resets \(when(use.resets))").font(.system(size: 11)).foregroundStyle(ink(0.6))
                 Text("\(Int((share * 100).rounded()))%").monospacedDigit().foregroundStyle(share > 0.85 ? warning : accent)
             }
-            Capsule().fill(.white.opacity(0.09)).frame(height: 4)
+            Capsule().fill(ink(0.09)).frame(height: 4)
                 .overlay(alignment: .leading) {
                     GeometryReader { space in Capsule().fill(share > 0.85 ? warning : accent).frame(width: space.size.width * share) }
                 }
@@ -118,7 +118,7 @@ struct UsageMeter: View {
         HStack {
             Text(title)
             Spacer()
-            Text("\(total.requests)\(isShort ? "" : total.requests == 1 ? " request" : " requests") · \(total.tokens.formatted(.number.notation(.compactName))) tokens" + (total.cost.map { " · " + ($0 > 0 && $0 < 0.01 ? "under $0.01" : String(format: "$%.2f", $0)) } ?? "")).monospacedDigit().foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.8)
+            Text("\(total.requests)\(isShort ? "" : total.requests == 1 ? " request" : " requests") · \(total.tokens.formatted(.number.notation(.compactName))) tokens" + (total.cost.map { " · " + ($0 > 0 && $0 < 0.01 ? "under $0.01" : String(format: "$%.2f", $0)) } ?? "")).monospacedDigit().foregroundStyle(ink(0.7)).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 

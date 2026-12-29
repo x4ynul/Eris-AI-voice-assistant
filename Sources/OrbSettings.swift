@@ -87,11 +87,14 @@ private struct DragArea: NSViewRepresentable {
 struct OrbSettings: View {
     let preview: () -> Void
     @AppStorage("orbColor") private var hex = Settings.orbColor
+    @AppStorage("appearance") private var look = Settings.appearance
     @AppStorage("orbX") private var x = Double(Settings.orbPlace.x)
     @AppStorage("orbY") private var y = Double(Settings.orbPlace.y)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
+            Text("Appearance").accessibilityHidden(true)
+            Segments(title: "Appearance", options: Appearance.allCases.map { ($0.title, $0) }, selection: $look).id("Appearance")
             HStack(spacing: 4) {
                 Text("Colour").fixedSize().accessibilityHidden(true)
                 Spacer(minLength: 4)
@@ -110,7 +113,7 @@ struct OrbSettings: View {
             }
             pad
             Text("Drag the dot or use the arrow keys. You can also drag the orb itself when it pops up.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: 11)).foregroundStyle(ink(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -119,7 +122,7 @@ struct OrbSettings: View {
         Button { hex = value } label: {
             Circle().fill(color).frame(width: 15, height: 15)
                 .padding(2.5)
-                .overlay(Circle().stroke(.white, lineWidth: 1.5).opacity(hex == value ? 1 : 0))
+                .overlay(Circle().stroke(ink(1), lineWidth: 1.5).opacity(hex == value ? 1 : 0))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -133,8 +136,8 @@ struct OrbSettings: View {
         GeometryReader { area in
             let dot: CGFloat = 20, width = area.size.width - dot, height = area.size.height - dot
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.3))
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.1))
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(well)
+                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ink(0.1))
                 Circle().fill(Phase.idle.color).frame(width: dot, height: dot)
                     .shadow(color: Phase.idle.color, radius: 7)
                     .offset(x: x * width, y: (1 - y) * height)

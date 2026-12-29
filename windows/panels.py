@@ -5,7 +5,7 @@ from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSizePolicy, QWidget
 import activity, overview, permissions, settings, takeback, talks, usage
 import provider as ai
-from style import WARNING, Button, Elided, Glass, accent, column, empty, heading, row, scrolling, text, white
+from style import WARNING, Button, Elided, Glass, accent, column, dress, empty, heading, row, scrolling, text, white
 
 FAINT = "font-size: 12px; color: rgba(255,255,255,0.55);"
 
@@ -20,7 +20,7 @@ def when(moment):
 def _box(parent, title, detail):
     box = QMessageBox(QMessageBox.Icon.NoIcon, settings.name(), title, parent=parent)
     box.setTextFormat(Qt.TextFormat.PlainText)
-    box.setStyleSheet("QMessageBox { background: #11161f; } QPushButton { background: #232c3a; padding: 6px 16px; border-radius: 8px; }")
+    dress(box, "QMessageBox { background: #11161f; } QPushButton { background: #232c3a; padding: 6px 16px; border-radius: 8px; }")
     box.setInformativeText(detail)
     return box
 
@@ -115,7 +115,7 @@ class ActivityView(Glass):
         across.setSpacing(9)
         clock = text(when(act.time), "font-size: 10.5px; color: rgba(255,255,255,0.5);")
         clock.setFixedWidth(84)
-        parts.addWidget(text(act.what, f"font-size: 12px; color: {(WARNING if act.is_held else accent()).name()};", wrap=True))
+        parts.addWidget(text(act.what, f"font-size: 12px; color: {WARNING.name() if act.is_held else 'ACCENT'};", wrap=True))
         if act.level is not None:
             parts.addWidget(text(f"Level {act.level}, {permissions.LEVELS[act.level]}", "font-size: 10.5px; color: rgba(255,255,255,0.5);"))
         if act.detail:
@@ -240,7 +240,7 @@ class UsageMeter(QWidget):
     def refresh(self):
         is_claude, now = settings.get("provider") in ai.REPORTS_PLAN, time.time()
         plan = usage.now.recent_plan() if is_claude else []
-        seen = (is_claude, [(use.name, use.share, use.resets < now) for use in plan], usage.now.total(1), usage.now.total(7), usage.now.by_ai(), accent().name())
+        seen = (is_claude, [(use.name, use.share, use.resets < now) for use in plan], usage.now.total(1), usage.now.total(7), usage.now.by_ai(), "ACCENT")
         if not self.isVisible() or seen == self._seen:
             return
         self._seen = seen
@@ -248,7 +248,7 @@ class UsageMeter(QWidget):
         for use in plan:
             is_over = use.resets < now
             share = 0 if is_over else use.share
-            color = (WARNING if share > 0.85 else accent()).name()
+            color = WARNING.name() if share > 0.85 else "ACCENT"
             self._line(text(use.name), text("started afresh" if is_over else f"resets {when(use.resets)}", self.SMALL), text(f"{share:.0%}", f"color: {color};"))
             bar = QProgressBar()
             bar.setAccessibleName(f"{use.name} used")
@@ -256,7 +256,7 @@ class UsageMeter(QWidget):
             bar.setValue(round(share * 100))
             bar.setTextVisible(False)
             bar.setFixedHeight(4)
-            bar.setStyleSheet("QProgressBar { background: rgba(255,255,255,0.09); border: none; border-radius: 2px; }"
+            dress(bar, "QProgressBar { background: rgba(255,255,255,0.09); border: none; border-radius: 2px; }"
                               f"QProgressBar::chunk {{ background: {color}; border-radius: 2px; }}")
             self.lines.addWidget(bar)
         if is_claude:

@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QWidget
 import activity, connections, elements, log, permissions, service, settings, use
 from panels import confirmed
-from style import WARNING, Button, Segments, Switch, accent, column, empty, row, text
+from style import WARNING, Button, Segments, Switch, accent, column, dress, empty, row, text
 from window import SMALL, Card
 
 WARN = f"font-size: 11px; color: {WARNING.name()};"
@@ -171,7 +171,7 @@ class ConnectionCard(Card):
                 words.addWidget(text(more, SMALL, wrap=True))
         if tool.is_approved:
             state = QHBoxLayout()
-            state.addWidget(text(grant.end if grant else "Asks each time", f"font-size: 11px; color: {accent().name()};"))
+            state.addWidget(text(grant.end if grant else "Asks each time", f"font-size: 11px; color: ACCENT;"))
             if grant:
                 state.addWidget(Button(f"Take back: {grant.title}", lambda: self._take_back(grant), "Take back"))
             state.addStretch()

@@ -116,14 +116,14 @@ struct CompareCard: View {
                         Text(rival.title).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Text(score.problem == nil ? "\(score.right) of \(score.asked) right · \(String(format: "%.1f", score.pace)) s · \(score.tokens.formatted(.number.notation(.compactName))) tokens" : "stopped")
-                            .monospacedDigit().foregroundStyle(.white.opacity(0.7))
+                            .monospacedDigit().foregroundStyle(ink(0.7))
                     }
                     if let problem = score.problem { Text(problem).font(.system(size: 11)).foregroundStyle(warning).fixedSize(horizontal: false, vertical: true) }
                 }
                 .accessibilityElement(children: .combine)
             }
             Text("Asks every AI that is ready the same six short questions, one after the other. That uses a little of each plan. Of what I know about you, only the name I call you is sent, and nothing is done on this Mac. The time is for a whole answer.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
         }
         .onDisappear { compare.stop() }
     }

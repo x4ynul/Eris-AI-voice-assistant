@@ -2,7 +2,7 @@
 import os, re, subprocess, sys, threading, time
 from pathlib import Path
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
 import activity, compare, fileindex, find, health, helping, manner, memory, moments, palette, permissions, privacy, routing, service, settings, updates, voices, wakeword, workspaces
@@ -13,7 +13,7 @@ from panels import ActivityView, TalkList, UsageMeter, confirmed
 from skillsview import SkillsView
 from orb import PRESETS, Caption, Orb, phase_color, tint
 import style
-from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
+from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, dress, empty, faded, field, heading,
                    painter_for, row, scrolling, sheet, text, white)
 
 SMALL = "font-size: 11px; color: rgba(255,255,255,0.6);"
@@ -77,7 +77,7 @@ class Card(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("card")
-        self.setStyleSheet("#card { background: rgba(255,255,255,0.04); border-radius: 16px; }")
+        dress(self, "#card { background: rgba(255,255,255,0.04); border-radius: 16px; }")
         self.column = column(self, 12, (13, 13, 13, 13))
 
     def row(self, words, *controls):
@@ -116,7 +116,7 @@ MENU = ("QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; }
 def choose(button, options, then):
     """A menu under a button. options: [(value, words)]"""
     menu = QMenu(button)
-    menu.setStyleSheet(MENU)
+    dress(menu, MENU)
     for value, words in options:
         menu.addAction(words.replace("&", "&&"), lambda value=value: then(value))
     menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
@@ -381,7 +381,7 @@ class VoicePicker(QWidget):
         self.choice.setAccessibleName(f"Voice: {voices.title(voice)}")
         self.remove.setVisible(voice.startswith("added:"))
         self.hint.setText(problem or self.HINT)
-        self.hint.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if problem else SMALL)
+        dress(self.hint, f"font-size: 11px; color: {WARNING.name()};" if problem else SMALL)
 
     def _pick(self, voice):
         settings.put("voiceName", voice)
@@ -488,7 +488,7 @@ class PositionPad(QWidget):
     def paintEvent(self, event):
         p, color = painter_for(self), phase_color("idle")
         p.setPen(QPen(white(0.45 if self.hasFocus() else 0.1), 1))
-        p.setBrush(QColor(0, 0, 0, 77))
+        p.setBrush(style.well())
         p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         centre = QPointF(10 + settings.get("orbX") * (self.width() - 20), 10 + (1 - settings.get("orbY")) * (self.height() - 20))
         p.setPen(Qt.PenStyle.NoPen)
@@ -602,6 +602,7 @@ class SettingsPanel(Glass):
                     swatch.setChecked(False)
                 group.setExclusive(True)
                 choose(color.name()[1:].upper())
+        card.stack("Appearance", self._choice("Appearance", "appearance", [("dark", "Dark"), ("light", "Light"), ("system", "As the system")], lambda: app.window.restyle()))
         card.row("Colour", custom)
         line = QHBoxLayout()
         for swatch in swatches:
@@ -635,7 +636,7 @@ class SettingsPanel(Glass):
             reading.setText(f"{settings.name()} looks only when a request needs it, and changes nothing without asking. What it reads is sent to Claude. Later "
                             "actions in that conversation need your OK more often. It needs the classic Outlook app, with your accounts in it: the new Outlook "
                             "doesn't let other programs look in." if can_read else "This only works with Claude.")
-            reading.setStyleSheet(SMALL if can_read else f"font-size: 11px; color: {WARNING.name()};")
+            dress(reading, SMALL if can_read else f"font-size: 11px; color: {WARNING.name()};")
             meter.refresh()
             chosen = settings.get("provider")
             if settings.get("backup") == chosen:
@@ -745,7 +746,7 @@ class SettingsPanel(Glass):
         silence = []
         talk.row("Keep talking", Switch("keepListening", "Keep the conversation going", lambda on: silence[0].setEnabled(on)))
         times = Card()
-        times.setStyleSheet("background: transparent;")
+        dress(times, "background: transparent;")
         times.column.setContentsMargins(0, 0, 0, 0)
         times.hide()
         more = Button("Advanced", lambda: (times.setVisible(times.isHidden()), more.change(words="Show" if times.isHidden() else "Hide")), "Show")
@@ -793,7 +794,7 @@ class SettingsPanel(Glass):
             is_wrong = moments.minutes(settings.get("quietFrom")) is None or moments.minutes(settings.get("quietTo")) is None
             quiet_note.setText("Write the times like 22:00 and 07:00. Until then there are no quiet hours." if is_wrong else
                                "Then Eris doesn't speak by itself. Timers still ring, and what can't wait comes as a line on the screen. It can't see the focus mode of Windows.")
-            quiet_note.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if is_wrong else SMALL)
+            dress(quiet_note, f"font-size: 11px; color: {WARNING.name()};" if is_wrong else SMALL)
         begin, end = field("quietFrom", "22:00", "Quiet hours begin", quiet_changed, 62), field("quietTo", "07:00", "Quiet hours end", quiet_changed, 62)
         lines.addLayout(row("From, to", begin, end))
         lines.addWidget(quiet_note)
@@ -833,7 +834,7 @@ class SettingsPanel(Glass):
             "This phrase is too short or means something else already, so “silent mode” is used. Try two words that are easy to say." if is_refused else
             f"“{called}{phrase}” shows answers as text instead of speaking them. “Turn off {phrase}” brings the voice back."
             + ("" if wakes else " Hold Ctrl to say it."))
-        self.phrase_note.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if is_refused else SMALL)
+        dress(self.phrase_note, f"font-size: 11px; color: {WARNING.name()};" if is_refused else SMALL)
 
     def _name_wake(self):
         self.wake_label.setText(f"Wake on “{settings.name()[:18]}”")
@@ -910,7 +911,7 @@ class ConversationPanel(Glass):
         if not from_user:
             return bubble
         # As wide as its words, up to the width of the panel.
-        bubble.setStyleSheet("font-size: 13px;")
+        dress(bubble, "font-size: 13px;")
         bubble.ensurePolished()
         widest = max(bubble.fontMetrics().horizontalAdvance(line) for line in words.split("\n")) + 4
         bubble.setFixedWidth(min(176, widest))
@@ -935,11 +936,14 @@ class OrbArea(QWidget):
         self.app = app
         self.orb = Orb(app.state, press, always_shown=True)
         self.caption = Caption(app.state, backed=False)
-        self.welcome = text("", "font-size: 25px; font-weight: 300;")
+        self.welcome = text("", "font-size: 25px; font-weight: 300; color: rgba(255,255,255,0.9);")
         self.hint = text("", "font-size: 12.5px; color: rgba(255,255,255,0.6);")
         for part in (self.orb, self.caption, self.welcome, self.hint):
             part.setParent(self)
+        self.setProperty("dark", True)
         for part in (self.welcome, self.hint):
+            part.setProperty("dark", True)
+            dress(part, part.property("written"))
             part.setAlignment(Qt.AlignmentFlag.AlignCenter)
         QTimer(self, interval=30000, timeout=self.greet).start()
         app.state.changed.connect(self.greet)
@@ -955,6 +959,9 @@ class OrbArea(QWidget):
         self.caption.setVisible(is_busy)
         self.welcome.setVisible(not is_busy)
         self.hint.setVisible(not is_busy)
+
+    def paintEvent(self, event):
+        style.draw_stage(painter_for(self), QRectF(self.rect()).adjusted(0, 0, 0, -10))
 
     def resizeEvent(self, event):
         w, h = self.width(), self.height()
@@ -1004,7 +1011,7 @@ class InputBar(Glass):
         kind = "Send" if self.ask.text().strip() else "Stop" if self.app.state.phase != "idle" else "Talk"
         if self.act.accessibleName() != kind:
             self.act.change(icon={"Send": "up", "Stop": "stop", "Talk": "mic"}[kind], label=kind,
-                            color=(lambda: QColor(255, 255, 255)) if kind == "Stop" else accent)
+                            color=(lambda: white(1)) if kind == "Stop" else accent)
 
     def _act(self):
         self._send() if self.ask.text().strip() else self._press()
@@ -1242,15 +1249,25 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, lambda: app.state.phase != "idle" and app.stop())
         QShortcut(QKeySequence("Ctrl+K"), self, self.find)
         app.state.changed.connect(self._back_to_orb)
+        style.look_up()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._follow)
         self.setStyleSheet(sheet())
         self.rebuild()
 
+    def _follow(self):
+        if settings.get("appearance") == "system":
+            self.restyle()
+
     def restyle(self):
-        """The interface follows the orb's colour."""
+        """The interface follows the orb's colour and the theme. Nothing is built anew, so nothing being written is lost."""
+        style.look_up()
         self.setStyleSheet(sheet())
         self.app.state.changed.emit()
         for part in self.findChildren(QWidget):
+            if written := part.property("written"):
+                dress(part, written)
             part.update()
+        self._color_title()
 
     def find(self, show=False):
         """Opens the palette, or closes it. show: only opens it."""
@@ -1381,10 +1398,10 @@ class MainWindow(QMainWindow):
     def _show_held(self, beside=None):
         beside = beside or self.held_button
         menu = QMenu(beside)
-        menu.setStyleSheet(MENU)
+        dress(menu, MENU)
         for one in self.app.state.held:
             part = menu.addMenu(" ".join(one.text.split()).replace("&", "&&")[:120])
-            part.setStyleSheet(MENU)
+            dress(part, MENU)
             part.addAction(moments.why(one.kind).split(" Say “")[0]).setEnabled(False)
             for choice, words in [("seen", "Seen"), ("not now", "Not today"), ("stop", "Switch this off")][:3 if moments.can_stop(one.kind) else 1]:
                 part.addAction(words, lambda choice=choice, one=one: self.app.chose(choice, one))
@@ -1445,10 +1462,14 @@ class MainWindow(QMainWindow):
             style.contrast = wanted
             self.setStyleSheet(sheet())
             self.rebuild()
+        self._color_title()
+
+    def _color_title(self):
         if sys.platform == "win32":  # Windows 11: the title bar takes the window's colour. Older versions ignore this.
             import ctypes
-            color = ctypes.c_int(0x070504)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(int(self.winId())), 35, ctypes.byref(color), 4)  # DWMWA_CAPTION_COLOR
+            for what, value in [(35, 0xF9F6F4 if style.light else 0x070504)] + [(36, 0x1C120D if style.light else 0xFFFFFFFF)]:  # DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR: as Windows has it on dark
+                color = ctypes.c_uint(value)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(int(self.winId())), what, ctypes.byref(color), 4)
 
     def closeEvent(self, event):
         event.ignore()  # she stays in the notification area

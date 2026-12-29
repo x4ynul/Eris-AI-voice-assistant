@@ -73,7 +73,6 @@ struct CommandCentre: View {
         }
         .ignoresSafeArea()
         .tint(accent)
-        .preferredColorScheme(.dark)
     }
 
     private var palette: some View {
@@ -123,7 +122,7 @@ struct CommandCentre: View {
         }
         .overlay {
             Text((assistantName.trimmingCharacters(in: .whitespaces).isEmpty ? "Eris" : assistantName) + (state.isPrivate ? " · Private session" : ""))
-                .font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(.white.opacity(0.8))
+                .font(.system(size: 13, weight: .medium, design: .rounded)).foregroundStyle(ink(0.8))
                 .lineLimit(1).frame(maxWidth: 300)
                 .accessibilityAddTraits(.isHeader)
         }
@@ -133,7 +132,7 @@ struct CommandCentre: View {
     private func toggle(_ title: String, _ symbol: String, _ isOn: Binding<Bool>, help: String? = nil) -> some View {
         Button { isOn.wrappedValue.toggle() } label: {
             Image(systemName: symbol).font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(isOn.wrappedValue ? accent : .white.opacity(0.7))
+                .foregroundStyle(isOn.wrappedValue ? accent : ink(0.7))
                 .frame(width: 34, height: 28)
                 .modifier(Glass(shape: Capsule(), strength: isOn.wrappedValue ? 1.5 : 0.8))
         }
@@ -163,7 +162,7 @@ private struct Stage: View {
             if showMemory { MemoryView(state: state, dictate: actions.dictate, open: actions.open).transition(.opacity) }
             else if showActivity { ActivityView(state: state, actions: actions).transition(.opacity) }
             else if showSkills { SkillsView(state: state, run: actions.run).transition(.opacity) }
-            else { orb.transition(.opacity) }
+            else { orb.modifier(DarkStage()).padding(.bottom, 10).transition(.opacity) }
             if state.phase == .asking { consent.transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))) }
             HitList(state: state, open: actions.file)
             if !showActivity { tasks } // there they have more room
@@ -206,18 +205,18 @@ private struct Stage: View {
     private var consent: some View {
         VStack(spacing: 9) {
             if let asked = state.asked, asked.isLong {
-                ScrollView { Text(asked.detail).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.9)).textSelection(.enabled).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView { Text(asked.detail).font(.system(size: 12.5)).foregroundStyle(ink(0.9)).textSelection(.enabled).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }
                     .frame(maxWidth: 540, maxHeight: 130).padding(12).glass(14)
             }
             HStack(spacing: 8) {
-                Chip(title: "Don’t allow", color: .white.opacity(0.85)) { actions.answer(false, nil) }
+                Chip(title: "Don’t allow", color: ink(0.85)) { actions.answer(false, nil) }
                 Chip(title: "Allow", color: warning) { actions.answer(true, nil) }
             }
             if let asked = state.asked {
                 if let grant = asked.grant {
                     HStack(spacing: 8) {
                         ForEach(state.isPrivate ? [.conversation] : Span.allCases, id: \.self) { span in
-                            Chip(title: span.title, color: .white.opacity(0.7)) { actions.answer(true, span) }.accessibilityLabel("Allow: \(span.title)")
+                            Chip(title: span.title, color: ink(0.7)) { actions.answer(true, span) }.accessibilityLabel("Allow: \(span.title)")
                         }
                     }
                     Text("Level \(asked.level.rawValue), \(asked.level.title). For longer: \(grant.title.prefix(1).lowercased() + grant.title.dropFirst()).")
@@ -226,7 +225,7 @@ private struct Stage: View {
                 }
             }
         }
-        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+        .font(.system(size: 11)).foregroundStyle(ink(0.6)).multilineTextAlignment(.center)
         .padding(.bottom, 14)
     }
 
@@ -234,10 +233,10 @@ private struct Stage: View {
         VStack(spacing: 7) {
             // Looks at the clock again each minute.
             TimelineView(.everyMinute) { Text(greeting($0.date)) }
-                .font(.system(size: 25, weight: .light, design: .rounded)).foregroundStyle(.white.opacity(0.92))
+                .font(.system(size: 25, weight: .light, design: .rounded)).foregroundStyle(ink(0.92))
                 .lineLimit(1).minimumScaleFactor(0.6)
             Text(wakeWord ? "Say “\(assistantName)”, hold ⌥, or type below" : "Hold ⌥, click the orb, or type below")
-                .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: 12.5)).foregroundStyle(ink(0.6))
                 .lineLimit(2).multilineTextAlignment(.center)
         }
         .padding(.top, 14)
@@ -260,10 +259,10 @@ private struct Stage: View {
                 HStack(spacing: 9) {
                     ProgressView().controlSize(.mini)
                     if job.isDeep { Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(accent).accessibilityLabel("Deep dive") }
-                    Text(job.prompt).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).help(job.prompt)
+                    Text(job.prompt).font(.system(size: 12)).foregroundStyle(ink(0.85)).lineLimit(1).help(job.prompt)
                     Spacer(minLength: 4)
                     Button { actions.cancel(job) } label: {
-                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.7)).frame(width: 20, height: 20)
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(ink(0.7)).frame(width: 20, height: 20)
                     }
                     .buttonStyle(SoftButton())
                     .help("Cancel this task").accessibilityLabel("Cancel \(job.prompt)")
@@ -296,9 +295,9 @@ private struct InputBar: View {
                     Text("Deep dive")
                 }
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(state.deepNext ? accent : .white.opacity(0.62))
+                .foregroundStyle(state.deepNext ? accent : ink(0.62))
                 .padding(.horizontal, 11).frame(height: 30)
-                .background(state.deepNext ? accent.opacity(0.18) : .white.opacity(0.05), in: Capsule())
+                .background(state.deepNext ? accent.opacity(0.18) : ink(0.05), in: Capsule())
                 .overlay(Capsule().strokeBorder(accent.opacity(state.deepNext ? 0.55 : 0), lineWidth: 0.75))
                 .fixedSize()
             }
@@ -316,9 +315,9 @@ private struct InputBar: View {
             Button(action: draft.isEmpty ? (active ? actions.stop : actions.talk) : send) {
                 Image(systemName: draft.isEmpty ? (active ? "stop.fill" : "mic.fill") : "arrow.up")
                     .contentTransition(.symbolEffect(.replace))
-                    .font(.system(size: 13, weight: .bold)).foregroundStyle(.black)
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(onAccent)
                     .frame(width: 32, height: 32)
-                    .background(showsStop ? .white : accent, in: Circle())
+                    .background(showsStop ? ink(1) : accent, in: Circle())
                     .shadow(color: accent.opacity(0.5), radius: 8)
             }
             .buttonStyle(SoftButton())
@@ -351,7 +350,7 @@ private struct ConversationPanel: View {
                 Text(showsTalks ? "Saved conversations" : "Conversation").font(.system(size: 14, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { showsTalks.toggle() } label: {
-                    Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(showsTalks ? accent : .white.opacity(0.7)).frame(width: 26, height: 24)
+                    Image(systemName: "list.bullet").font(.system(size: 13)).foregroundStyle(showsTalks ? accent : ink(0.7)).frame(width: 26, height: 24)
                 }
                 .buttonStyle(SoftButton())
                 .help(showsTalks ? "Back to the conversation" : "Show saved conversations")
@@ -375,7 +374,7 @@ private struct ConversationPanel: View {
                 }
             } else if state.log.isEmpty {
                 Text(state.isPrivate ? "What we talk about shows up here and is gone when you end the private session." : "What we talk about shows up here.")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 12)).foregroundStyle(ink(0.55))
                 Spacer()
             } else {
                 ScrollViewReader { reader in ScrollView {
@@ -415,7 +414,7 @@ private struct ConversationPanel: View {
     private func message(_ entry: Entry) -> some View {
         Text(entry.fromUser || entry.isOutside == true ? AttributedString(entry.text) : styled(entry.text))
             .font(.system(size: 12.5)).lineSpacing(2.5)
-            .foregroundStyle(.white.opacity(entry.fromUser ? 0.95 : 0.85))
+            .foregroundStyle(ink(entry.fromUser ? 0.95 : 0.85))
             .textSelection(.enabled)
             .padding(.horizontal, entry.fromUser ? 12 : 0).padding(.vertical, entry.fromUser ? 8 : 0)
             .background { if entry.fromUser { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(accent.opacity(0.17)) } }

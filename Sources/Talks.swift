@@ -146,11 +146,11 @@ struct TalkList: View {
         VStack(alignment: .leading, spacing: 10) {
             if state.talks.isEmpty {
                 Text(Settings.savesTalks ? "Your conversations will be listed here." : "Saving conversations is switched off in the settings, under Privacy.")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 12)).foregroundStyle(ink(0.55))
                 Spacer()
             } else {
                 SoftField("Search conversations", "Search", $search)
-                if talks.isEmpty { Text("Nothing found.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)) }
+                if talks.isEmpty { Text("Nothing found.").font(.system(size: 12)).foregroundStyle(ink(0.55)) }
                 ScrollView {
                     LazyVStack(spacing: 4) { ForEach(talks) { row($0) } }.padding(.vertical, 8)
                 }
@@ -169,9 +169,9 @@ struct TalkList: View {
         return HStack(spacing: 4) {
             Button { open(talk) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+                    Text(title).font(.system(size: 12.5)).foregroundStyle(ink(0.92)).lineLimit(1)
                     Text(talk.updated.formatted(Calendar.current.isDateInToday(talk.updated) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute()))
-                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
+                        .font(.system(size: 10.5)).foregroundStyle(ink(0.5))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
@@ -179,12 +179,12 @@ struct TalkList: View {
             .help(title.prefix(300))
             .accessibilityAddTraits(talk.id == Talks.current ? .isSelected : [])
             Button { doomed = [talk] } label: {
-                Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).frame(width: 24, height: 24)
+                Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(ink(0.55)).frame(width: 24, height: 24)
             }
             .buttonStyle(SoftButton())
             .help("Delete this conversation").accessibilityLabel("Delete \(title.prefix(60))")
         }
         .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6)
-        .background(talk.id == Talks.current ? accent.opacity(0.13) : .white.opacity(0.04), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(talk.id == Talks.current ? accent.opacity(0.13) : ink(0.04), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 }

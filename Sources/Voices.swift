@@ -73,12 +73,12 @@ struct VoicePicker: View {
                 Chip(title: isAdding ? "Adding…" : "Add voice…", action: add).disabled(isAdding)
                 if isAdded { Chip(title: "Remove") { remove(voice.wrappedValue) }.accessibilityLabel("Remove \(Voices.title(voice.wrappedValue))") }
             }
-            note(problem ?? "Takes a .pt or .bin voice made for Kokoro. If its name starts with bf_ or bm_, it uses British pronunciation, otherwise American.", color: problem == nil ? .white.opacity(0.6) : warning)
+            note(problem ?? "Takes a .pt or .bin voice made for Kokoro. If its name starts with bf_ or bm_, it uses British pronunciation, otherwise American.", color: problem == nil ? ink(0.6) : warning)
         }
         .onChange(of: saved) { preview() }
     }
     private func choices(_ ids: [String]) -> some View { ForEach(ids, id: \.self) { Text(Voices.title($0)).tag($0) } }
-    private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View {
+    private func note(_ text: String, color: Color = ink(0.6)) -> some View {
         Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
     }
 

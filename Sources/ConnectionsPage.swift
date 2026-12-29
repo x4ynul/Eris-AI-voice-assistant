@@ -35,10 +35,10 @@ struct ConnectionRow: View {
             HStack(spacing: 8) {
                 Button { isOpen.toggle() } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5)).rotationEffect(.degrees(isOpen ? 90 : 0))
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(ink(0.5)).rotationEffect(.degrees(isOpen ? 90 : 0))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(name).lineLimit(1)
-                            Text(status).font(.system(size: 11)).foregroundStyle(isApproved || isBusy ? .white.opacity(0.6) : warning)
+                            Text(status).font(.system(size: 11)).foregroundStyle(isApproved || isBusy ? ink(0.6) : warning)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -73,7 +73,7 @@ struct ConnectionRow: View {
     private var approval: some View {
         VStack(alignment: .leading, spacing: 11) {
             Text(Connections.words(one)).font(.system(size: 11.5)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(well, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             HStack {
                 Chip(title: "Allow and connect", color: warning) {
                     guard Grants.isByHand else { return }
@@ -189,7 +189,7 @@ struct NewConnection: View {
             if isProgram {
                 SoftField("Command", "Command: /path/to/notes-mcp --read", $command)
                 HStack {
-                    Text(folder.isEmpty ? "It sees only a folder of its own" : folder).lineLimit(1).truncationMode(.middle).foregroundStyle(.white.opacity(0.6))
+                    Text(folder.isEmpty ? "It sees only a folder of its own" : folder).lineLimit(1).truncationMode(.middle).foregroundStyle(ink(0.6))
                     Spacer(minLength: 8)
                     if !folder.isEmpty { Chip(title: "None") { folder = "" } }
                     Chip(title: "Folder…", action: choose)
@@ -205,7 +205,7 @@ struct NewConnection: View {
             }
             if !isProgram || !keyName.isEmpty { 
                 SecureField("Key, if it needs one", text: $key).textFieldStyle(.plain).accessibilityLabel("Key")
-                    .padding(.horizontal, 10).padding(.vertical, 6).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(.horizontal, 10).padding(.vertical, 6).background(ink(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             if !problem.isEmpty { note(problem, warning) }
             Chip(title: "Add", action: add)
@@ -238,6 +238,6 @@ struct NewConnection: View {
 
 private func card(@ViewBuilder content: () -> some View) -> some View {
     VStack(alignment: .leading, spacing: 13, content: content).padding(13).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(ink(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 }
-private func note(_ text: String, _ color: Color = .white.opacity(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
+private func note(_ text: String, _ color: Color = ink(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }

@@ -12,7 +12,7 @@ struct WorkspaceList: View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Workspaces").font(.system(size: 13, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
             if items.isEmpty {
-                Text("Say “save this as my podcast setup”, and I keep which apps are open and where their windows are. “Open my podcast setup” brings them back.").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                Text("Say “save this as my podcast setup”, and I keep which apps are open and where their windows are. “Open my podcast setup” brings them back.").font(.system(size: 11.5)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView { LazyVStack(spacing: 7) { ForEach(items) { row($0) } } }.frame(maxHeight: chosen == nil ? 132 : 220).fixedSize(horizontal: false, vertical: true)
             }
@@ -28,8 +28,8 @@ struct WorkspaceList: View {
             HStack(spacing: 8) {
                 Button { chosen = chosen == item.id ? nil : item.id } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
-                        Text(Workspaces.words(item).capitalizedFirst).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(chosen == item.id ? 4 : 1).multilineTextAlignment(.leading)
+                        Text(item.name).font(.system(size: 13, weight: .medium)).foregroundStyle(ink(0.92)).lineLimit(1)
+                        Text(Workspaces.words(item).capitalizedFirst).font(.system(size: 11)).foregroundStyle(ink(0.55)).lineLimit(chosen == item.id ? 4 : 1).multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
@@ -40,13 +40,13 @@ struct WorkspaceList: View {
                 HStack(spacing: 8) {
                     SoftField("Name", "Name", $name).frame(maxWidth: 200).onSubmit { rename(item) }
                     if name != item.name { Chip(title: "Rename") { rename(item) } }
-                    if Workspaces.content(item)?.before != nil { Chip(title: "Version before", color: .white.opacity(0.7)) { news = Workspaces.goBack(item, heard: "Settings") }.help("Goes back to how it was before you replaced it") }
-                    Chip(title: "Delete…", color: .white.opacity(0.7)) { delete(item) }
+                    if Workspaces.content(item)?.before != nil { Chip(title: "Version before", color: ink(0.7)) { news = Workspaces.goBack(item, heard: "Settings") }.help("Goes back to how it was before you replaced it") }
+                    Chip(title: "Delete…", color: ink(0.7)) { delete(item) }
                 }
                 HStack(spacing: 8) {
                     ForEach(Workspaces.content(item)?.folders ?? [], id: \.self) { folder in
                         let name = (folder as NSString).lastPathComponent
-                        Chip(title: name, color: .white.opacity(0.7), symbol: "xmark") { news = Workspaces.drop(folder, from: item, heard: "Settings") }.help("Takes \((folder as NSString).abbreviatingWithTildeInPath) out").accessibilityLabel("Take out the folder \(name)")
+                        Chip(title: name, color: ink(0.7), symbol: "xmark") { news = Workspaces.drop(folder, from: item, heard: "Settings") }.help("Takes \((folder as NSString).abbreviatingWithTildeInPath) out").accessibilityLabel("Take out the folder \(name)")
                     }
                     Chip(title: "Add folder…", symbol: "plus") { addFolder(to: item) }
                     if !projects.isEmpty || !item.project.isEmpty {

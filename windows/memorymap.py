@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QM
 import activity, eventlist, memory, permissions, portable, projectsview, recall, settings
 from brainview import COLORS, PERMISSION_COLOR, PERMISSIONS, BrainView, spot
 from panels import FAINT, confirmed, told
-from style import WARNING, Button, Elided, Glass, Segments, Switch, Words, accent, column, empty, heading, row, scrolling, text, white
+from style import WARNING, Button, Elided, Glass, Segments, Switch, Words, accent, column, dress, empty, heading, row, scrolling, text, white
 
 
 class Editor(Glass):
@@ -20,7 +20,7 @@ class Editor(Glass):
         self.name, self.project, self.at = (self._line(*words) for words in (("Name", "Name"), ("Project", "Project it belongs to"), ("2027-03-01", "Date, year first")))
         self.kind = QComboBox()
         self.kind.setAccessibleName("Kind")
-        self.kind.setStyleSheet("QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 6px 10px; } QComboBox QAbstractItemView { background: #11161f; }")
+        dress(self.kind, "QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 6px 10px; } QComboBox QAbstractItemView { background: #11161f; }")
         for key, title in memory.KINDS.items():
             self.kind.addItem(title, key)
         self.kind.currentIndexChanged.connect(self._fit)
@@ -28,7 +28,7 @@ class Editor(Glass):
         self.facts.setAccessibleName("What I know")
         self.facts.setTabChangesFocus(True)
         self.facts.setFixedHeight(96)
-        self.facts.setStyleSheet("QPlainTextEdit { background: rgba(255,255,255,0.06); border: none; border-radius: 9px; padding: 6px; }")
+        dress(self.facts, "QPlainTextEdit { background: rgba(255,255,255,0.06); border: none; border-radius: 9px; padding: 6px; }")
         self.private = Switch("", "Private: encrypted, and only sent to an AI on the internet when you allow it")
         self.private.setToolTip("Encrypted, and only sent to an AI on the internet when you allow it.")
         inside, top = column(self, 9, (14, 12, 14, 14)), QHBoxLayout()
@@ -228,7 +228,7 @@ class MemoryView(QWidget):
             words = line.replace("[[", "").replace("]]", "")
             told = text(words, f"font-size: 12px; color: rgba(255,255,255,{0.45 if is_gone else 0.85}); {'text-decoration: line-through;' if is_gone else ''}", wrap=True)
             told.setAccessibleName(f"{note.name}: {'no longer: ' if is_gone else ''}{words}")
-            name = Elided("You" if note.id == "me" else note.name, f"font-size: 12px; font-weight: 600; color: {accent().name()};")
+            name = Elided("You" if note.id == "me" else note.name, f"font-size: 12px; font-weight: 600; color: ACCENT;")
             name.setFixedWidth(110)
             one = QHBoxLayout()
             one.setSpacing(10)
@@ -258,7 +258,7 @@ class MemoryView(QWidget):
         self.also.setText(", ".join(note.also))
         self.facts.setPlainText(note.facts.replace("[[", "").replace("]]", ""))
         self.source.setText(f"{memory.CONFIDENCE[note.confidence]}. From {memory.named(note.sources)}." if note.sources else f"{memory.CONFIDENCE[note.confidence]}.")
-        self.source.setStyleSheet(f"font-size: 11px; color: {WARNING.name() if note.confidence == memory.UNSURE else 'rgba(255,255,255,0.55)'};")
+        dress(self.source, f"font-size: 11px; color: {WARNING.name() if note.confidence == memory.UNSURE else 'rgba(255,255,255,0.55)'};")
         at = memory.day(note.date)
         self.about.setText(" · ".join(filter(None, [memory.KINDS[note.kind] + (f" on {QLocale.system().toString(QDate(at.year, at.month, at.day), QLocale.FormatType.LongFormat)}" if at else ""),
                                                    note.project and f"Part of {note.project}", "Private: encrypted, and only sent with your OK" if note.is_private else ""])))
@@ -335,7 +335,7 @@ class MemoryView(QWidget):
 
     def _menu(self):
         menu = QMenu(self)
-        menu.setStyleSheet("QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; } QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: #232c3a; }")
+        dress(menu, "QMenu { background: #11161f; border: 1px solid #2a3442; padding: 4px; } QMenu::item { padding: 6px 18px; } QMenu::item:selected { background: #232c3a; }")
         menu.addAction("Export…", self._export)
         menu.addAction("Import…", self._import)
         menu.addSeparator()
