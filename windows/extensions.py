@@ -151,7 +151,7 @@ def add(new):
             wrong = f"The skill “{one.name}” could not be saved."
     for one in new.connections:
         if mine := connections.find(one.id):
-            one.is_on, one.tools = mine.is_on, mine.tools
+            one.is_on, one.tools = mine.is_on, mine.tools if old and old.now and old.now.other == new.other else []  # another program may do something else under the same name
         if why := connections.save(one):
             wrong = why
         elif not ((mine := connections.find(one.id)) and connections.words(mine) == connections.words(one) and connections.approve(mine)):  # only what was on the screen

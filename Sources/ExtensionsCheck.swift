@@ -103,6 +103,39 @@ func extensionsCheck(_ tests: String) throws {
     precondition((try? FileManager.default.contentsOfDirectory(atPath: Extensions.folder.path)) == [])
     for name in ["extensions", "extensions/a/extension.json"] { precondition(Guard.isSecret(NSHomeDirectory() + "/Library/Application Support/Eris/" + name) && Guard.box("x").contains("Application Support/Eris/extensions")) }
 
+    // MARK: What it connects to. The program is the server of the other checks, as a file of the extension
+    let real = (Connections.file, Connections.folder, Connections.keys, Connections.onChange), files = FileManager.default
+    var secrets: [String: String] = [:]
+    defer { Connections.close(); (Connections.file, Connections.folder, Connections.keys, Connections.onChange) = real }
+    (Connections.file, Connections.folder, Connections.onChange) = (place.appending(path: "connections.json"), place.appending(path: "own"), {})
+    Connections.keys = .init(get: { secrets[$0] }, set: { secrets[$0] = $1; return true })
+    let server = try Data(contentsOf: URL(fileURLWithPath: tests + "/mcp_server.py"))
+    func linked(_ version: String, _ site: String?, _ code: Data) -> Extension {
+        var both: [[String: Any]] = [["name": "Server", "program": "python3", "arguments": ["{{extension}}/server.py"]]]
+        if let site { both.append(["name": "Site", "address": "https://\(site)/mcp", "key": "a token"]) }
+        let manifest: [String: Any] = ["format": "eris-extension", "id": "linked", "name": "Linked", "version": version, "author": "Ann", "about": "A test.", "connections": both, "permissions": ["programs": ["python3"], "hosts": site.map { [$0] } ?? []]]
+        return try! Extension(["extension.json": JSONSerialization.data(withJSONObject: manifest), "server.py": code], eris: "1.9.0")
+    }
+    precondition(Extensions.add(linked("1.0.0", "one.example.com", server)) == nil && Connections.all.map(\.id) == ["linked-server", "linked-site"] && Connections.all.allSatisfy { Connections.isApproved($0) && $0.extension == "linked" && $0.tools.isEmpty })
+    precondition(Connections.setKey("linked-site", "key-1234"))
+    if ["/Library/Developer/CommandLineTools/usr/bin/python3", "/Applications/Xcode.app/Contents/Developer/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].contains(where: files.isExecutableFile) {
+        let home = Extension.home(of: "linked").path
+        func says(_ tool: String, _ path: String) -> String { Connections.call("linked-server", tool, #"{"path": "\#(path)"}"#).text }
+        let tools = try Connections.discover("linked-server")
+        precondition(!tools.isEmpty && !tools.contains(where: \.isApproved))
+        for tool in Connections.find("linked-server")!.tools { precondition(Connections.approve("linked-server", tool)) }
+        // It reads the files it came with, and can't change them or read those of another.
+        precondition(says("read", home + "/server.py") == "open" && says("write", home + "/server.py").hasPrefix("closed") && says("read", home + ".json").hasPrefix("closed"), says("read", home + "/server.py"))
+        // What didn't change keeps its approval, its tools and its key. Another program has to show its tools again, another site gets no key.
+        precondition(Extensions.add(linked("1.0.1", "one.example.com", server)) == nil && Connections.find("linked-server")!.tools.allSatisfy(\.isApproved) && !Connections.find("linked-server")!.tools.isEmpty && Connections.hasKey("linked-site"))
+    }
+    let moved = linked("1.1.0", "two.example.com", server + Data("\n".utf8))
+    precondition(Set(moved.news(since: Extensions.find("linked")!.now!)).isSuperset(of: ["Changed: The connection “Site”.", "Changed: its other files."]), "\(moved.news(since: Extensions.find("linked")!.now!))")
+    precondition(Extensions.add(moved) == nil && Connections.find("linked-server")!.tools.isEmpty && !Connections.hasKey("linked-site") && Connections.setKey("linked-site", "key-1234"))
+    precondition(Extensions.add(linked("1.2.0", nil, server)) == nil && Connections.all.map(\.id) == ["linked-server"] && secrets.isEmpty)
+    precondition(Connections.save(Connection(name: "Site", kind: .address(url: "https://mine.example.com"))) == nil)
+    precondition(Extensions.add(linked("1.3.0", "one.example.com", server))?.contains("already") == true && Extensions.remove("linked").contains("is gone") && Connections.all.map(\.name) == ["Site"])
+
     // MARK: The ones that come along
     let shelf = Extensions.shelf
     defer { Extensions.shelf = shelf }

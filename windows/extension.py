@@ -204,6 +204,7 @@ class Extension:
                 raise Problem("It is for the Mac, not for Windows." if only == "mac" else "It is for Windows, not for the Mac.")
         if needs:
             needs.only("eris", "system")
+        self.other = {name: data for name, data in files.items() if name != "extension.json"}
         whole.only("format", "id", "name", "version", "author", "about", "needs", "settings", "permissions", "skills", "connections")
         self.id, self.name, self.version, self.author, self.about = (_line(whole, key, most, needed=True) for key, most in (("id", 40), ("name", 60), ("version", 20), ("author", 80), ("about", 400)))
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", self.id) or not _is_name(self.id):
@@ -225,6 +226,7 @@ class Extension:
         self._ask(box.box("permissions"))
         self._used = set()
         for path in box.texts("skills", 20, 200):
+            self.other.pop(path, None)  # what no skill shows
             self._bring_skill(path, _filled(self._json(path, f"The skill “{path}” isn't there, or can't be read."), values), is_kept)
         for one in self.skills:
             self._check_skill(one, only)
@@ -375,9 +377,8 @@ class Extension:
     def news(self, old):
         """What an update changes."""
         before, now = dict(old.pieces), dict(self.pieces)
-        code = lambda one: {name: data for name, data in one.files.items() if not name.endswith((".md", ".json"))}
         return [*(f"New: {title}." if title not in before else f"Changed: {title}." for title, text in now.items() if before.get(title) != text), *(f"Gone: {title}." for title in before if title not in now),
-                *([] if code(self) == code(old) else ["Changed: the files of its program."]),
+                *([] if self.other == old.other else ["Changed: its other files."]),
                 *([] if self.author == old.author else [f"It names another author: {self.author} instead of {old.author}."])]
 
 

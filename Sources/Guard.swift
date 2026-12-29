@@ -658,13 +658,13 @@ enum Guard {
     }
     private static let secretPlaces = [".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".azure", ".pgpass", ".my.cnf", ".vault-token", ".zsh_history", ".bash_history", ".config/rclone", ".config/gh", ".config/gcloud", ".config/git/credentials", ".local/share/uv/credentials", ".claude", ".claude.json", ".codex",
                                        "Library/Keychains", "Library/Cookies", "Library/Mail", "Library/Calendars", "Library/Group Containers/group.com.apple.calendar", "Library/Messages", "Library/Safari", "Library/Application Support/Google", "Library/Application Support/Firefox",
-                                       "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations", "Library/Application Support/Eris/undo", "Library/Application Support/Eris/memory.db", "Library/Application Support/Eris/forge.db", "Library/Application Support/Eris/chronos.db", "Library/Application Support/Eris/files.db", "Library/Application Support/Eris/extensions", "Eris/memory"]
+                                       "Library/Application Support/BraveSoftware", "Library/Application Support/Arc", "Library/Application Support/Microsoft Edge", "Library/Application Support/Eris/activity.json", "Library/Application Support/Eris/conversations", "Library/Application Support/Eris/undo", "Library/Application Support/Eris/memory.db", "Library/Application Support/Eris/forge.db", "Library/Application Support/Eris/chronos.db", "Library/Application Support/Eris/files.db", "Library/Application Support/Eris/extensions", "Library/Application Support/Eris/connections.json", "Eris/connections", "Eris/memory"]
     /// What programs need from the hidden folders and the Library of the user. The rest of those is closed: apps keep passwords and keys there.
     private static let toolPlaces = [".local/bin", ".local/lib", ".local/node", ".local/pipx", ".local/share/uv", ".local/share/pnpm", ".cache/uv", ".cargo/bin", ".cargo/registry", ".rustup", ".nvm", ".pyenv", ".rbenv", ".bun", ".deno", ".npm", ".matplotlib",
                                      ".gitconfig", ".config/git", ".CFUserTextEncoding", "Library/Python", "Library/Developer", "Library/pnpm", "Library/Fonts", "Library/Java", "Library/Preferences/.GlobalPreferences.plist"]
+    private static func path(_ text: String) -> String { "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
     /// Nothing is allowed unless it stands here. macOS enforces it for everything that the command starts, too.
     private static var profile: String {
-        func path(_ text: String) -> String { "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
         func places(_ names: [String]) -> String { names.map { "(subpath \(path($0)))" }.joined(separator: " ") }
         let own = places([workspace, reports].map { full($0.path) } + ["/private/tmp", "/private/var/folders"]), home = full(home)
         // Looking up users and groups, the log, the folder for temporary files, and Spotlight.
@@ -686,6 +686,32 @@ enum Guard {
         (allow network-bind network-inbound (local ip "localhost:*"))
         (allow network-outbound (remote ip "localhost:*"))
         """
+    }
+    /// The box for a program of a connection, as the words to start it with. It reads macOS, tools, the files it was started with and its folders. It writes only in its folders.
+    /// Nothing else in the home folder is open to it, because it may be allowed to use the internet.
+    static func box(_ words: [String], folders: [String], files: [String], readOnly: [String] = [], mayUseNetwork: Bool) -> [String] {
+        func places(_ paths: [String]) -> String { paths.map { "(subpath \(path($0)))" }.joined(separator: " ") }
+        let home = full(home), closed = ["/Users", home, "/Volumes", "/private/tmp", "/private/var/folders", "/private/var/tmp"], tools = toolPlaces.filter { !$0.contains("git") }
+        let services = ["system.opendirectoryd.libinfo", "system.opendirectoryd.membership", "system.logger", "system.notification_center", "logd", "bsd.dirhelper"] + (mayUseNetwork ? ["dnssd.service", "trustd", "trustd.agent", "SystemConfiguration.configd"] : [])
+        let open = folders.map(full)
+        let profile = """
+        (version 1)
+        (deny default)
+        (allow process-fork process-exec sysctl-read system-fsctl ipc-posix-sem ipc-posix-shm)
+        (allow process-info* (target same-sandbox))
+        (allow signal (target same-sandbox))
+        (allow mach-lookup \(services.map { "(global-name \"com.apple.\($0)\")" }.joined(separator: " ")))
+        (allow file-ioctl (literal "/dev/null"))
+        (allow file-read* file-map-executable)
+        (deny file-read-data file-read-xattr file-map-executable \(places(closed)))
+        (allow file-read-data file-read-xattr file-map-executable \(places(tools.map { home + "/" + $0 } + open)) \(files.map { "(literal \(path(full($0))))" }.joined(separator: " ")))
+        (allow file-write* \(places(open)) (literal "/dev/null") (subpath "/dev/fd"))
+        (deny file-read* file-write* \(places((secretPlaces + Excluded.places).map { home + "/" + $0 })) (regex #"/\\.env(\\.[^/]*)?$" #"/\\.envrc$" #"\\.kdbx$" #"/id_(rsa|ed25519|ecdsa)[^/]*$" #"/credentials\\.json$" #"/\\.?git-credentials$") (regex #"^/dev/ttys"))
+        (allow file-read* file-write* \(places([open[0]]))) ; its own
+        \(readOnly.isEmpty ? "" : "(allow file-read* file-map-executable \(places(readOnly.map(full))))") ; the files of the extension that brought it
+        \(mayUseNetwork ? "(allow system-socket)\n(allow network-outbound (remote ip \"*:*\") (literal \"/private/var/run/mDNSResponder\"))\n(allow network-bind network-inbound (local ip \"localhost:*\"))" : "")
+        """
+        return ["/usr/bin/sandbox-exec", "-p", profile] + words
     }
     /// Apple calls the box deprecated. If a new macOS drops it, or no longer enforces it, every command that needs it waits for the user instead. Tried once, when the app opens.
     static let boxHolds: Bool = {
@@ -757,7 +783,7 @@ enum Guard {
     }
     private static func holdsSecrets(_ text: String) -> Bool {
         // With Swift's own idea of a word, ".env.local" would be a single one.
-        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|\/eris\/memory\b|application support\/eris(?:\/conversations|\/activity|\/undo|\/memory|\/forge|\/chronos|\/files\.db|\/extensions|\/permissions|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
+        !isAnswer(text) && folded(text).replacing("\\", with: "").contains(#/\.ssh\b|\.aws\b|\.docker\b|\.azure\b|\.kdbx\b|\.codex\b|\.claude\b|\.gnupg|\.netrc|(?:^|[\s\/"'])\.env\b|\.envrc\b|\bid_(?:rsa|ed25519|ecdsa)|\/library\/keychains|git-credentials|\.npmrc|\.pypirc|\.pgpass|\.my\.cnf|\.vault-token|\.(?:zsh|bash)_history|rclone\.conf|oauth_creds|\.kube|config\/(?:gh|gcloud)\b|login data|\/cookies\b|cookies\.(?:sqlite|binarycookies)|logins\.json|key4\.db|credentials\.json|\/credentials\b|library\/(?:messages|mail|calendars)\b|group\.com\.apple\.calendar|auth\.json|\/eris\/(?:memory|connections)\b|application support\/eris(?:\/conversations|\/activity|\/undo|\/memory|\/forge|\/chronos|\/files\.db|\/extensions|\/connections|\/permissions|\/?["']?(?:\s|$))/#.wordBoundaryKind(.simple))
     }
     /// A long query can carry away what was read before.
     private static func carriesData(_ url: String) -> Bool { url.contains("$") || (url.firstIndex(of: "?").map { url[$0...].count } ?? 0) > 200 || url.count > 600 }

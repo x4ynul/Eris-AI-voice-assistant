@@ -18,6 +18,7 @@ struct Extension {
     private(set) var settings: [Setting] = []
     private(set) var missing: String? // what the user has to fill in first. Until then the rest is empty
     private(set) var programs: [String] = [], hosts: [String] = [], folders: [String] = []
+    private(set) var other: [String: Data] = [:] // the files that no skill shows
     private(set) var skills: [Skill] = [], connections: [Connection] = [], keys: [String: String] = [:] // what kind of key a connection needs
 
     /// Where the files of an extension are kept. A program finds them there by {{extension}}.
@@ -123,6 +124,7 @@ struct Extension {
             if !only.isEmpty, only != Self.system { throw Problem(text: only == "mac" ? "It is for the Mac, not for Windows." : "It is for Windows, not for the Mac.") }
         }
         try needs?.only(["eris", "system"])
+        other = files.filter { $0.key != "extension.json" }
         try whole.only(["format", "id", "name", "version", "author", "about", "needs", "settings", "permissions", "skills", "connections"])
         func line(_ box: Skill.Box, _ key: String, _ most: Int, needed: Bool = false) throws -> String {
             let text = try box.text(key, most, needed: needed)
@@ -180,6 +182,7 @@ struct Extension {
             used.insert(kind + what)
         }
         for path in try box.texts("skills", 20, 200) {
+            other[path] = nil
             guard let data = files[path], data.count < 200_000, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Problem(text: "The skill “\(path)” isn't there, or can't be read.") }
             let skill: Skill
             do { skill = try Skill(fill(json, values) as? [String: Any] ?? [:], isKept: isKept) } catch let problem as Problem { throw Problem(text: "\(path): \(problem.text)") }
@@ -278,10 +281,9 @@ struct Extension {
     /// What an update changes.
     func news(since old: Extension) -> [String] {
         let before = Dictionary(old.pieces.map { ($0.title, $0.text) }) { $1 }, now = Set(pieces.map(\.title))
-        func code(_ one: Extension) -> [String: Data] { one.files.filter { !$0.key.hasSuffix(".md") && !$0.key.hasSuffix(".json") } }
         return pieces.compactMap { before[$0.title] == nil ? "New: \($0.title)." : before[$0.title] != $0.text ? "Changed: \($0.title)." : nil }
             + old.pieces.filter { !now.contains($0.title) }.map { "Gone: \($0.title)." }
-            + (code(self) == code(old) ? [] : ["Changed: the files of its program."])
+            + (other == old.other ? [] : ["Changed: its other files."])
             + (author == old.author ? [] : ["It names another author: \(author) instead of \(old.author)."])
     }
 

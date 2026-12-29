@@ -83,7 +83,7 @@ enum Extensions {
         }
         for one in new.connections {
             var one = one
-            if let mine = Connections.find(one.id) { (one.isOn, one.tools) = (mine.isOn, mine.tools) }
+            if let mine = Connections.find(one.id) { (one.isOn, one.tools) = (mine.isOn, old?.now?.other == new.other ? mine.tools : []) } // another program may do something else under the same name
             if let why = Connections.save(one) { wrong = why } else if Connections.find(one.id).map({ Connections.words($0) == Connections.words(one) && Connections.approve($0) }) != true { // only what was on the screen
                 wrong = "The connection “\(one.name)” still waits for your approval."
             }
