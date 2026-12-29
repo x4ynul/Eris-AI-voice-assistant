@@ -648,7 +648,8 @@ class SettingsPanel(Glass):
             notes.note("Up to version 1.2.4, notes were files. They were copied into the new memory, and stay as a backup: changing them changes nothing, "
                        "and forgetting a note leaves its old file, which your AI can only read with your OK. Delete them whenever you like.")
         show()
-        return self._page(brain, special, used, rivals, diary, notes)
+        from extensionscard import ExtensionsCard  # it needs Card
+        return self._page(brain, special, used, rivals, ExtensionsCard(), diary, notes)
 
     def show_private(self):
         """It can also be switched by voice and from the menu."""

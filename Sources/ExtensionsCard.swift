@@ -107,7 +107,7 @@ struct ExtensionsCard: View {
         guard Grants.isByHand else { return }
         if let problem = Extensions.add(one) { (news, isBad) = (problem, true); return }
         let keys = one.connections.filter { one.keys[$0.id] != nil }.map(\.name)
-        (offer, news, isBad) = (nil, "“\(one.name)” is ready." + (keys.isEmpty ? "" : " Now enter the key for \(keys.joined(separator: " and ")) above.")
+        (offer, news, isBad) = (nil, "“\(one.name)” is ready." + (keys.isEmpty ? "" : " Now enter the key for \(keys.joined(separator: " and ")) under Connections.")
             + (one.connections.isEmpty ? "" : " Its tools are off until you look at them."), false)
     }
     private func remove(_ one: Extensions.Kept) {

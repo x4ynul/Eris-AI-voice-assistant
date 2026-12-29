@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -1816,10 +1816,13 @@ if __name__ == "__main__":
             touch.check_shared(shared / "vision.json")
             reader.check_shared(shared / "vision.json")
             find.check_shared(shared / "vision.json")
+            extensions.check_shared(shared / "connect.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode
                     guard.check_shared(shared / "safety.json")
+    elif "--check-extension" in sys.argv[:-1]:
+        sys.exit(extensions.extension.try_out(sys.argv[sys.argv.index("--check-extension") + 1]))
     elif "--hear" in sys.argv[:-1]:
         hear(sys.argv[sys.argv.index("--hear") + 1])
     else:
