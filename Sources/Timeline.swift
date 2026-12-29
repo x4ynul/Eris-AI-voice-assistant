@@ -102,7 +102,7 @@ enum Timeline {
             let past = note.past.isEmpty ? note.created.map { [Note.Past(at: $0, text: note.facts, isGone: false)] } ?? [] : note.past
             for (at, changes) in Dictionary(grouping: past, by: \.at) where isIn(at, from, to) {
                 let new = changes.filter { !$0.isGone }.map(\.text).joined(separator: " "), old = changes.filter(\.isGone).map(\.text).joined(separator: " ")
-                let text = new.isEmpty ? "no longer “\(old)”" : old.isEmpty ? new : "\(new) Instead of “\(old)”"
+                let text = new.isEmpty && old.isEmpty ? "a new note" : new.isEmpty ? "no longer “\(old)”" : old.isEmpty ? new : "\(new) Instead of “\(old)”"
                 add(Event(at: Date(timeIntervalSince1970: at), kind: "note", text: tidy((note.id == "me" ? "You" : note.name) + ": " + text), isPrivate: note.isPrivate, place: note.id)) { scope in scope.members.contains { $0.id == note.id } }
             }
         }

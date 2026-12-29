@@ -127,7 +127,7 @@ def events(project, start, end, notes=None, acts=None, conversations=None, items
                 changes.setdefault(at, ([], []))[is_gone].append(words)
         for at, (new, old) in changes.items():
             new, old = " ".join(new), " ".join(old)
-            words = f"no longer “{old}”" if not new else f"{new} Instead of “{old}”" if old else new
+            words = "a new note" if not new and not old else f"no longer “{old}”" if not new else f"{new} Instead of “{old}”" if old else new
             add(Event(at, "note", tidy(f"{'You' if note.id == 'me' else note.name}: {words}"), is_private=note.is_private, place=note.id), lambda scope: note.id in scope.members)
     for talk in conversations:
         if start <= talk.updated < end:
