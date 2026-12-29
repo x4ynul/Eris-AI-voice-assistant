@@ -1,5 +1,5 @@
 """What the user allowed for longer than once: to change files in one folder, to open one site after reading files, to control one app after reading,
-one command, word for word, or to press and type in the windows of one app. Nothing wider exists."""
+one command, word for word, to press and type in the windows of one app, or one tool of a connection that only looks something up. Nothing wider exists."""
 import json, ntpath, os, time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
@@ -14,14 +14,17 @@ on_change = lambda: None
 
 @dataclass(frozen=True)
 class Grant:
-    kind: str  # "folder", "site", "app", "command" or "window"
-    place: str  # where the folder really is, the name of the site or app, or the command
+    kind: str  # "folder", "site", "app", "command", "window" or "tool"
+    place: str  # where the folder really is, the name of the site or app, the command, or what use.place() makes of a tool
     since: float = field(default_factory=time.time)
     until: float | None = None  # None if it stays until the user takes it back
     is_brief: bool = False  # for this conversation. Never saved
 
     @property
     def title(self):
+        if self.kind == "tool":
+            import use
+            return use.title_of(self.place)
         home = str(Path.home())
         place = "~" + self.place[len(home):] if self.place.lower().startswith(home.lower() + "\\") else self.place
         return {"site": f"Open {place} after reading your files", "folder": f"Change files in {place}", "app": f"Control {place.title()} after reading pages or files",
@@ -29,6 +32,9 @@ class Grant:
 
     @property
     def name(self):
+        if self.kind == "tool":
+            import use
+            return use.name_of(self.place)
         return ntpath.basename(self.place) if self.kind == "folder" else self.place
 
     @property
@@ -56,7 +62,7 @@ def load():
     try:
         saved = [Grant(**grant) for grant in json.loads(_file().read_text("utf-8"))]
         is_number = lambda value: type(value) in (int, float)
-        is_right = all(g.kind in ("folder", "site", "app", "command", "window") and isinstance(g.place, str) and g.place and is_number(g.since) and (g.until is None or is_number(g.until)) for g in saved)
+        is_right = all(g.kind in ("folder", "site", "app", "command", "window", "tool") and isinstance(g.place, str) and g.place and is_number(g.since) and (g.until is None or is_number(g.until)) for g in saved)
         _kept = [grant for grant in saved if grant.is_brief is False] if is_right else []
     except (OSError, ValueError, TypeError):
         _kept = []
@@ -80,7 +86,7 @@ def allows_file(path, is_forgotten=False):
 
 
 def allows(grant, is_forgotten=False):
-    """An app, a command or the windows of an app."""
+    """An app, a command, the windows of an app or a tool."""
     return grant.place in _usable(grant.kind, is_forgotten)
 
 

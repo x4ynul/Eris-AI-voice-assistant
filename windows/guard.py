@@ -42,12 +42,13 @@ class Step:
 
 class Approval:
     """An action that waits until the user holds the key. A spoken "yes" is not enough: anyone, or a video, could say it."""
-    def __init__(self, job, concern, detail, answer, level=4, grant=None, is_about_note=False):
+    def __init__(self, job, concern, detail, answer, level=4, grant=None, is_about_note=False, shows_all=False):
         self.job, self.concern, self.detail, self._answer = job, concern, detail, answer
         self.level, self.grant = level, grant  # what could be allowed for longer
         self.is_about_note = is_about_note  # the AI doesn't wait for this one
         # A note that doesn't fit under the orb is only allowed in the main window, where all of it can be read.
-        self.is_long = is_about_note and sum(2 if ord(c) > 0x2FF else 1 for c in detail) > 150
+        # The same for what leaves this PC (shows_all): it may not be cut in the middle.
+        self.is_long = (is_about_note or shows_all) and sum(2 if ord(c) > 0x2FF else 1 for c in detail) > 150 or shows_all and "\n  " in detail
         self.was_announced = False
         self.asked_at = self.rests_from = time.monotonic()
         self.patience = 600  # seconds. A skill waits without a limit, because nobody else waits
@@ -82,6 +83,8 @@ def level(step, concern):
         import touch
         kind = step.input.get("do")
         return 4 if kind not in touch.TITLES or touch.is_serious(kind, step.input["name"], step.input["choice"], step.input["app"]) else 1 if kind == "scroll" else 3
+    if step and step.tool == "Connection":
+        return 4 if step.input["level"] else 3
     if concern:
         if concern.startswith((REPLACE, "change a file ", "change your files", "move or copy files")):
             return 2
@@ -105,6 +108,8 @@ def grant(step, concern):
         if not touch.is_harmless(step.input["do"], step.input["name"], step.input["choice"]) or touch.is_apart(step.input["app"]):
             return None
         return Grant("window", step.input["app"]) if level(step, concern) < 4 and not step.input.get("page") and _stays_put(step.input["app"].lower()) else None
+    if step.tool == "Connection":
+        return Grant("tool", step.input["grant"]) if "grant" in step.input else None
     if concern == OPENS_SITE and (place := site(step)):
         return Grant("site", place)
     if concern in (REPLACE, CHANGES_AFTER_WEB) and (path := file(step)):
@@ -282,7 +287,7 @@ def _verdict(step, prompt, after_web, front):
         return "send data to a web page" if carries_data(given.get("url", "")) else None
     if step.tool in ("WebSearch", "Task", "Agent", "TodoWrite"):
         return None
-    if step.tool == "Window":  # from touch.py, never from an AI
+    if step.tool in ("Window", "Connection"):  # from touch.py and use.py, never from an AI
         return given["concern"]
     return f"use “{step.tool}”, which I don't know"
 

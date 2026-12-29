@@ -130,6 +130,9 @@ enum Use {
     /// As it will be sent. Nil if reading it gives something else than was written, because then the question could not show it.
     static func written(_ input: Any) -> String? {
         func write(_ value: Any) -> String? { (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } }
+        /// Swift takes "é" written in two ways for one key, so of two such keys only one may be left: the one that is shown.
+        func own(_ value: Any) -> Any { (value as? [String: Any])?.mapValues(own) ?? (value as? [Any])?.map(own) ?? value }
+        let input = own(input)
         guard let text = write(input), let again = try? JSONSerialization.jsonObject(with: Data(text.utf8)), write(again) == text else { return nil }
         return text
     }
@@ -299,6 +302,8 @@ func useCheck(_ file: String) throws {
         let text = Use.written(one[0])!
         precondition(Use.shown(text) == one[1] as! String, "\(one[0]): \(Use.shown(text))")
     }
+    let twice = Use.written(try JSONSerialization.jsonObject(with: Data("{\"a\":{\"\u{e9}\":1,\"e\u{301}\":2}}".utf8)))!
+    precondition(twice.components(separatedBy: ":").count == 3 && Use.shown(twice).components(separatedBy: "\n").count == 2, twice) // what isn't shown isn't sent
     for text in cases["good blocks"] as! [String] { if case .success? = Use.draft(in: text, among: offers) {} else { preconditionFailure(text) } }
     for text in cases["bad blocks"] as! [String] { if case .failure? = Use.draft(in: text, among: offers) {} else { preconditionFailure(text) } }
     precondition(Use.draft(in: "Nothing to do.", among: offers) == nil)
