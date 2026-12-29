@@ -43,6 +43,7 @@ final class OrbState: ObservableObject {
     @Published var skills: [Forge.Kept] = []
     @Published var showsSkills = false
     @Published var timeline: Timeline.Look? // what was asked for, to show in the memory window
+    @Published var goal: UUID? // the entry of the conversation to scroll to
     var isWritingNote = false // so the map stays, and what was written with it
     @Published var tasks: [Job] = [] // running in the background
     var paneHeight: CGFloat = 0 // of the text at the top of the screen in silent mode

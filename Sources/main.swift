@@ -164,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Talks.onChange = { [weak self] in self?.state.talks = Talks.all }
         Talks.onChange()
         Talks.onFailure = { [weak self] in self?.tell("\(notSaved("this conversation", $0)) It will be gone when I quit.") }
+        Talks.onGone = { Timeline.forget(talks: $0) }
         Talks.onDelete = { [weak self] in self?.brain.forget($0) }
         Retention.apply(now: Retention.confirmedDate())
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.apply(now: Retention.confirmedDate()) }
@@ -572,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || skill(text, typed: true) || lookBack(text) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -766,7 +767,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Skills
 
     /// What she waits to hear before a skill can go on.
-    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill) }
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), note(Note) }
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
@@ -815,6 +816,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             question = nil
             let words = WakeWord.words(text)
             if ["no", "nothing", "never mind", "nevermind", "cancel", "forget it", "leave it", "no thanks", "no thank you"].contains(words) { return answer(text, "All right, I left it.") }
+            if case .note(let note) = waiting {
+                guard -at.timeIntervalSinceNow < 120, ["yes", "yeah", "yep", "ok", "okay", "sure", "yes please", "please", "please do", "do it", "yes do it", "go ahead", "yes go ahead"].contains(words) else { return skill(text, typed: typed) }
+                var isKept = false
+                Memory.change(for: "Something private", isPrivate: PrivateSession.isOn) { isKept = Memory.save(note, replacing: false) != nil }
+                brain.onMemoryChange()
+                return answer(text, isKept ? "Kept as a private note." : "I couldn't save it.")
+            }
             // Another request instead of an answer.
             let isOther = Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase())
             if -at.timeIntervalSinceNow < 120, !isOther {
@@ -824,6 +832,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     (skill.name, skill.id) = (name.capitalizedFirst, Skill.id(for: name))
                     skill.phrases = Teach.problem(with: name) == nil ? [name] : []
                     propose(skill, heard: text)
+                case .note: break
                 case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
                 }
                 return true
@@ -871,14 +880,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     /// "What did I do yesterday?": what the app has kept answers that, without the AI.
-    private func lookBack(_ text: String) -> Bool {
+    private func lookBack(_ text: String, typed: Bool = false) -> Bool {
         guard let wish = Timeline.wish(in: text) else { return false }
-        return replied(text, Timeline.reply(to: wish))
+        return replied(text, Timeline.reply(to: wish, heard: text), typed: typed)
     }
-    private func replied(_ text: String, _ reply: Timeline.Reply) -> Bool {
+    private func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
         fallSilent()
-        state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
+        if let mark = reply.go, let talk = Timeline.talk(of: mark) {
+            open(talk)
+            openCentre()
+            Settings.store.set(true, forKey: "showChat")
+            state.goal = Timeline.place(of: mark).flatMap { UUID(uuidString: $0.entry) }
+            return true
+        }
+        let asked = Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil)
+        if reply.isPrivate, reply.look == nil { Talks.leaveOut(asked) } // it isn't to be kept as plain text
+        state.log += [asked, Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
         report(reply.text)
+        if !reply.isPrivate { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
+        if let note = reply.offer {
+            question = (.note(note), Date())
+            keepTalking = !typed && !isSilent
+        }
         if let look = reply.look {
             openCentre()
             state.timeline = look
@@ -1284,6 +1307,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
+        try keptCheck()
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }

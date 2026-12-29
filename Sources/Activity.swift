@@ -23,11 +23,13 @@ struct Undo: Codable {
     struct Note: Codable { let now: Data? }
     let files: [File]
     var notes: [Memory.Change]?
+    var items: [Timeline.Change]? // decisions and bookmarks
     var isSecret = false // then it is never written down, and only works until the app quits
 
     /// Why it could not be done, or nil.
     func run() -> String? {
         if let notes { return Memory.takeBack(notes) }
+        if let items { return Timeline.takeBack(items) }
         if files.contains(where: { $0.note != nil }) { return "Couldn't undo it, because my notes have moved since" }
         return files.map(Self.putBack).allSatisfy { $0 } ? nil : "Couldn't undo it"
     }
