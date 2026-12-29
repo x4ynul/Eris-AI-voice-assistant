@@ -125,4 +125,4 @@ The numbers are the tasks in the specification.
 - [x] Text in pictures, errors, and "show me where" (8, 9, 18)
 - [x] An index of folders you choose, and finding files by what they say (12, 13)
 - [x] Reading, summing up and comparing documents (14 to 17)
-- [ ] The release
+- [x] The release
