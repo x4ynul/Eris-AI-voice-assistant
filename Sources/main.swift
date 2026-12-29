@@ -248,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         worker.isQuitting = true // what is ended now goes on after the restart
         brain.cancelAll()
+        Connections.close()
         Hands.finishEnding()
         Talks.finishWriting()
         Activity.finishWriting()
@@ -323,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         brain.disconnect()
         PrivateSession.isOn = isWanted
         state.isPrivate = isWanted
+        if isWanted { Connections.close() }
         if !isWanted {
             Activity.endPrivate()
             Diagnostics.forget()
@@ -1436,6 +1438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         isStopping = true
         brain.declineNotes()
         tasks.forEach(brain.cancel)
+        Connections.stop()
         stop()
         Hands.endStrays()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { Hands.endStrays() } // those of an AI that needed a moment to end
@@ -1550,6 +1553,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try elementsCheck(CommandLine.arguments[i + 1] + "/vision.json")
         try touchCheck(CommandLine.arguments[i + 1] + "/vision.json")
         try filesCheck(CommandLine.arguments[i + 1] + "/vision.json")
+        try connectionsCheck(CommandLine.arguments[i + 1])
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

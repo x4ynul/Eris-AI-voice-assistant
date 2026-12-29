@@ -1,0 +1,33 @@
+{
+"mcp": {
+ "addresses": {
+  "yes": ["https://mcp.example.com/mcp", "https://example.com/mcp/", "https://example.com:8443/a", "http://localhost:8123/api/mcp", "http://127.0.0.1:99/mcp", "http://[::1]:99/mcp", "https://example.com", "HTTPS://Example.com/Mcp", "example.com/mcp"],
+  "no": ["", "http://example.com/mcp", "http://192.168.1.20:8123/mcp", "http://studio.local/mcp", "http://localhost.example.com/mcp", "https://me:secret@example.com/mcp", "https://example.com/mcp?key=abc", "https://example.com/mcp#a", "file:///etc/passwd", "ftp://example.com", "https://exa mple.com"]
+ },
+ "commands": {
+  "yes": [["npx", "-y", "@example/server"], ["uvx", "mcp-server-time", "--local-timezone", "Europe/Berlin"], ["server", "it's here", ""]],
+  "no": [[""], ["bin/server"], ["../server"], ["server", "a\nb"], ["server", "a\u200bb"], ["server", "\u202etxt.exe"], ["server", "--token", "abc123def"], ["server", "API_KEY=abc123def"], ["server", "ghp_abcdefghijklmnopqrstuvwxyz0123"]]
+ },
+ "variables": {"yes": ["", "NOTION_TOKEN", "API_KEY"], "no": ["PATH", "HOME", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "PYTHONPATH", "a b", "x=y", "token"]},
+ "headers": {"yes": ["", "Authorization", "X-API-Key"], "no": ["Host", "Content-Length", "Mcp-Session-Id", "Cookie", "a: b", "x\ny"]},
+ "tools": [
+  [{"name": "read_page", "description": "Reads\n a page [really] <b>\u200b", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true, "title": "Read"}}, {"name": "read_page", "title": "Read", "about": "Reads a page (really) ‹b›", "form": "{\"type\":\"object\"}", "readsOnly": true}],
+  [{"name": "bare"}, {"name": "bare", "title": "", "about": "", "form": "{}", "readsOnly": false}],
+  [{"name": "odd", "title": 5, "description": ["x"], "inputSchema": "text", "annotations": {"readOnlyHint": "yes"}}, {"name": "odd", "title": "", "about": "", "form": "{}", "readsOnly": false}],
+  [{"name": "two words"}, null], [{"name": ""}, null], [{"name": 5}, null], [{"title": "x"}, null], ["text", null], [{"name": "x\u202e"}, null]
+ ],
+ "results": [
+  [{"content": [{"type": "text", "text": "One"}, {"type": "text", "text": "Two\u200b\u0007"}]}, "One\nTwo", false],
+  [{"content": [{"type": "text", "text": "No"}], "isError": true}, "No", true],
+  [{"content": [{"type": "image", "data": "AAAA"}, {"type": "video"}, 5]}, "(a picture, which I can't show)", false],
+  [{"content": [{"type": "resource", "resource": {"uri": "a:b", "text": "Inside"}}, {"type": "resource_link", "name": "A page", "uri": "https://example.com/a"}]}, "Inside\nA page: https://example.com/a", false],
+  [{"content": [], "structuredContent": {"b": 1, "a": "x"}}, "{\"a\":\"x\",\"b\":1}", false],
+  [{}, "", false],
+  [{"content": "text", "isError": "yes"}, "", false]
+ ],
+ "events": [
+  ["data: {\"a\":1}\n\n", ["{\"a\":1}"]],
+  [": hi\r\nevent: message\r\ndata: {\"a\":\r\ndata: 1}\r\n\r\ndata:2\n\nid: 5\n\ndata: not over\n", ["{\"a\":\n1}", "2"]]
+ ]
+}
+}

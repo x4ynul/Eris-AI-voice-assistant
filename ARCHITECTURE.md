@@ -36,7 +36,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
 | Vision | `Look`, `Reading` (the sentences, and what counts as an error), `InFront`, `Selected` (and the clipboard), `Fault` (and the mark on the screen), `FileIndex`, `Find`, `Reader` (files) | `look.py`, `reading.py`, `infront.py`, `selected.py`, `fault.py`, `mark.py`, `fileindex.py`, `find.py`, `reader.py` |
-| Connect | `Diary` (calendar and email, read only) | `diary.py` (Outlook) |
+| Connect | `Diary` (calendar and email, read only), `Connections` (what the user connected, keys, health), `Mcp` (the protocol) | `diary.py` (Outlook), `connections.py`, `mcp.py` |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
 | Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
 
@@ -53,6 +53,9 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Names, dates and words of the files in folders the user chose (SQLite, 20,000 files), off until then | `~/Library/Application Support/Eris/files.db` | `%LOCALAPPDATA%\Eris\files.db` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
+| Connections (20), with their tools and what was approved, without keys | `~/Library/Application Support/Eris/connections.json` | `%LOCALAPPDATA%\Eris\connections.json` |
+| Keys of the connections | Login keychain, `app.eris.connections` | `settings.json`, sealed with DPAPI |
+| What programs of connections keep, a folder for each | `~/Eris/connections` | The same |
 | Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |
 | What edited files and notes held before, for undo (100 MB) | `~/Library/Application Support/Eris/undo` | `%LOCALAPPDATA%\Eris\undo` |
 | The sound of the short answers to its name | `~/Library/Application Support/Eris/sounds` | `%LOCALAPPDATA%\Eris\sounds` |
@@ -98,3 +101,6 @@ All of it is plain text that only the user's account can reach. Only private not
 28. **Undo never overwrites newer work** (phase 5). Eris notes the size and the time of a file as it left it, not what it says. If that has changed since, the file stays as it is and is named.
 29. **Git is only read** (phase 5). A folder from a stranger can carry settings that start programs, so Eris runs Git without them, without the network and with a limit on time and output. An earlier version is written as a new file beside the present one.
 30. **Workspaces keep no window titles** (phase 5). A title says what someone works on. The place and the size are enough to put a window back.
+31. **Eris itself talks to connections, not the AI** (phase 7). So every AI can use them, and each step goes through `Guard`. MCP inside Claude and Codex stays off. The client is our own, without a package.
+32. **A connection is approved word for word, a tool as it was seen** (phase 7). The approval belongs to the exact command or address, a tool's to all that the server said about it. If either changes, it is off again.
+33. **A program of a connection has a smaller box than a command** (phase 7). It may use the internet if the user allows it, so it reads nothing of the user's but the files it was started with and one folder that the user names. Its key reaches it as an environment variable, because servers know no other way. Other programs of the same user can read that while it runs. A key for an address never leaves Eris except to that address.

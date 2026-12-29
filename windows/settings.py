@@ -24,7 +24,7 @@ DEFAULTS = {
     "onboarded": False, "assistantName": "Eris", "userName": "",
     "voice": "lily", "voiceName": "", "pace": 1.05,
     "mode": "balanced", "provider": "claude", "claudeModel": "sonnet", "chatgptModel": "", "localModel": LOCAL_MODEL, "backup": "", "keepPrivate": True,
-    "customModel": "", "serviceAddress": "", "serviceKey": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
+    "customModel": "", "serviceAddress": "", "serviceKey": "", "connectionKeys": {}, "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
     "effort": "low", "keepListening": True,
     # Silence that ends the conversation, silence that ends a sentence, and how long to hold the key.
     "endSilence": 6.0, "pause": 1.5, "hold": 2.0,

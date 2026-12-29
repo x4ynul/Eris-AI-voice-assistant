@@ -14,36 +14,37 @@ def _numbers(host):
     return [int(p) for p in parts] if len(parts) == 4 and all(re.fullmatch(r"\d{1,3}", p) and int(p) < 256 for p in parts) else None
 
 
-def _is_here(host):
+def is_this_pc(host):
     return host in ("localhost", "::1") or (_numbers(host) or [0])[0] == 127
 
 
 def _is_near(host):
     n = _numbers(host)
-    return _is_here(host) or host.endswith(".local") or bool(n) and (n[0] == 10 or n[:2] == [192, 168] or n[0] == 172 and 16 <= n[1] <= 31)
+    return is_this_pc(host) or host.endswith(".local") or bool(n) and (n[0] == 10 or n[:2] == [192, 168] or n[0] == 172 and 16 <= n[1] <= 31)
 
 
-def address(typed):
-    """What was typed as an address that requests can go to, or None. Unencrypted only on this PC and at home, because the key and the user's words travel with it."""
-    text = typed.strip()
+def address(typed, as_typed=False):
+    """What was typed as an address that requests can go to, or None. Unencrypted only on this PC and at home, because the key and the user's words travel with it.
+    as_typed for a connection: encrypted everywhere but on this PC, and with the path left alone."""
+    text, is_plain = typed.strip(), is_this_pc if as_typed else _is_near
     if not text or re.search(r"\s", text):
         return None
     try:
         if "://" not in text:
-            text = ("http://" if _is_near(urlsplit("http://" + text).hostname or "") else "https://") + text
+            text = ("http://" if is_plain(urlsplit("http://" + text).hostname or "") else "https://") + text
         parts = urlsplit(text)
         host, port = parts.hostname or "", parts.port
     except ValueError:
         return None
     if (not re.fullmatch(r"[a-z0-9.:-]+", host) or "@" in parts.netloc or "?" in text or "#" in text
-            or not (parts.scheme == "https" or parts.scheme == "http" and _is_near(host))):
+            or not (parts.scheme == "https" or parts.scheme == "http" and is_plain(host))):
         return None
-    return f"{parts.scheme}://{f'[{host}]' if ':' in host else host}{f':{port}' if port else ''}{parts.path.rstrip('/') or '/v1'}"
+    return f"{parts.scheme}://{f'[{host}]' if ':' in host else host}{f':{port}' if port else ''}{parts.path if as_typed else parts.path.rstrip('/') or '/v1'}"
 
 
 url = lambda: address(settings.get("serviceAddress"))
 host = lambda: urlsplit(url() or "").hostname or ""
-is_here = lambda: _is_here(host())
+is_here = lambda: is_this_pc(host())
 is_near = lambda: _is_near(host())
 title = lambda: "Local server" if is_here() else host() or "Other"
 
@@ -141,7 +142,7 @@ def check():
     for wrong in ("", "http://api.example.com/v1", "http://10.evil.com", "http://127.0.0.1.evil.com", "https://me:secret@example.com", "https://example.com/v1?key=x", "file:///etc", "ftp://localhost",
                   "two words", "http://172.40.0.1", "http://localhost:99999", "http://["):
         assert address(wrong) is None, wrong
-    assert _is_here("127.0.0.1") and not _is_here("192.168.1.2") and not _is_here("localhost.evil.com") and not _is_here("127.evil.com")
+    assert is_this_pc("127.0.0.1") and not is_this_pc("192.168.1.2") and not is_this_pc("localhost.evil.com") and not is_this_pc("127.evil.com")
     assert is_key("sk-or-v1-abc123") and not any(map(is_key, ("a b", 'x" -s other', "line\nbreak", "-w", "")))
     with mock.patch.dict(settings._values, serviceAddress="https://one.example", serviceKey="", servicePriceIn="2,5", servicePriceOut=""), mock.patch.object(settings, "put", settings._values.__setitem__):
         assert set_key("secret-1") and key() == "secret-1" and "secret-1" not in settings.get("serviceKey") and cost(1_000_000, 5) == 2.5
