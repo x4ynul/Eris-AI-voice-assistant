@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 December 2026, 1.12.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.12.1. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 

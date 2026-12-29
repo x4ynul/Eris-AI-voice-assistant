@@ -806,9 +806,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Listens for the name whenever the assistant is not listening or speaking already.
+    /// Not during “I'm here”: that sounds at once, and switching echo cancelling on mutes the speakers for a moment, in the middle of it.
     private func updateStandby() {
         guard Settings.wakeWord, Settings.onboarded, !isListening, !isTeaching, !MicrophoneTest.shared.isOn else { return listener.leaveStandby() }
-        if isSilent || !speaker.isSpeaking { listener.standBy() } else if Settings.interrupt { listener.standByToInterrupt() } else { listener.leaveStandby() }
+        if isSilent || !speaker.isSpeaking { listener.standBy() } else if Settings.interrupt, !speaker.isAnswering { listener.standByToInterrupt() } else { listener.leaveStandby() }
     }
 
     /// Learns how the recogniser spells the name in this user's voice.
