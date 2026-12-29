@@ -140,6 +140,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Sum up a day or a week | "Sum up my week", "Every Friday at 5 pm, sum up my week". For reminders of dates in the memory, switch on **Remind me of dates** in the settings |
 | Hear a name said right | "Say Nguyen as Win". The text stays as it is. "Forget how to say Nguyen" takes it back, and the settings list all of them under **Voice** |
 | Give it another manner | Open the settings and choose **Butler**, **Brief**, **Warm** or your **Own** description under **Voice**. It changes words and pace, never what Eris may do |
+| Say how you like answers | After an answer: “that was too long”, “shorter next time”. Or any time: “always give me metric units”, “don't use bullet points”. “How do I like your answers?” lists them; each has a button to remove it in the settings under **Voice** |
 | Try a conversation another way | "Go back to when we talked about the budget and try another way". The first conversation stays as it was |
 | Choose the microphone or the language | Open the settings, then **Listening**. The Mac offers each language that it recognises by itself. Eris answers aloud in French, Spanish, Italian, Portuguese and Hindi, and in English otherwise. Windows hears English only |
 | Speak up, or keep quiet | "Brief me", "Be proactive", "Set quiet hours from 10 pm to 7 am", and after a remark "Why do you tell me this?" or "Don't tell me that again". It is off until you choose it, in the settings under **Listening** |

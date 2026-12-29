@@ -565,7 +565,8 @@ class SettingsPanel(Glass):
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
         from pronunciationcard import PronunciationCard  # it needs this module
         from helpcard import HelpRows  # it needs this module
-        return self._page(names, power, sound, voice, PronunciationCard(), HelpRows(app))
+        from likingcard import LikingCard  # it needs this module
+        return self._page(names, power, sound, LikingCard(), voice, PronunciationCard(), HelpRows(app))
 
     def _read_login(self):
         self.login.blockSignals(True)

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, liking, log, look, manner, mark, memory, microphones, microphonetest, moments, overview, palette, permissions, places, portable, privacy, projects, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -128,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch, overview, projects, wave):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, liking, branch, overview, projects, wave):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -648,8 +648,10 @@ def main():
             return True
 
         def _connections(self, words, typed=False):
-            """"What can Notion do?", "disconnect Notion". And "say Nguyen as Win"."""
+            """"What can Notion do?", "disconnect Notion". And "say Nguyen as Win", "shorter next time"."""
             if said := pronunciation.reply(words):
+                return self._replied(words, timeline.Reply(said), typed)
+            if said := liking.reply(words, next((one for one in reversed(self.state.log) if not one.from_user), None), self.brain.has_read_outside()):
                 return self._replied(words, timeline.Reply(said), typed)
             found = use.reply(words)
             return bool(found) and self._replied(words, timeline.Reply(found[0], is_outside=found[1]), typed)
@@ -2058,6 +2060,7 @@ if __name__ == "__main__":
             pronunciation.check_shared(shared / "presence.json")
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
+            liking.check_shared(shared / "evolution.json")
             import style
             style.check()
             for part in (overview, projects, wave):

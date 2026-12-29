@@ -22,7 +22,7 @@ LOCAL_MODEL = "gpt-oss:20b" if gigabytes() >= 15 else "qwen3:4b"  # a part of it
 
 DEFAULTS = {
     "onboarded": False, "tourOpen": False, "tourDone": [], "assistantName": "Eris", "userName": "",
-    "voice": "lily", "voiceName": "", "pace": 1.05, "manner": "butler", "ownManner": "", "pronunciations": {},
+    "voice": "lily", "voiceName": "", "pace": 1.05, "manner": "butler", "ownManner": "", "pronunciations": {}, "liking": [],
     "mode": "balanced", "provider": "claude", "claudeModel": "sonnet", "chatgptModel": "", "localModel": LOCAL_MODEL, "backup": "", "keepPrivate": True,
     "customModel": "", "serviceAddress": "", "serviceKey": "", "connectionKeys": {}, "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
     "effort": "low", "keepListening": True,
