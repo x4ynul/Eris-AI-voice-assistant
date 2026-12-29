@@ -1,7 +1,7 @@
 """Which apps belong together, such as for a podcast: saved when the user says so, and opened again. Nothing is ever closed.
 The same as in Sources/Workspaces.swift. Both have to pass "workspaces" in tests/chronos.json."""
 import json, os, re, subprocess, sys
-import activity, chronos, log, memory, privacy, quick, wakeword
+import activity, chronos, log, memory, places, privacy, quick, wakeword
 
 on_change = lambda: None  # what shows them puts itself here
 
@@ -11,7 +11,7 @@ def everything():
 
 
 def content(item):
-    """{"format": 1, "apps": [{"id", "name", "program"}], "before": the apps from before it was replaced}, or None."""
+    """{"format": 1, "apps": [{"id", "name", "program", "places"}], "before": the apps from before it was replaced}, or None."""
     try:
         found = json.loads(item.body)
         return found if found["format"] == 1 and all(isinstance(app[key], str) for app in found["apps"] for key in ("id", "name", "program")) else None
@@ -244,13 +244,17 @@ def open_now():
     if sys.platform != "win32":
         return []
     import win
-    apps, found = quick.installed(), {}
+    apps, found, screens = quick.installed(), {}, win.screens()
     for window, process, title, *_ in win.windows(with_minimised=True):
         program = win.program_of(window)
-        if process != os.getpid() and program and (app := app_of(program, title, apps)) and app[1] not in found:
-            one = {"id": app[1], "name": app[0].title(), "program": program}
-            if not is_excluded(one):
-                found[app[1]] = one
+        if process == os.getpid() or not program or not (app := app_of(program, title, apps)):
+            continue
+        one = {"id": app[1], "name": app[0].title(), "program": program, "places": []}
+        if is_excluded(one):
+            continue
+        one = found.setdefault(app[1], one)
+        if len(one["places"]) < places.MOST and win.is_ordinary(window) and not win.is_minimised(window) and (place := places.place_of(*win.box_of(window), screens)):
+            one["places"].append(place)
     return list(found.values())
 
 
@@ -277,6 +281,9 @@ def start(item):
         for window, _, title, *_ in win.windows(with_minimised=True):
             if app := app_of(win.program_of(window), title, installed):
                 there.setdefault(app[1], window)
+        places.begin()
+        named = lambda program, title: (app_of(program, title, installed) or (None, None))[1]
+        places.put({id: app.get("places") or [] for app, id in found}, {id for _, id in found if id not in there}, named)
         for app, id in reversed(found):
             if id in there:  # starting it again would open one more window
                 win.raise_window(there[id])

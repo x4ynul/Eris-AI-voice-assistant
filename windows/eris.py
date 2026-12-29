@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, places, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, workspaces):
+    for part in (skill, forge, triggers, chronos, places, workspaces):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -1511,6 +1511,7 @@ if __name__ == "__main__":
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
+            places.check_shared(shared / "chronos.json")
             workspaces.check_shared(shared / "chronos.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful

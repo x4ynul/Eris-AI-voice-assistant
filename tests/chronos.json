@@ -14,5 +14,30 @@
    "What's the best podcast setup?", "Tell me about my podcast setup", "Save this as a setup guide", "Remember that my podcast setup uses two microphones", "Open the podcast setup guide", "Is my podcast setup good?", "Keep my workspace clean", "Close my podcast setup",
    "Save this file as my podcast setup", "Save this as my podcast setup and open Mail", "Forget what I said about my podcast setup", "Delete my work setup", "Clean up my workspace", "Save my workspace as a file that I can send", "Order the podcast setup from last week"
   ]
+ },
+ "places": {
+  "fit": [
+   {"what": "the same screen", "box": [100,100,800,600], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [100,100,800,600]},
+   {"what": "half off the edge, but in reach", "box": [1200,100,800,600], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [1200,100,800,600]},
+   {"what": "on the second screen", "box": [1540,200,900,700], "screen": [1440,0,1920,1080], "screens": [[[0,0,1440,900],[0,25,1440,800]],[[1440,0,1920,1080],[1440,25,1920,1055]]], "to": [1540,200,900,700]},
+   {"what": "a screen left of the main one", "box": [-1800,-100,900,700], "screen": [-1920,-200,1920,1080], "screens": [[[0,0,1440,900],[0,25,1440,800]],[[-1920,-200,1920,1080],[-1920,-200,1920,1080]]], "to": [-1800,-100,900,700]},
+   {"what": "the second screen moved to the left", "box": [1540,200,900,700], "screen": [1440,0,1920,1080], "screens": [[[0,0,1440,900],[0,25,1440,800]],[[-1920,-200,1920,1080],[-1920,-200,1920,1080]]], "to": [-1820,0,900,700]},
+   {"what": "the second screen is gone", "box": [2460,380,900,700], "screen": [1440,0,1920,1080], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [540,125,900,700]},
+   {"what": "a smaller screen", "box": [440,300,1000,600], "screen": [0,0,1440,900], "screens": [[[0,0,1000,600],[0,25,1000,575]]], "to": [0,25,1000,575]},
+   {"what": "a smaller screen, in proportion", "box": [400,0,640,300], "screen": [0,0,1440,900], "screens": [[[0,0,1000,600],[0,25,1000,575]]], "to": [180,25,640,300]},
+   {"what": "lost above the screen", "box": [100,-500,800,600], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [100,25,800,600]},
+   {"what": "lost below the screen", "box": [100,890,800,600], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [100,225,800,600]},
+   {"what": "lost far away", "box": [90000,90000,800,600], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [640,225,800,600]},
+   {"what": "larger than the screen was", "box": [-10,-10,3000,2000], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": [0,25,1440,800]},
+   {"what": "nothing of it", "box": [0,0,0,0], "screen": [0,0,1440,900], "screens": [[[0,0,1440,900],[0,25,1440,800]]], "to": null},
+   {"what": "no screen", "box": [0,0,100,100], "screen": [0,0,1440,900], "screens": [], "to": null}
+  ],
+  "match": [
+   {"what": "by their order", "boxes": [[0,0,1,1],[5,5,1,1]], "windows": [[8,8,1,1],[9,9,1,1]], "pairs": [[0,0],[1,1]]},
+   {"what": "one is there already", "boxes": [[0,0,1,1],[5,5,1,1]], "windows": [[5,5,1,1],[9,9,1,1]], "pairs": [[0,1],[1,0]]},
+   {"what": "fewer windows", "boxes": [[0,0,1,1],[5,5,1,1]], "windows": [[9,9,1,1]], "pairs": [[0,0]]},
+   {"what": "more windows", "boxes": [[0,0,1,1]], "windows": [[9,9,1,1],[8,8,1,1]], "pairs": [[0,0]]},
+   {"what": "no window", "boxes": [[0,0,1,1]], "windows": [], "pairs": []}
+  ]
  }
 }

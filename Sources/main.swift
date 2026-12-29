@@ -1290,6 +1290,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
+        try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }

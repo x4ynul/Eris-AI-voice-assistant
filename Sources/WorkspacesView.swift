@@ -11,7 +11,7 @@ struct WorkspaceList: View {
         VStack(alignment: .leading, spacing: 7) {
             Text("Workspaces").font(.system(size: 13, weight: .semibold, design: .rounded)).accessibilityAddTraits(.isHeader)
             if items.isEmpty {
-                Text("Say “save this as my podcast setup”, and I keep which apps are open. “Open my podcast setup” brings them back.").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
+                Text("Say “save this as my podcast setup”, and I keep which apps are open and where their windows are. “Open my podcast setup” brings them back.").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView { LazyVStack(spacing: 7) { ForEach(items) { row($0) } } }.frame(maxHeight: chosen == nil ? 132 : 220).fixedSize(horizontal: false, vertical: true)
             }

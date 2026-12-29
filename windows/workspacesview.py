@@ -12,7 +12,7 @@ class WorkspaceList(QWidget):
         self._chosen = None
         lines = column(self, 7)
         lines.addWidget(heading("Workspaces"))
-        self.hint = text("Say “save this as my podcast setup”, and I keep which apps are open. “Open my podcast setup” brings them back.", FAINT, wrap=True)
+        self.hint = text("Say “save this as my podcast setup”, and I keep which apps are open and where their windows are. “Open my podcast setup” brings them back.", FAINT, wrap=True)
         inside = QWidget()
         inside.setObjectName("clear")
         self.lines = column(inside, 7, (0, 0, 6, 0))

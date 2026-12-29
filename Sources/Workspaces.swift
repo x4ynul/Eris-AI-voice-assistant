@@ -3,7 +3,7 @@ import AppKit
 /// Which apps belong together, such as for a podcast: saved when the user says so, and opened again. Nothing is ever closed.
 /// The words are the same as in windows/workspaces.py. Both have to pass "workspaces" in tests/chronos.json.
 enum Workspaces {
-    struct App: Codable, Equatable { var id: String; var name: String }
+    struct App: Codable, Equatable { var id: String; var name: String; var places: [Places.Place]? }
     struct Content: Codable, Equatable {
         var format = 1
         var apps: [App]
@@ -120,10 +120,11 @@ enum Workspaces {
         if PrivateSession.isOn { return .say("This is a private session, so I can't keep that.") }
         if apps.isEmpty { return .say("No other app is open that I could keep.") }
         let names = "opens \(list(apps.map(\.name)))"
+        let note = Places.isAllowed || !apps.contains { $0.places?.isEmpty == false } ? "" : " " + Places.need
         guard let old = find(name, among: all()) else {
             if let problem = problem(with: name) ?? keep(.init(kind: .workspace, name: name), Content(apps: apps)) { return .say(problem) }
             Activity.add(heard, "Saved a workspace", name, level: .files)
-            return .say("Saved. “\(name)” \(names). Say “open my \(name) setup” when you need it.")
+            return .say("Saved. “\(name)” \(names). Say “open my \(name) setup” when you need it.\(note)")
         }
         return .ask("replace the workspace “\(old.name)”", detail: "Now it \(words(old))\nThen it \(names)\nYou can go back to the version before once.") { isAllowed in
             guard isAllowed else { Activity.add(heard, "Held back: replacing a workspace", old.name, isHeld: true, level: .files); return nil }
@@ -132,7 +133,7 @@ enum Workspaces {
             (new.before, new.apps) = (new.apps, apps)
             if let problem = keep(old, new) { return problem }
             Activity.add(heard, "Replaced a workspace", old.name, level: .files)
-            return "Saved. “\(old.name)” \(names) now."
+            return "Saved. “\(old.name)” \(names) now.\(note)"
         }
     }
 
@@ -189,11 +190,13 @@ enum Workspaces {
     private static let finder = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
     static func isExcluded(_ app: App) -> Bool { Excluded.name(ofApp: app.name, id: app.id) != nil || app.id == Bundle.main.bundleIdentifier }
 
-    /// What is open now, in the order it was started.
+    /// What is open now, the front one first.
     static func open() -> [App] {
-        NSWorkspace.shared.runningApplications.compactMap { one in
-            guard one.activationPolicy == .regular, one != .current, let id = one.bundleIdentifier, let url = one.bundleURL, isOrdinary(url), url != finder else { return nil }
-            let app = App(id: id, name: one.localizedName ?? url.deletingPathExtension().lastPathComponent)
+        let windows = Places.now()
+        func depth(_ one: NSRunningApplication) -> Int { windows.firstIndex { $0.pid == one.processIdentifier } ?? windows.count }
+        return NSWorkspace.shared.runningApplications.sorted { depth($0) < depth($1) }.compactMap { one in
+            guard one.activationPolicy == .regular, one != .current, let id = one.bundleIdentifier, let url = one.bundleURL, isOrdinary(url), url.path != finder.path || depth(one) < windows.count else { return nil } // the Finder always runs
+            let app = App(id: id, name: one.localizedName ?? url.deletingPathExtension().lastPathComponent, places: depth(one) < windows.count ? windows[depth(one)].places : nil)
             return isExcluded(app) ? nil : app
         }
     }
@@ -207,20 +210,28 @@ enum Workspaces {
     }
     private static func place(_ app: App) -> URL? { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: app.id).first(where: isOrdinary) }
 
+    private static var hasToldNeed = false // once is enough
     /// Opens all of it, the first app in front.
     static func start(_ item: Chronos.Item) -> Quick.Outcome {
         guard let content = content(item) else { return .init(caption: unreadable, isSpoken: true) }
-        let (found, gone, hasExcluded) = sorted(content.apps)
+        let (found, gone, hasExcluded) = sorted(content.apps), before = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        Places.begin()
         for (i, one) in found.enumerated().reversed() {
             let how = NSWorkspace.OpenConfiguration()
             how.activates = i == 0
-            NSWorkspace.shared.openApplication(at: one.url, configuration: how) { _, error in
+            NSWorkspace.shared.openApplication(at: one.url, configuration: how) { running, error in
+                if let running, let places = one.app.places { DispatchQueue.main.async { Places.put(places, of: running.processIdentifier, isNew: !before.contains(one.app.id)) } }
                 guard let error else { return }
                 Diagnostics.add("an app did not open", "Opening an app: \(error.localizedDescription)")
                 DispatchQueue.main.async { tell("I couldn't open \(one.app.name).") }
             }
         }
-        return outcome(item.name, isAny: !found.isEmpty, gone, hasExcluded: hasExcluded)
+        var outcome = outcome(item.name, isAny: !found.isEmpty, gone, hasExcluded: hasExcluded)
+        if !Places.isAllowed, !hasToldNeed, found.contains(where: { $0.app.places?.isEmpty == false }) {
+            hasToldNeed = true
+            outcome = .init(caption: outcome.caption + (outcome.isSpoken ? " " : ". ") + Places.need, isSpoken: true)
+        }
+        return outcome
     }
     static func outcome(_ name: String, isAny: Bool, _ gone: [String], hasExcluded: Bool) -> Quick.Outcome {
         let missing = gone.isEmpty ? "" : "I can't find \(list(gone)) any more"
