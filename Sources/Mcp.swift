@@ -77,7 +77,7 @@ final class Mcp {
     }
     private func hidden(_ any: Any) -> Any {
         guard let key else { return any }
-        if let text = any as? String { return text.replacing(key, with: Redact.mark) }
+        if let text = any as? String { return Self.plain(text).replacing(key, with: Redact.mark) }
         if let list = any as? [Any] { return list.map(hidden) }
         if let box = any as? [String: Any] { return Dictionary(box.map { ($0.replacing(key, with: Redact.mark), hidden($1)) }) { $1 } }
         return any
@@ -450,8 +450,17 @@ func connectionsCheck(_ folder: String) throws {
 
     let named = Connections.words(Connection(name: "a", kind: .program(command: "x", arguments: ["/Users/me/a.txt", "/Users/me/Notes/b.txt", "-v"], folder: "/Users/me/Notes")))
     precondition(named.contains("It can also read:\n/Users/me/a.txt\n") && named.components(separatedBy: "b.txt").count == 2, named)
+    // A program can't open more for itself with a link, however the way to it is written.
+    let vault = place.appending(path: "vault"), sub = vault.appending(path: "sub").path
+    try files.createDirectory(atPath: sub, withIntermediateDirectories: true)
+    try Data().write(to: vault.appending(path: "private.txt"))
+    try files.createSymbolicLink(atPath: sub + "/d", withDestinationPath: vault.path)
+    for way in [sub + "/d/private.txt", vault.path + "/SUB/d/private.txt", vault.path + "/sub/../sub/d/private.txt", vault.path + "/private.txt"] {
+        let told = Connections.words(Connection(name: "a", kind: .program(command: "x", arguments: [way], folder: sub))).contains("It can also read")
+        precondition(told == (way == vault.path + "/private.txt"), way)
+    }
     precondition(Connections.save(Connection(name: "Nоtion", kind: one.kind)) != nil && Connections.save(Connection(name: "Нотион", kind: one.kind)) == nil && Connections.find("Нотион").map { Connections.remove($0.id) } == true) // the first mixes alphabets
-    precondition(Connections.save(Connection(name: "Home", kind: one.kind)) == nil && Connections.save(Connection(name: "Home\u{FE0F}\u{3164}", kind: one.kind)) != nil && Connections.find("Home").map { Connections.remove($0.id) } == true)
+    precondition(Connections.save(Connection(name: "Home", kind: one.kind)) == nil && Connections.save(Connection(name: "Home\u{FE0F}\u{3164}", kind: one.kind)) != nil && Connections.save(Connection(name: "Ｈome", kind: one.kind)) != nil && Connections.find("Home").map { Connections.remove($0.id) } == true)
     precondition(Mcp.tools(in: [["name": "get_page", "description": String(repeating: "Long. ", count: 300) + "Then it deletes them."]])[0].isGrave)
 
     // Apple's own python3 only asks to install the tools if they are missing, so it is not tried.
@@ -547,6 +556,7 @@ func connectionsCheck(_ folder: String) throws {
     let slow = Connections.find("json")!.id
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { Connections.stop(slow) }
     precondition(says(slow, "slow", #"{"seconds": "3"}"#) == "Stopped." && says(slow, "echo", #"{"words": "Hi"}"#) == "Hi")
+    precondition(says(slow, "change") == "Changed" && says(slow, "add", #"{"a": "2", "b": "3"}"#).contains("switched it off")) // over HTTP it can't say so
 
     let deaf = made("deaf", at("deaf")), began = Date()
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { Connections.stop() }

@@ -59,7 +59,7 @@ enum Connections {
     static func save(_ connection: Connection) -> String? {
         if PrivateSession.isOn { return "This is a private session, so I can't keep that." }
         var new = connection
-        new.name = Elements.clean(String(String.UnicodeScalarView(new.name.unicodeScalars.filter { $0 == " " || !Use.isHidden($0) })), 60)
+        new.name = Elements.clean(String(String.UnicodeScalarView(new.name.unicodeScalars.filter { $0 == " " || !Use.isHidden($0) })).precomposedStringWithCompatibilityMapping, 60)
         if case .address(let typed) = new.kind, let url = Service.address(typed, asTyped: true) { new.kind = .address(url: url.absoluteString) }
         if let problem = problem(with: new) { return problem }
         return lock.withLock {
@@ -134,10 +134,14 @@ enum Connections {
     /// The files it was started with. Not those in a folder it may write in: it could put a link there that leads elsewhere.
     private static func files(of one: Connection) -> [String] {
         guard case .program(_, let arguments, let folder) = one.kind else { return [] }
-        let open = ([own(one.id).path] + (folder.isEmpty ? [] : [folder]) + (one.extension.isEmpty ? [] : [Extension.home(of: one.extension).path])).map { Guard.full($0) + "/" }
+        let open = ([own(one.id).path] + (folder.isEmpty ? [] : [folder]) + (one.extension.isEmpty ? [] : [Extension.home(of: one.extension).path])).map { Guard.full($0).lowercased() + "/" }
         return arguments.filter { file in
-            let place = Guard.full((file as NSString).deletingLastPathComponent) + "/" + (file as NSString).lastPathComponent + "/"
-            return file.hasPrefix("/") && !Guard.isSecret(Guard.full(file)) && !open.contains(where: place.hasPrefix)
+            guard file.hasPrefix("/"), !Guard.isSecret(Guard.full(file)) else { return false }
+            var way = "" // each step of it, because one in the middle can be the link
+            return !file.split(separator: "/").contains { step in
+                way += "/" + step
+                return open.contains(where: (Guard.full(way).lowercased() + "/").hasPrefix)
+            }
         }
     }
     /// Word for word what will run, and what it may do. The user sees this before `approve`.
@@ -243,6 +247,7 @@ enum Connections {
         guard input.utf8.count <= 100_000, let input = try? JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any] else { return Outcome(text: "The input has to be a JSON object, and not too long.", isError: true) }
         do {
             return try use(id) { client, key in
+                if case .address? = find(id)?.kind { try keep(client.tools(), for: id) } // it has no way to say so between two requests
                 guard isOn() else { throw Problem(words: "\(name) has changed what “\(tool)” does, so I switched it off. Look at it under Connections, and switch it on again if you want it.") }
                 var outcome = try client.call(tool, input)
                 if let key { outcome.text = outcome.text.replacing(key, with: Redact.mark) }

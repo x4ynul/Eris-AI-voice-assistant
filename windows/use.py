@@ -48,7 +48,7 @@ _COMMON = {_stem(word) for word in (
     "get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open "
     "close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from "
     "for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much "
-    "many one two now here there via per turn off pull ").split()}
+    "many one two now here there via per pull ").split()}
 
 
 def _words(name):

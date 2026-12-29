@@ -104,7 +104,7 @@ _dict = lambda value: value if isinstance(value, dict) else {}
 
 def _replaced(any, key):
     if isinstance(any, str):
-        return any.replace(key, privacy.MARK)
+        return plain(any).replace(key, privacy.MARK)
     if isinstance(any, list):
         return [_replaced(one, key) for one in any]
     if isinstance(any, dict):

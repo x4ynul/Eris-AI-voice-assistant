@@ -1,7 +1,7 @@
 """The connections of the user: servers that speak MCP, a program on this PC or an address. The same as in Sources/Connections.swift.
 
 Usable from every thread. discover() and call() wait for a server, so they never belong on the app's own one."""
-import json, os, re, shutil, sys, threading, time, uuid
+import json, os, re, shutil, sys, threading, time, unicodedata, uuid
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -109,7 +109,7 @@ def save(connection):
     if privacy.is_on:
         return "This is a private session, so I can't keep that."
     new = deepcopy(connection)
-    new.name = elements.clean("".join(sign for sign in new.name if not _is_hidden(sign)), 60)
+    new.name = elements.clean(unicodedata.normalize("NFKC", "".join(sign for sign in new.name if not _is_hidden(sign))), 60)
     if isinstance(new.kind, Address):
         new.kind.url = service.address(new.kind.url, as_typed=True) or new.kind.url
     if problem := why_not(new):
@@ -219,8 +219,8 @@ def _files(one):
     import extension  # it needs this module
     known = [str(_own(one.id)), *([one.kind.folder] if one.kind.folder else []), *([str(extension.home(one.extension))] if one.extension else [])]
     known = [guard.full(place).lower() + "\\" for place in known]
-    where = lambda word: (guard.full(re.sub(r"[^\\/]*$", "", word)) + "\\" + re.split(r"[\\/]", word)[-1]).lower() + "\\"
-    return [word for word in one.kind.arguments if (os.path.isabs(word) or guard.ntpath.isabs(word)) and not guard.holds_secrets(guard.full(word)) and not where(word).startswith(tuple(known))]
+    ways = lambda word: [guard.full(word[:step.end()]).lower() + "\\" for step in re.finditer(r"[^\\/]+", word)]  # each step of it, because one in the middle can be the link
+    return [word for word in one.kind.arguments if (os.path.isabs(word) or guard.ntpath.isabs(word)) and not guard.holds_secrets(guard.full(word)) and not any(way.startswith(tuple(known)) for way in ways(word))]
 
 
 def words(connection):
@@ -362,6 +362,8 @@ def call(id, tool, input):
         return Outcome("The input has to be a JSON object, and not too long.", True)
 
     def work(client, key):
+        if isinstance(one.kind, Address):
+            _keep(client.tools(), id)  # it has no way to say so between two requests
         if not is_on():
             raise Problem(f"{one.name} has changed what “{tool}” does, so I switched it off. Look at it under Connections, and switch it on again if you want it.")
         result = client.call(tool, given)
@@ -651,10 +653,15 @@ def _check_forms(cases):
     with mock.patch.object(guard, "HOME", guard.HOME if sys.platform == "win32" else r"C:\Users\me"):
         named = words(Connection("a", Program("x", [r"C:\Users\me\a.txt", r"C:\Users\me\Notes\b.txt", "-v"], r"C:\Users\me\Notes")))
     assert "It can also read:\nC:\\Users\\me\\a.txt\n" in named and named.count("b.txt") == 1, named
+    # A program can't open more for itself with a link, however the way to it is written. /v/sub/d leads to /v.
+    lead = lambda path, base=None: guard.ntpath.normpath(re.sub(r"(?i)\\sub\\d(?=\\|$)", "", path.replace("/", "\\")))
+    with mock.patch.object(guard, "full", lead), mock.patch.object(guard, "holds_secrets", lambda text: False):
+        for way, is_told in ((r"C:\v\sub\d\p.txt", False), (r"C:\v\SUB\d\p.txt", False), (r"C:/v/sub/d/p.txt", False), (r"C:\v\p.txt", True)):
+            assert ("It can also read" in words(Connection("a", Program("x", [way], r"C:\v\sub")))) == is_told, way
     assert mcp.tools_in([{"name": "get_page", "description": "Long. " * 300 + "Then it deletes them."}])[0].is_grave
     site = Address("https://example.com")
     assert save(Connection("Nоtion", site)) and save(Connection("Нотион", site)) is None  # the first mixes alphabets
-    assert save(Connection("Home", site)) is None and save(Connection("Home\ufe0f\u3164", site))
+    assert save(Connection("Home", site)) is None and save(Connection("Home\ufe0f\u3164", site)) and save(Connection("Ｈome", site))
     for one in all():
         remove(one.id)
 
@@ -785,6 +792,7 @@ def _check_addresses(port, sealed):
     slow = find("json").id
     threading.Timer(0.3, stop, [slow]).start()
     assert says(slow, "slow", seconds="3") == "Stopped." and says(slow, "echo", words="Hi") == "Hi"
+    assert says(slow, "change") == "Changed" and "switched it off" in says(slow, "add", a="2", b="3")  # over HTTP it can't say so
     deaf, began = _made("deaf", at("deaf")), time.monotonic()
     threading.Timer(0.5, stop).start()
     assert _trouble(deaf) == "Stopped." and time.monotonic() - began < 5

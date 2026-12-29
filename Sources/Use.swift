@@ -29,7 +29,7 @@ enum Use {
     // MARK: Which tools fit
 
     /// They stand in the names of tools of any kind, or in any sentence.
-    private static let common = Set("get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much many one two now here there via per turn off pull".split(separator: " ").map(stem))
+    private static let common = Set("get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much many one two now here there via per pull".split(separator: " ").map(stem))
     private static func stem(_ word: some StringProtocol) -> String { word.count > 3 && word.hasSuffix("s") ? String(word.dropLast()) : String(word) }
     /// "searchPages" and "search_pages" are the same two words.
     static func words(_ name: String) -> [String] { WakeWord.words(name.replacing(#/([a-z0-9])([A-Z])/#, with: { "\($0.1) \($0.2)" })).split(separator: " ").map(String.init) }
