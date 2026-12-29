@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, elements, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, elements):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -1201,11 +1201,24 @@ def main():
                     text = look.text(picture)
                     self.post(lambda: self.looking == wanted and self.ask(words, typed, (picture, app, text)))
                 threading.Thread(target=read, daemon=True).start()
-            try:
-                look.take([int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()], taken)
-            except OSError as problem:
-                activity.error("a window was not looked at", f"Looking at a window: {problem}")
-                taken(None, "I couldn't look at that window.")
+
+            def shoot():
+                try:
+                    look.take([int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()], taken)
+                except OSError as problem:
+                    activity.error("a window was not looked at", f"Looking at a window: {problem}")
+                    taken(None, "I couldn't look at that window.")
+
+            def seen(window, problem):
+                if self.looking != wanted:
+                    return
+                if problem:
+                    return self._refuse_to_look(words, problem)
+                if not window or not window.is_enough:
+                    return shoot()
+                activity.add(words, "Read a window", window.app)
+                self.ask(words, typed, (window, window.app, window.text))
+            shoot() if elements.is_about_looks(words) else elements.read_soon(seen, self.post)
             return True
 
         def _refuse_to_look(self, words, reason):
@@ -1350,7 +1363,7 @@ def main():
 
         def _note(self, words, job):
             """Adds an answer. Another conversation may be on screen by the time it arrives."""
-            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, ai=job.link.company)
+            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, is_outside=job.saw_window, ai=job.link.company)
             if job.screen == talks.screen or job.talk == talks.current:
                 if job.talk != talks.current:
                     talks.leave_out(entry)  # its question was deleted, or never saved
@@ -1646,6 +1659,7 @@ if __name__ == "__main__":
             resume.check_shared(shared / "chronos.json")
             places.check_shared(shared / "chronos.json")
             workspaces.check_shared(shared / "chronos.json")
+            elements.check_shared(shared / "vision.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

@@ -27,6 +27,7 @@ final class Job: Identifiable {
     fileprivate var unsaid: String? // after one of those, only the last words are an answer, not those about trying again
     fileprivate(set) var hasReadPrivate = false // the calendar or email, which must not leak out
     fileprivate(set) var hasReadSecret = false // a private note
+    fileprivate(set) var sawWindow = false // its answer may hold what anybody wrote there
     fileprivate var hasReadOthers = false // what was filled in may come from anywhere
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
     fileprivate var hasReadWeb = false // pages may have been written to mislead it
@@ -388,7 +389,7 @@ final class Brain {
         if isLocal, news.contains(where: \.isSecret) { (sawPrivate, sawSecret) = (true, true) }
         if !job.isBackground { (job.given, notes) = (notes, []) }
         if isPrivate { sawPrivate = true; sources.insert(.messages) }
-        if picture != nil { (sawWindow, sawFiles) = (true, true); sources.insert(.window) }
+        if picture != nil { (sawWindow, sawFiles, job.sawWindow) = (true, true, true); sources.insert(.window) }
         if Settings.remembers, !PrivateSession.isOn, let memory = Memory.context(for: prompt, isNew: session == nil, isLocal: isLocal, sent: &recalled) {
             context.append(memory.text)
             if memory.isPrivate { (sawPrivate, sawSecret) = (true, true) }
@@ -486,7 +487,7 @@ final class Brain {
             effort = max(Effort(prompt), picture == nil ? .easy : .normal, session == nil ? .easy : effort)
             model = effort.claude
         }
-        link.send(message, picture: provider.seesPictures ? picture : nil, model: model)
+        link.send(message, picture: provider.seesPictures && picture?.window == nil ? picture : nil, model: model)
     }
     private var teaches = false // the next request answers a question about a skill
     var onDraft: (String, Bool, Job, Bool) -> String? = { _, _, _, _ in nil } // the JSON, whether it is for once, and whether others may have written what it was made from. Returns what is wrong with it, if the AI should correct it
@@ -574,7 +575,7 @@ final class Brain {
                 }
                 let isUsual = other == usual
                 if other.staysHere || isUsual || self.agreed.contains(other.company) { return go() }
-                let approval = Approval(job: job, concern: "ask \(other.title) this time", detail: "\(error) \(other.title) would get this request\(request.picture == nil ? "" : ", the picture of your window") and what was said before, without what is private.", level: .personal, grant: nil) { [weak self] isAllowed, _ in
+                let approval = Approval(job: job, concern: "ask \(other.title) this time", detail: "\(error) \(other.title) would get this request\(request.picture.map { $0.window == nil ? ", the picture of your window" : ", what your window says" } ?? "") and what was said before, without what is private.", level: .personal, grant: nil) { [weak self] isAllowed, _ in
                     guard let self, self.foreground === job || self.background.contains(where: { $0 === job }) else { return }
                     if isAllowed { return go() }
                     self.declined.insert(other.company)

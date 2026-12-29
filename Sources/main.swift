@@ -636,6 +636,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         show(.thinking, text, replacing: typed)
         Task { @MainActor in
             do {
+                if let window = try await Elements.wanted(for: text) {
+                    guard looking == current else { return }
+                    Activity.add(text, "Read a window", window.app)
+                    ask(text, typed: typed, picture: Look.Picture(data: Data(), app: window.app, text: window.text, window: window))
+                    return
+                }
                 var picture = try await Look.take()
                 if !brain.provider(for: text).seesPictures || Health.ready.contains(where: { !$0.seesPictures }) { picture.text = await Look.text(in: picture.data) }
                 guard looking == current else { return } // stopped, or something else was asked
@@ -648,6 +654,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 _ = refuseToLook(text, "I don't look at \(app), because it holds passwords.")
             } catch Look.Problem.isExcluded(let app) {
                 _ = refuseToLook(text, "I don't look at \(app), because it's on your list of excluded apps.")
+            } catch Look.Problem.isIncognito(let app) {
+                _ = refuseToLook(text, "I don't look at private windows of \(app).")
             } catch Look.Problem.noWindow {
                 _ = refuseToLook(text, "I can't see an open window to look at.")
             } catch {
@@ -1161,7 +1169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Another conversation may be on screen by the time an answer arrives.
     private func log(_ text: String, for job: Job) {
-        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, ai: job.company)
+        let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, isOutside: job.sawWindow ? true : nil, ai: job.company)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
             state.log.append(entry)
@@ -1425,6 +1433,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
+        try elementsCheck(CommandLine.arguments[i + 1] + "/vision.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

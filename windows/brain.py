@@ -123,6 +123,7 @@ class Job:
         self.has_read_outside = False  # and not only in the box, which has no way out
         self.has_read_private = False  # the calendar or email, which must not leak out
         self.has_read_secret = False  # a private note
+        self.saw_window = False  # its answer may hold what anybody wrote there
         self.sources = set()  # what it has read that others may have written, now or earlier in the conversation
         # The user talked over this reply: is_cut while it still arrives, then `cut` holds it. It isn't said again.
         self.is_cut, self.cut = False, None
@@ -453,7 +454,7 @@ class Brain:
                     return go(other)
                 self._declined.add(ai.company(other))
                 give_up()
-            approval = guard.Approval(job, f"ask {ai.title(other)} this time", f"{error} {ai.title(other)} would get this request{", the picture of your window" if picture else ""} and what was said before, without what is private.", answered, 3)
+            approval = guard.Approval(job, f"ask {ai.title(other)} this time", f"{error} {ai.title(other)} would get this request{"" if not picture else ", the picture of your window" if isinstance(picture[0], bytes) else ", what your window says"} and what was said before, without what is private.", answered, 3)
             self.approvals.append(approval)
             self.on_approvals_change()
             on_event(job, "ask", approval)
@@ -526,7 +527,7 @@ class Brain:
 
     def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
-        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request.
+        from the calendar or email. picture is (JPEG or the elements of the window, app, its text or None). advice is for the AI, about this request.
         data comes from what was kept, and others may have written some of it."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
@@ -612,6 +613,7 @@ class Brain:
             self._saw_private = self._saw_secret = True
         self._saw_private = self._saw_private or is_private
         self._saw_window = self._saw_window or bool(picture)
+        job.saw_window = bool(picture)
         self._saw_files = self._saw_files or bool(picture)
         self._saw_outside = self._saw_outside or bool(picture)
         self._sources |= {source for source, is_read in (("messages", is_private), ("window", picture)) if is_read}
@@ -664,7 +666,7 @@ class Brain:
             # Never down within a conversation: the other model would have to read all of it again.
             self._effort = max(routing.effort(prompt), routing.NORMAL if picture else routing.EASY, self._effort if has_session else routing.EASY)
             model = routing.CLAUDE[self._effort]
-        link.send("\n".join(f"[{c}]" for c in context) + "\n\n" + prompt, picture[0] if picture and provider in ai.SEES_PICTURES else None, **({"model": model} if model else {}))
+        link.send("\n".join(f"[{c}]" for c in context) + "\n\n" + prompt, picture[0] if picture and isinstance(picture[0], bytes) and provider in ai.SEES_PICTURES else None, **({"model": model} if model else {}))
 
     def _receive(self, job, kind, value, on_event, pass_on=None):
         link = job.link
