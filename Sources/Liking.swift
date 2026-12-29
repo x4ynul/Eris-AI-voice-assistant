@@ -80,12 +80,12 @@ enum Liking {
     private static func save(_ list: [String]) { Settings.store.set(list, forKey: "liking") }
     private static func said(_ text: String) -> String { "I'll remember that you like it this way: “\(text)”. Say “forget that” if you don't." }
 
-    /// Nil if it is about something else. `last` is what Eris said last, `isOutside` if the conversation has read what others may have written.
-    static func reply(to text: String, last: Entry?, isOutside: Bool, _ list: [String] = all, save: ([String]) -> Void = save) -> String? {
+    /// Nil if it is about something else. `last` is what Eris said last.
+    /// Also after reading a page or a file: only these sentences of the user are kept, and nothing from there can get in.
+    static func reply(to text: String, last: Entry?, _ list: [String] = all, save: ([String]) -> Void = save) -> String? {
         switch wish(in: text, isAfterAnswer: last?.ai != nil) {
         case .keep(let one):
             if PrivateSession.isOn { return "In a private session I keep nothing, so not this either." }
-            if isOutside { return "This conversation has read something from outside, so I keep nothing about you from it. Say it again in a new one." }
             guard let new = with(one, in: list) else { return "I keep \(most) of these at most. Remove one in the settings first, under Voice." }
             save(new)
             return said(one)
@@ -153,9 +153,9 @@ func likingCheck(_ file: String) throws {
     let before = PrivateSession.isOn
     defer { PrivateSession.isOn = before }
     PrivateSession.isOn = false
-    func reply(_ text: String, _ last: Entry? = nil, isOutside: Bool = false) -> String? { Liking.reply(to: text, last: last, isOutside: isOutside, list) { list = $0 } }
+    func reply(_ text: String, _ last: Entry? = nil) -> String? { Liking.reply(to: text, last: last, list) { list = $0 } }
     let answer = Entry(fromUser: false, text: "It is a long story.", ai: "Claude")
-    precondition(reply("That was too long.") == nil && reply("That was too long.", answer, isOutside: true)!.contains("outside") && list.isEmpty)
+    precondition(reply("That was too long.") == nil && list.isEmpty)
     let said = Entry(fromUser: false, text: reply("That was too long.", answer)!)
     precondition(list == ["Shorter answers"] && reply("Forget that", answer) == nil && reply("Forget that", said) != nil && list.isEmpty)
     _ = reply("Don't use tables")

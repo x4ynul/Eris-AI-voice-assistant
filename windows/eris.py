@@ -651,7 +651,7 @@ def main():
             """"What can Notion do?", "disconnect Notion". And "say Nguyen as Win", "shorter next time"."""
             if said := pronunciation.reply(words):
                 return self._replied(words, timeline.Reply(said), typed)
-            if said := liking.reply(words, next((one for one in reversed(self.state.log) if not one.from_user), None), self.brain.has_read_outside()):
+            if said := liking.reply(words, next((one for one in reversed(self.state.log) if not one.from_user), None)):
                 return self._replied(words, timeline.Reply(said), typed)
             found = use.reply(words)
             return bool(found) and self._replied(words, timeline.Reply(found[0], is_outside=found[1]), typed)

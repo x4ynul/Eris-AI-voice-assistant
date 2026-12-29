@@ -1006,7 +1006,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// "What can Notion do?", "disconnect Notion". And "say Nguyen as Win", "shorter next time".
     private func connections(_ text: String, typed: Bool = false) -> Bool {
         if let said = Pronunciation.reply(to: text) { return replied(text, Timeline.Reply(text: said), typed: typed) }
-        if let said = Liking.reply(to: text, last: state.log.last { !$0.fromUser }, isOutside: brain.hasReadOutside) { return replied(text, Timeline.Reply(text: said), typed: typed) }
+        if let said = Liking.reply(to: text, last: state.log.last { !$0.fromUser }) { return replied(text, Timeline.Reply(text: said), typed: typed) }
         guard let (said, isOutside) = Use.reply(to: text) else { return false }
         return replied(text, Timeline.Reply(text: said, isOutside: isOutside), typed: typed)
     }

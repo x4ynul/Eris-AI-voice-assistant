@@ -1143,10 +1143,6 @@ class Brain:
         self._told_private = any(e.from_user and self._is_private(e.text) for e in entries)
         self._sources.add("talk")
 
-    def has_read_outside(self):
-        """Whether this conversation holds anything but what the user and the AI said."""
-        return bool(self._saw_window or self._saw_files or self._saw_outside or self._saw_private or self._saw_secret or self._connections or self._sources)
-
     def marks(self):
         """What this conversation holds or has read, which decides what is asked before a step."""
         return {key: getattr(self, key) for key in ("_saw_window", "_saw_files", "_saw_outside", "_saw_private", "_saw_secret", "_told_private", "_connections", "_sources")}

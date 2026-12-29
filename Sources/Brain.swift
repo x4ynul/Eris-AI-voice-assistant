@@ -958,8 +958,6 @@ final class Brain {
 
     /// What this conversation holds or has read, which decides what is asked before a step.
     struct Marks: Equatable { var sawWindow, sawFiles, sawPrivate, sawSecret, toldPrivate: Bool, connections: Set<String>, sources: Set<Source> }
-    /// Whether this conversation holds anything but what the user and the AI said.
-    var hasReadOutside: Bool { sawWindow || sawFiles || sawPrivate || sawSecret || !connections.isEmpty || !sources.isEmpty }
     var marks: Marks { Marks(sawWindow: sawWindow, sawFiles: sawFiles, sawPrivate: sawPrivate, sawSecret: sawSecret, toldPrivate: toldPrivate, connections: connections, sources: sources) }
     /// Goes on in a copy of a conversation. `entries` are all of the first one, and `known` its marks if it was on screen until now.
     /// shortcut: a saved one doesn't tell whether it had read pages, so that counts as a yes and some steps are asked once too often. Save the marks if that bothers.
