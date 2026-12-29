@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from PySide6.QtCore import QDate, QDateTime, QLocale, Qt
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QWidget
-import activity, eventlist, memory, permissions, portable, recall, settings
+import activity, eventlist, memory, permissions, portable, projectsview, recall, settings
 from brainview import COLORS, PERMISSION_COLOR, PERMISSIONS, BrainView, spot
 from panels import FAINT, confirmed, told
 from style import WARNING, Button, Elided, Glass, Segments, Switch, Words, accent, column, empty, heading, row, scrolling, text, white
@@ -90,11 +90,11 @@ class MemoryView(QWidget):
         self.words = QLineEdit()
         self.words.setPlaceholderText("Search")
         self.words.setAccessibleName("Search the memory")
-        self.words.setMaximumWidth(200)
+        self.words.setMaximumWidth(170)
         self.words.textChanged.connect(self._filter)
         self.words.returnPressed.connect(self._first)
-        self.views = Segments("Memory view", [("map", "Map"), ("changes", "Changes"), ("timeline", "Timeline")], "map", self._switch)
-        self.views.setFixedWidth(215)
+        self.views = Segments("Memory view", [("map", "Map"), ("changes", "Changes"), ("timeline", "Timeline"), ("projects", "Projects")], "map", self._switch)
+        self.views.setFixedWidth(285)
         self.add = Button("Add a memory", self._add, "+ Add", hint="Add a memory by typing or speaking")
         self.more = Button("More", self._menu, "•••", hint="Export, import or forget everything")
         self.tools, self.kinds = QWidget(), QHBoxLayout()
@@ -113,6 +113,7 @@ class MemoryView(QWidget):
         self.past_lines.setAutoFillBackground(False)  # setWidget() turns it on
         self.past.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.events = eventlist.EventList(app, lambda id: self.graph.choose(id))
+        self.projects = projectsview.ProjectsView(app, lambda id: self.graph.choose(id))
         self.card = Glass(18)
         self.card.setMaximumWidth(540)
         inside = column(self.card, 8, (14, 12, 14, 14))
@@ -130,7 +131,7 @@ class MemoryView(QWidget):
         self.editor = Editor(self._save, self._close_editor, self._speak)
         page = column(self, 12, (0, 0, 0, 14))
         page.addWidget(self.tools)
-        for one in (self.graph, self.past, self.events, self.nothing):
+        for one in (self.graph, self.past, self.events, self.projects, self.nothing):
             page.addWidget(one, 1)
         for one in (self.card, self.allowed, self.editor):
             middle = QHBoxLayout()
@@ -138,7 +139,7 @@ class MemoryView(QWidget):
             middle.addWidget(one, 100)
             middle.addStretch(1)
             page.addLayout(middle)
-        for one in (self.card, self.allowed, self.past, self.events, self.tools):
+        for one in (self.card, self.allowed, self.past, self.events, self.projects, self.tools):
             one.hide()
         self.first = Button("Add a memory", self._add, "+ Add a memory")
         self.bring = Button("Import…", self._import, "Import…")
@@ -154,8 +155,8 @@ class MemoryView(QWidget):
         notes, grants, look = self.app.state.notes, permissions.valid(), getattr(self.app.state, "timeline", None)
         if self.isVisible() and look and look is not self._look:
             self._shown = None
-            self.views.buttons[2].setChecked(True)
-            self.events.show_look(look)
+            self.views.buttons[3 if look.is_project else 2].setChecked(True)
+            self.projects.show_project(look.project) if look.is_project else self.events.show_look(look)
         self._look = look
         if not self.isVisible() or self._shown == notes and self._grants == grants:
             return
@@ -212,7 +213,7 @@ class MemoryView(QWidget):
     def _show_view(self, notes):
         """The map, or what was learned and what no longer holds, the latest first."""
         is_any = not self.tools.isHidden()
-        for name, one in (("map", self.graph), ("changes", self.past), ("timeline", self.events)):
+        for name, one in (("map", self.graph), ("changes", self.past), ("timeline", self.events), ("projects", self.projects)):
             one.setVisible(is_any and self._page == name)
         empty(self.past_inside)
         if self._page != "changes":

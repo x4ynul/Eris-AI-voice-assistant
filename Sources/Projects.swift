@@ -98,7 +98,7 @@ struct ProjectsView: View {
             }
             ForEach(one.places.prefix(4), id: \.self) { path in
                 line((path as NSString).lastPathComponent, (path as NSString).abbreviatingWithTildeInPath) {
-                    Chip(title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }.accessibilityLabel("Show \((path as NSString).lastPathComponent) in Finder")
+                    Chip(title: "Show in Finder") { show(path) }.accessibilityLabel("Show \((path as NSString).lastPathComponent) in Finder")
                 }
             }
             if one.places.count > 4 { note("And \(one.places.count - 4) more places.") }
@@ -115,6 +115,11 @@ struct ProjectsView: View {
             Spacer(minLength: 6)
             control()
         }
+    }
+    private func show(_ path: String) {
+        let isThere = FileManager.default.fileExists(atPath: path)
+        if isThere { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) } else { news = "It isn't there any more." }
+        Activity.add("Projects", "Showed a file in its folder", path, isHeld: !isThere, level: .everyday)
     }
     private func start(_ item: Chronos.Item) {
         let outcome = Workspaces.start(item)

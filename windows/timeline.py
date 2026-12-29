@@ -147,7 +147,12 @@ def _is_left_out(act, excluded):
     """What tells of itself elsewhere, private sessions, and apps that the user excluded."""
     if act.is_private or act.what in _ITSELF or "on your list of excluded apps" in act.what:
         return True
-    words = f" {wakeword.words(f'{act.heard} {act.what} {act.detail}'[:3000])} " if excluded else ""
+    return names_excluded(f"{act.heard} {act.what} {act.detail}", excluded)
+
+
+def names_excluded(words, excluded=None):
+    excluded = [f" {wakeword.words(name)} " for name in settings.get("excludedApps")] if excluded is None else excluded
+    words = f" {wakeword.words(words[:3000])} " if excluded else ""
     return any(name in words for name in excluded)
 
 
@@ -235,10 +240,10 @@ class Wish:
 
 
 def wish(words, notes=lambda: memory.everything(), items=lambda: chronos.everything(), find=None, now=None):
-    import kept, teach, versions  # they need this one, too
+    import kept, projects, teach, versions  # they need this one, too
     said = re.sub(r"^((please|hey|ok|okay|now|so) )+|( please)+$", "", wakeword.remainder(words))
     said = re.sub(r"^(can|could|would|will) you (please )?", "", said)
-    return kept.understand(teach.plain(words), said, notes, items, now) or _happened(said, notes, now) or versions.wish(teach.plain(words), notes, find or versions.find) if len(said) < 600 else None
+    return kept.understand(teach.plain(words), said, notes, items, now) or projects.wish(said, notes) or _happened(said, notes, now) or versions.wish(teach.plain(words), notes, find or versions.find) if len(said) < 600 else None
 
 
 def _happened(said, notes, now):
@@ -265,6 +270,7 @@ class Look:
     kind: str = ""
     span: Span = Span()
     file: str = ""  # the versions of a file or a folder in Git
+    is_project: bool = False  # the page of the project, or of all of them
 
 
 @dataclass
@@ -278,6 +284,9 @@ class Reply:
 
 
 def reply(wish, heard):
+    if wish.kind == "project":
+        import projects
+        return projects.reply(wish)
     if wish.kind != "happened":
         import kept
         return kept.answer(wish, heard)

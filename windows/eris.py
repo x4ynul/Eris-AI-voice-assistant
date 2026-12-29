@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, overview, permissions, places, portable, privacy, projects, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, wave, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -128,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch, overview, projects, wave):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -1055,6 +1055,7 @@ def main():
 
         def _approvals_changed(self):
             """Answered, cancelled or too late: go on with what was happening."""
+            self.state.changed.emit()  # the activity counts them
             if self.is_stopping or self.state.phase != "asking" or self.brain.asking and self.brain.asking is self.asked:
                 return
             self._stop_confirming()
@@ -1996,6 +1997,8 @@ if __name__ == "__main__":
             pronunciation.check_shared(shared / "presence.json")
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
+            for part in (overview, projects, wave):
+                part.check_shared(shared / "interface.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

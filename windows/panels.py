@@ -3,7 +3,7 @@ import threading, time
 from PySide6.QtCore import QLocale, QDateTime, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSizePolicy, QWidget
-import activity, permissions, settings, takeback, talks, usage
+import activity, overview, permissions, settings, takeback, talks, usage
 import provider as ai
 from style import WARNING, Button, Elided, Glass, accent, column, empty, heading, row, scrolling, text, white
 
@@ -52,15 +52,23 @@ class ActivityView(Glass):
         self.clear = Button("Clear the activity list", activity.clear, "Clear")
         outer.addLayout(row(heading("Activity"), self.copy, self.clear))
         self.hint = text("", FAINT)
-        outer.addWidget(self.hint)
-        inside = QWidget()
+        inside, self._titles = QWidget(), {}
         inside.setObjectName("clear")
-        self.lines = column(inside, 7, (0, 4, 6, 8))
+        whole, self.lines = column(inside, 12, (0, 4, 6, 8)), column(spacing=7)
+        whole.addWidget(overview.OverviewCard(app, self._go))
+        whole.addWidget(self.hint)
+        whole.addLayout(self.lines, 1)
         self.outcome = text("", FAINT, wrap=True)
         self.outcome.hide()
         outer.addWidget(self.outcome)
-        outer.addWidget(scrolling(inside), 1)
+        self.area = scrolling(inside)
+        outer.addWidget(self.area, 1)
         app.state.changed.connect(self._refresh)
+
+    def _go(self, job):
+        """To what was done for it."""
+        if title := self._titles.get(job.group):
+            self.area.verticalScrollBar().setValue(title.y())
 
     def showEvent(self, event):
         self._refresh()
@@ -77,6 +85,7 @@ class ActivityView(Glass):
             return
         self._seen = acts
         empty(self.lines)
+        self._titles = {}
         self.clear.setEnabled(bool(acts))
         self.hint.setText(f"Everything {settings.name()} does on this PC shows up here.")
         self.hint.setVisible(not acts)
@@ -93,7 +102,9 @@ class ActivityView(Glass):
                     across.addWidget(button)
                     self.lines.addWidget(top)
                 else:
+                    top = title
                     self.lines.addWidget(title)
+                self._titles.setdefault(act.group, top)
             self.lines.addWidget(self._row(act))
         self.lines.addStretch()
 

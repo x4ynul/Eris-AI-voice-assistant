@@ -237,8 +237,14 @@ class GrantList(Card):
         self.hint = self.note("")
         app.state.changed.connect(self._refresh)
         self._timer = QTimer(self, interval=30000, timeout=self._refresh)  # one may end meanwhile
-        self._timer.start()
         self._refresh()
+
+    def showEvent(self, event):
+        self._refresh()
+        self._timer.start()
+
+    def hideEvent(self, event):
+        self._timer.stop()
 
     def _refresh(self):
         grants = [one for one in permissions.valid() if self.only in (None, one)]
@@ -1053,6 +1059,7 @@ class Stage(QWidget):
         self.skills.setVisible(skills)
         self.memory.setVisible(memory)
         self.activity.setVisible(activity)
+        self._refresh()
 
     def _refresh(self):
         """Background work stays in view whichever panels are open."""
@@ -1072,9 +1079,10 @@ class Stage(QWidget):
             for hit in self._shown_hits:
                 self.hits.addWidget(self._hit(hit))
             self.hits.setContentsMargins(0, 0, 0, 10 if self._shown_hits else 0)
-        if self._shown_tasks == self.app.state.tasks:
+        tasks = [] if not self.activity.isHidden() else self.app.state.tasks  # there they have more room
+        if self._shown_tasks == tasks:
             return
-        self._shown_tasks = list(self.app.state.tasks)
+        self._shown_tasks = list(tasks)
         empty(self.tasks)
         for job in self._shown_tasks:
             self.tasks.addWidget(self._task(job))
@@ -1288,8 +1296,9 @@ class MainWindow(QMainWindow):
         if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends; skills go on afterwards.", "Update"):
             updates.install()
 
-    def _show_held(self):
-        menu = QMenu(self.held_button)
+    def _show_held(self, beside=None):
+        beside = beside or self.held_button
+        menu = QMenu(beside)
         menu.setStyleSheet(MENU)
         for one in self.app.state.held:
             part = menu.addMenu(" ".join(one.text.split()).replace("&", "&&")[:120])
@@ -1297,7 +1306,7 @@ class MainWindow(QMainWindow):
             part.addAction(moments.why(one.kind).split(" Say “")[0]).setEnabled(False)
             for choice, words in [("seen", "Seen"), ("not now", "Not today"), ("stop", "Switch this off")][:3 if moments.can_stop(one.kind) else 1]:
                 part.addAction(words, lambda choice=choice, one=one: self.app.chose(choice, one))
-        menu.exec(self.held_button.mapToGlobal(self.held_button.rect().bottomLeft()))
+        menu.exec(beside.mapToGlobal(beside.rect().bottomLeft()))
 
     def _solve(self):
         problem = self.app.state.problem

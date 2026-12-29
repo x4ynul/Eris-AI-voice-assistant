@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from PySide6.QtCore import QDate, QLocale, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
-import chronos, kept, talks, timeline, versions
+import chronos, kept, projects, talks, timeline, versions
 from panels import FAINT
 from style import Button, column, empty, heading, scrolling, text, white
 
@@ -16,8 +16,10 @@ class EventList(QWidget):
     SHOWN = 150  # more would make the window slow
     _came = Signal(object)  # from Git, which works beside the window
 
-    def __init__(self, app, choose):
+    def __init__(self, app, choose, is_open=False):
+        """is_open for the page of one project, where nothing private is shown."""
         super().__init__()
+        self.is_open = is_open
         self.app, self._choose, self.look, self._seen = app, choose, timeline.Look(), None
         self.project, self.kind = self._choice("Project"), self._choice("Kind")
         for value, words in KINDS:
@@ -54,7 +56,7 @@ class EventList(QWidget):
         return box
 
     def showEvent(self, event):
-        self.show_look(getattr(self.app.state, "timeline", None) or self.look)
+        self.show_look(not self.is_open and getattr(self.app.state, "timeline", None) or self.look)
 
     def show_look(self, look):
         self.look, self._seen = look, None
@@ -72,6 +74,7 @@ class EventList(QWidget):
         for value, words in [("", "All projects"), *((name, name) for name in names)]:
             self.project.addItem(words, value)
         self.project.setCurrentIndex(max(0, self.project.findData(self.look.project)))
+        self.project.setVisible(not self.is_open)
         self.kind.setCurrentIndex(max(0, self.kind.findData(self.look.kind)))
         self.span.setVisible(bool(self.look.span.title))
         self.span.change(words=f"{self.look.span.title[:1].upper()}{self.look.span.title[1:]}  ×")
@@ -103,6 +106,8 @@ class EventList(QWidget):
         threading.Thread(target=work, daemon=True).start()
 
     def _fill(self, events):
+        if self.is_open:
+            events = [event for event in events if projects.is_shown(event)]
         self._events = events
         empty(self.lines)
         if not events:

@@ -39,6 +39,10 @@ class Speaker:
         if not settings.get("onboarded"):
             self._start_voice()  # it says hello after the questions
 
+    @property
+    def is_loaded(self):
+        return bool(self._process) and self._process.poll() is None
+
     def warm(self):
         """Gets the voice ready while the user is still talking."""
         self._last_used = time.monotonic()

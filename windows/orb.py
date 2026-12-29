@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFo
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
-import log, manner, settings
+import log, manner, settings, wave
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
@@ -195,6 +195,10 @@ class Caption(QWidget):
         self._layout.setContentsMargins(26, 14, 26, 14)
         self._layout.setSpacing(7)
         self._layout.addWidget(self.phase)
+        self.wave = wave.Wave(state, phase_color) if backed else None  # only in the pop-up
+        if self.wave:
+            self.wave.hide()
+            self._layout.addWidget(self.wave)
         self._layout.addWidget(self.text)
         self._layout.addStretch()
         fade = QGraphicsOpacityEffect(self.text)
@@ -209,6 +213,8 @@ class Caption(QWidget):
         self.phase.setText(status(self.state).upper())
         self.phase.setStyleSheet(f"font: 600 10px 'Cascadia Mono', Consolas, monospace; letter-spacing: 4px; "
                                  f"color: {phase_color(self.state.phase).name()};")
+        if self.wave:
+            self.wave.setVisible(wave.is_shown(self.state.phase, self.state.visible, reduce_motion()))
         if self._shown != self.state.caption_id:
             self._shown, self._count = self.state.caption_id, 0
             self._fade.stop()
@@ -244,7 +250,7 @@ class Caption(QWidget):
 
     def settle(self):
         words = 7 + self.text.heightForWidth(self.width() - 52) if self.text.text() else 0
-        self._height = min(self.height(), 28 + self.phase.sizeHint().height() + words)
+        self._height = min(self.height(), 28 + self.phase.sizeHint().height() + words + (self.wave.height() + 7 if self.wave and not self.wave.isHidden() else 0))
         self._layout.setContentsMargins(26, 14 + (self.height() - self._height if self.is_above else 0), 26, 14)
         self.update()
 
