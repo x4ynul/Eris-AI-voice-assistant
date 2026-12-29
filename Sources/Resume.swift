@@ -11,8 +11,11 @@ enum Resume {
     /// In the middle of a conversation, this one is for the AI.
     static func isToContinue(_ text: String) -> Bool { isMatch("(?:(?:let|let us|let s|i want to|i d like to) )?(?:continue|carry on|go on|keep going|pick up|pick it up|resume|start again)(?: from)? where (?:we|i) (?:left off|left it|stopped|were|was)", text) }
     private static func isMatch(_ pattern: String, _ text: String) -> Bool {
-        let said = WakeWord.remainder(of: text).replacing(#/^((please|hey|ok|okay|now|so) )+|( (please|now|again))+$/#, with: "").replacing(#/^(can|could|would|will|shall) (you|we) (please )?/#, with: "")
-        return (try? Regex(pattern).wholeMatch(in: said)) != nil
+        (try? Regex(pattern).wholeMatch(in: plain(text))) != nil
+    }
+    /// Without the name and polite words.
+    static func plain(_ text: String) -> String {
+        WakeWord.remainder(of: text).replacing(#/^((please|hey|ok|okay|now|so) )+|( (please|now|again))+$/#, with: "").replacing(#/^(can|could|would|will|shall) (you|we) (please )?/#, with: "")
     }
 
     /// The last conversation that was about something, from where it began to be. Everyday commands are short, and to know them for sure takes a moment.

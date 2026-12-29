@@ -961,7 +961,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     /// "What did I do yesterday?": what the app has kept answers that, without the AI.
     private func lookBack(_ text: String, typed: Bool = false) -> Bool {
-        if resume(text, typed: typed) { return true }
+        if resume(text, typed: typed) || branch(text, typed: typed) { return true }
         guard let wish = Timeline.wish(in: text) else { return false }
         if Versions.kinds.contains(wish.kind) {
             fallSilent()
@@ -1004,6 +1004,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         _ = answer(text, said)
         if let offer { wait(for: offer, typed: typed) }
         return true
+    }
+    /// "Go back to when we talked about the budget and try another way."
+    private func branch(_ text: String, typed: Bool) -> Bool {
+        switch Branch.reply(to: text) {
+        case nil: return false
+        case .say(let words): return answer(text, words)
+        case .go(let copy, let first):
+            fallSilent()
+            open(copy, from: first)
+            brain.tell(Branch.note)
+            report(Branch.done)
+            keepTalking = !typed && !isSilent
+            return true
+        }
     }
     private func wait(for offer: Question, typed: Bool) {
         question = (offer, Date())
@@ -1495,15 +1509,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Goes on with a saved conversation. The AI gets its last messages along with the next request.
-    private func open(_ talk: Talk) {
+    /// With `first`, `talk` is a new branch of that one.
+    private func open(_ talk: Talk, from first: Talk? = nil) {
         guard talk.id != Talks.current else { return Talks.touch() }
         cutShort()
         brain.moveToBackground() // what it was doing may finish, and an action that waits for consent goes on waiting
         if state.phase == .asking { state.phase = .idle }
         state.caption = ""
+        let marks = first?.id == Talks.current ? brain.marks : nil
         clearLog()
-        Talks.open(talk)
-        brain.reopened()
+        if let first {
+            Talks.branch(talk)
+            brain.branched(from: first.entries, marks)
+        } else {
+            Talks.open(talk)
+            brain.reopened()
+        }
         state.log = talk.entries
         stop()
     }
@@ -1563,6 +1584,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try useCheck(CommandLine.arguments[i + 1] + "/connect.json")
         try extensionsCheck(CommandLine.arguments[i + 1])
         try mannerCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try branchCheck(CommandLine.arguments[i + 1] + "/presence.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

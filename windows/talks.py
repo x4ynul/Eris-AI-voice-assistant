@@ -1,6 +1,6 @@
 """The saved conversations: one small file each, only on this PC."""
 import json, time, uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import files, privacy, recall, settings
 import provider as ai
 
@@ -65,6 +65,7 @@ class Talk:
     entries: list
     updated: float = field(default_factory=time.time)
     sessions: list = field(default_factory=list)  # of Claude Code, which keeps copies of its own
+    is_branch: bool = False  # it began as a copy of another one, to try another way
 
     @property
     def title(self):
@@ -87,7 +88,7 @@ def load():
     for file in folder().glob("*.json"):
         try:
             saved = json.loads(file.read_text("utf-8"))
-            talk = Talk(saved["id"], [Entry(**entry) for entry in saved["entries"]], float(saved["updated"]), [id for id in saved.get("sessions") or [] if isinstance(id, str)])
+            talk = Talk(saved["id"], [Entry(**entry) for entry in saved["entries"]], float(saved["updated"]), [id for id in saved.get("sessions") or [] if isinstance(id, str)], saved.get("is_branch") is True)
         except (OSError, ValueError, TypeError, KeyError):
             continue
         if talk.id == file.stem and talk.entries and all(isinstance(entry.text, str) and isinstance(entry.id, str) for entry in talk.entries):
@@ -122,14 +123,14 @@ def keep(log):
         return _leave_shown_out()
     entries = [entry for entry in log if entry.id not in _unsaved]
     if any(entry.from_user for entry in entries):
-        _save(Talk(current, entries, sessions=next((t.sessions for t in everything if t.id == current), [])))
+        _save(replace(next((t for t in everything if t.id == current), Talk(current, [])), entries=entries, updated=time.time()))
 
 
 def add(entry, id):
     """An answer that came after another conversation was opened still goes where it was asked."""
     talk = next((t for t in everything if t.id == id), None)
     if talk and settings.get("saveTalks"):  # it may have been deleted meanwhile
-        _save(Talk(id, [*talk.entries, entry], sessions=talk.sessions))
+        _save(replace(talk, entries=[*talk.entries, entry], updated=time.time()))
 
 
 def add_session(session, id):
@@ -138,7 +139,7 @@ def add_session(session, id):
     if not talk:
         privacy.forget([session])
     elif session not in talk.sessions:
-        _save(Talk(id, talk.entries, talk.updated, [*talk.sessions, session]))
+        _save(replace(talk, sessions=[*talk.sessions, session]))
 
 
 def _save(talk):
@@ -186,6 +187,13 @@ def open(talk):
     start_new()
     current, _shown = talk.id, [entry.id for entry in talk.entries]
     touch()
+
+
+def branch(copy):
+    """Goes on in a copy, which is a conversation of its own from the start."""
+    if settings.get("saveTalks"):
+        _save(copy)
+    open(copy)
 
 
 def touch():

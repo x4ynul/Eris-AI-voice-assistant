@@ -172,7 +172,7 @@ class TalkList(QWidget):
         self.lines.addStretch()
 
     def _row(self, talk):
-        title = " ".join(talk.title.split())
+        title = ("Another way: " if talk.is_branch else "") + " ".join(talk.title.split())
         line = QWidget()
         across = QHBoxLayout(line)
         across.setContentsMargins(0, 0, 0, 0)

@@ -10,18 +10,19 @@ _MEANT = re.compile(r"(?:remind me |tell me )?where (?:were we|was i|we were|i w
 _GO_ON = re.compile(r"(?:(?:let|let us|let s|i want to|i d like to) )?(?:continue|carry on|go on|keep going|pick up|pick it up|resume|start again)(?: from)? where (?:we|i) (?:left off|left it|stopped|were|was)")
 
 
-def _plain(text):
+def plain(text):
+    """Without the name and polite words."""
     said = re.sub(r"^((please|hey|ok|okay|now|so) )+|( (please|now|again))+$", "", wakeword.remainder(text))
     return re.sub(r"^(can|could|would|will|shall) (you|we) (please )?", "", said)
 
 
 def is_meant(text):
-    return bool(_MEANT.fullmatch(_plain(text))) or is_to_continue(text)
+    return bool(_MEANT.fullmatch(plain(text))) or is_to_continue(text)
 
 
 def is_to_continue(text):
     """In the middle of a conversation, this one is for the AI."""
-    return bool(_GO_ON.fullmatch(_plain(text)))
+    return bool(_GO_ON.fullmatch(plain(text)))
 
 
 def last(some=None):

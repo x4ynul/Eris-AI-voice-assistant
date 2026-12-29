@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, box, branch, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, reading, selected, fault, infront, elements, fileindex, manner):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, reading, selected, fault, infront, elements, fileindex, manner, branch):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -519,7 +519,7 @@ def main():
 
         def _look_back(self, words, typed=False):
             """"What did I do yesterday?": what the app has kept answers that, without the AI."""
-            if self._resume(words, typed):
+            if self._resume(words, typed) or self._branch(words, typed):
                 return True
             wish = timeline.wish(words)
             if wish and wish.kind in versions.KINDS:
@@ -562,6 +562,20 @@ def main():
             self._reply(words, said)
             if offer:
                 self._wait_for(offer, typed)
+            return True
+
+        def _branch(self, words, typed):
+            """"Go back to when we talked about the budget and try another way.\""""
+            found = branch.reply(words)
+            if not found:
+                return False
+            if isinstance(found, str):
+                return self._reply(words, found)
+            self._fall_silent()
+            self.open_talk(*found)
+            self.brain.tell(branch.NOTE)
+            self.report(branch.DONE)
+            self.keep_talking = not typed and not self.is_silent
             return True
 
         def _wait_for(self, offer, typed):
@@ -1741,17 +1755,22 @@ def main():
             talks.start_new()
             self.state.log = []
 
-        def open_talk(self, talk):
-            """Goes on with a saved conversation. The AI gets its last messages along with the next request."""
+        def open_talk(self, talk, first=None):
+            """Goes on with a saved conversation. The AI gets its last messages along with the next request. With first, talk is a new branch of that one."""
             if talk.id == talks.current:
                 return talks.touch()
             self._cut_short()
             self.brain.move_to_background()  # what it was doing may finish, and an action that waits for consent goes on waiting
             if self.state.phase == "asking":
                 self.state.phase = "idle"
+            marks = self.brain.marks() if first and first.id == talks.current else None
             self._clear_log()
-            talks.open(talk)
-            self.brain.reopened()
+            if first:
+                talks.branch(talk)
+                self.brain.branched(first.entries, marks)
+            else:
+                talks.open(talk)
+                self.brain.reopened()
             self.state.log, self.state.caption = list(talk.entries), ""
             self.stop()
 
@@ -1830,6 +1849,7 @@ if __name__ == "__main__":
             use.check_shared(shared / "connect.json")
             extensions.check_shared(shared / "connect.json")
             manner.check_shared(shared / "presence.json")
+            branch.check_shared(shared / "presence.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

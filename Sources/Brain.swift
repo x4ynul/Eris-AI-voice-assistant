@@ -947,6 +947,21 @@ final class Brain {
     /// A saved conversation may hold something from the user's files. Nobody wrote down whether it does.
     func reopened() { sawFiles = true; sources.insert(.talk) }
 
+    /// What this conversation holds or has read, which decides what is asked before a step.
+    struct Marks: Equatable { var sawWindow, sawFiles, sawPrivate, sawSecret, toldPrivate: Bool, connections: Set<String>, sources: Set<Source> }
+    var marks: Marks { Marks(sawWindow: sawWindow, sawFiles: sawFiles, sawPrivate: sawPrivate, sawSecret: sawSecret, toldPrivate: toldPrivate, connections: connections, sources: sources) }
+    /// Goes on in a copy of a conversation. `entries` are all of the first one, and `known` its marks if it was on screen until now.
+    /// shortcut: a saved one doesn't tell whether it had read pages, so that counts as a yes and some steps are asked once too often. Save the marks if that bothers.
+    func branched(from entries: [Entry], _ known: Marks?) {
+        reopened()
+        sawWindow = true
+        sawSecret = known?.sawSecret == true || entries.contains { $0.isSecret == true && $0.ai != nil } // without one, the app answered and no AI knows it
+        sawPrivate = known?.sawPrivate == true || entries.contains { $0.isPrivate == true || $0.isSecret == true }
+        toldPrivate = known?.toldPrivate == true || entries.contains { $0.fromUser && Self.isPrivate($0.text) }
+        connections = known?.connections ?? []
+        sources.formUnion(known?.sources ?? [])
+    }
+
     /// Puts back a file as it was before an edit, or takes away a new one.
     private func undoingEdit(_ step: Step) -> Undo? {
         guard !step.id.isEmpty, let file = Guard.file(step), case let path = URL(fileURLWithPath: file).resolvingSymlinksInPath().path else { return nil }
