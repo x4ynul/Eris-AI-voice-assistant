@@ -175,7 +175,7 @@ final class FileIndex {
         guard let row, let id = row[0] as? Double, let path = row[1] as? String else { return false }
         // Without the lock: this may take a while.
         var text = isFull ? "" : read(path)
-        if Redact.hide(text) != text { text = "" } // it holds a password or a key
+        if Redact.isKept(inFile: text) { text = "" } // it holds a password or a key
         return lock.withLock {
             guard turn == self.turn else { // another folder was taken away: this file is read again, if it is still here
                 if !folders.isEmpty { _ = try? open().run("update files set state = 0 where path = ?", path) }

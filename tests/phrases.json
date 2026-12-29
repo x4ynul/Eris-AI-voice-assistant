@@ -146,7 +146,7 @@
   "Is my Instagram private",
   "Start a session"
  ],
- "hides": {
+ "hides": { "WLAN Passwort: giraffe88": "WLAN Passwort: •••", "Kennwort: giraffe88": "Kennwort: •••", "Contraseña: jirafa88": "Contraseña: •••", "Mot de passe : girafe88": "Mot de passe : •••",
   "export AWS_ID=AKIAIOSFODNN7EXAMPLE": "export AWS_ID=•••",
   "curl -H 'x-api-key: sk-ant-abc123def456ghi789' https://a.com": "curl -H 'x-api-key: •••' https://a.com",
   "git clone https://me:ghp_a1B2c3D4e5F6g7H8i9J0k1L2@github.com/a/b": "git clone https://me:•••@github.com/a/b",

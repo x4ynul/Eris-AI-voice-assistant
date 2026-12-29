@@ -39,7 +39,7 @@ _AFTER = [re.compile(pattern) for pattern in (
     r"""(://[^\s/:@"']*:)[^\s/@"']+(?=@)""",
     r"""(?i)(authorization["']?\s*[:=]\s*["']?(?:\w+\s+)?)[^\s"']+""",
     r"(?i)(\b(?:bearer|basic|token)\s+)(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}",
-    r"""(?i)((?:^|[^a-z])(?:(?:password|passwd|passphrase|passcode|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|(?:access|refresh|auth|session|client|api|bot)[_-]?(?:token|secret)|token(?!s)|credential)[\w-]{0,40}|[a-z0-9_]{0,40}_key|pass|pin)["']?\s*[=:]\s*)""" + _VALUE,
+    r"""(?i)((?:^|[^a-z])(?:(?:passwort|kennwort|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|password|passwd|passphrase|passcode|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|(?:access|refresh|auth|session|client|api|bot)[_-]?(?:token|secret)|token(?!s)|credential)[\w-]{0,40}|[a-z0-9_]{0,40}_key|pass|pin)["']?\s*[=:]\s*)""" + _VALUE,
     r"(?i)(\s--?(?:password|passwd|pass|pwd|token|secret|api-?key)\s+)" + _VALUE,
     r"""(\s(?:-u[\s=]*|--user[\s=]+)["']?(?!\d+:\d+(?:\s|$))[^\s:"']+:)[^\s"']+""",
     r"(?i)(\b(?:password|passcode|passphrase|pin(?: code| number)?|security code|cvv)(?: (?:for|to|of|on) [\w' ]{1,30}?)?(?: (?:is|was)|['’]s):?\s+)" + _VALUE,
@@ -55,6 +55,15 @@ def hide(text):
     for pattern in _AFTER:
         text = pattern.sub(rf"\1{MARK}", text)
     return re.sub(r"\b\d(?:[ -]?\d){12,18}\b", lambda number: MARK if _is_card(number[0]) else number[0], text)
+
+
+# A table with a column for passwords, or a line with only that word: what stands beside it can be one.
+_IN_FILE = re.compile(r"""(?im)(?:^|[\t,;|])[ "]*(?:[\w-]+[ ]){0,2}(?:passwords?|passwort|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|pins?|(?:seed|recovery) phrase|wiederherstellungsphrase)[ "]*(?:[\t,;|:=]|$)""")
+
+
+def is_in_file(text):
+    """Whether a file seems to hold a secret."""
+    return hide(text) != text or bool(_IN_FILE.search(text))
 
 
 def _is_card(number):

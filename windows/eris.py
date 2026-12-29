@@ -1356,11 +1356,11 @@ def main():
                     return
                 if problem:
                     return self._refuse_to_look(words, problem)
-                if not window or not window.is_enough:
+                if not window or not window.is_enough or elements.is_about_looks(words):  # for the looks, only whether it may be seen
                     return shoot()
                 activity.add(words, "Read a window", window.app)
                 self.ask(words, typed, (window, window.app, window.text))
-            shoot() if elements.is_about_looks(words) else elements.read_soon(seen, self.post)
+            elements.read_soon(seen, self.post)
             return True
 
         def own_windows(self):

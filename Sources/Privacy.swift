@@ -28,7 +28,7 @@ enum Redact {
         #"(://[^\s/:@"']*:)[^\s/@"']+(?=@)"#,
         #"(?i)(authorization["']?\s*[:=]\s*["']?(?:\w+\s+)?)[^\s"']+"#,
         #"(?i)(\b(?:bearer|basic|token)\s+)(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}"#,
-        #"(?i)((?:^|[^a-z])(?:(?:password|passwd|passphrase|passcode|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|(?:access|refresh|auth|session|client|api|bot)[_-]?(?:token|secret)|token(?!s)|credential)[\w-]{0,40}|[a-z0-9_]{0,40}_key|pass|pin)["']?\s*[=:]\s*)"# + value,
+        #"(?i)((?:^|[^a-z])(?:(?:passwort|kennwort|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|password|passwd|passphrase|passcode|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|(?:access|refresh|auth|session|client|api|bot)[_-]?(?:token|secret)|token(?!s)|credential)[\w-]{0,40}|[a-z0-9_]{0,40}_key|pass|pin)["']?\s*[=:]\s*)"# + value,
         #"(?i)(\s--?(?:password|passwd|pass|pwd|token|secret|api-?key)\s+)"# + value,
         #"(\s(?:-u[\s=]*|--user[\s=]+)["']?(?!\d+:\d+(?:\s|$))[^\s:"']+:)[^\s"']+"#,
         #"(?i)(\b(?:password|passcode|passphrase|pin(?: code| number)?|security code|cvv)(?: (?:for|to|of|on) [\w' ]{1,30}?)?(?: (?:is|was)|['’]s):?\s+)"# + value,
@@ -42,6 +42,10 @@ enum Redact {
         var text = patterns.enumerated().reduce(text) { $0.replacingOccurrences(of: $1.element, with: $1.offset < 2 ? mark : "$1" + mark, options: .regularExpression) }
         for number in text.ranges(of: #/\b\d(?:[ \-]?\d){12,18}\b/#).reversed() where isCard(text[number]) { text.replaceSubrange(number, with: mark) }
         return text
+    }
+    /// For a whole file. Also a table with a column for passwords, or a line with only that word: what stands beside it can be one.
+    static func isKept(inFile text: String) -> Bool {
+        hide(text) != text || text.range(of: #"(?im)(?:^|[\t,;|])[ "]*(?:[\w-]+[ ]){0,2}(?:passwords?|passwort|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|pins?|(?:seed|recovery) phrase|wiederherstellungsphrase)[ "]*(?:[\t,;|:=]|$)"#, options: .regularExpression) != nil
     }
     /// The check digit that every card number has.
     private static func isCard(_ number: Substring) -> Bool {

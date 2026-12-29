@@ -258,7 +258,7 @@ class Index:
             words = "" if is_full else self._read(row[1], TEXT_OF_ONE).text
         except reader.Trouble:
             words = ""
-        if privacy.hide(words) != words:
+        if privacy.is_in_file(words):
             words = ""  # it holds a password or a key
         with self._lock:
             try:
@@ -544,9 +544,8 @@ def check():
             found = lambda words, may_offer=True: find.answer(find.wish(words), index, [os.path.join(folder, "Outside")], (), may_offer)
             one, several = found("Where is my file about the tea trip?"), found("Which documents mention Lisbon?")
             assert one.text == f"It looks like “tea trip.md” in {one.hits[0].place}. Shall I open it?" and one.hits[0].place.endswith("Travel") and len(several.hits) == 2 and several.text.endswith("Shall I open the first one, or another?"), one
-            nothing = found("Find the contract from yesterday")
-            assert not nothing.hits and nothing.text.startswith("I found nothing about “contract from yesterday” in “Papers”.") and found("Find the contract from today").hits, nothing
-            assert not found("Find my letter to the volcano").hits and not found("Find the manual for the volcano") and [hit.name for hit in found("Where is far.txt?").hits] == ["far.txt"] and len(found("Where is hotels.csv?").hits) == 1
+            assert not found("Find the contract from yesterday") and found("Find the contract from today").hits  # nothing found: the AI
+            assert not found("Find my letter to the volcano") and not found("Find the manual for the volcano") and [hit.name for hit in found("Where is far.txt?").hits] == ["far.txt"] and len(found("Where is hotels.csv?").hits) == 1
             assert "or in the folders I index" in found("Where is nowhere.txt?").text and not find.locate("../Papers/keys.txt", index, [os.path.join(folder, "Outside")]) and not find.locate("\\\\server\\share\\a.txt", index, [folder])
             kind, which = find.outcome(find.wish("What does the contract say about notice?"), "", index, [])
             assert kind == "answer" and which.is_to_read and len(which.hits) == 2 and which.text.endswith("Which one do you mean?")

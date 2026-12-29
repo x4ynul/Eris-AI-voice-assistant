@@ -118,7 +118,8 @@ enum Guard {
     static func grant(_ step: Step, _ verdict: Verdict) -> Grant? {
         guard case .ask(let concern) = verdict, level(step, verdict) != .serious else { return nil }
         if step.tool == Touch.tool { // what stands on a page can have any name, so there nothing is allowed for longer
-            return step.input["page"] == nil ? step.input["app"].flatMap { staysPut($0) ? Grant(kind: .window, place: $0) : nil } : nil
+            guard let kind = step.input["do"].flatMap(Touch.Kind.init), step.input["apart"] == nil, Touch.isHarmless(kind, step.input["name"] ?? "", choice: step.input["choice"] ?? "") else { return nil }
+            return step.input["page"] == nil ? step.input["app"].flatMap { staysPut($0) && !Touch.isApart($0) ? Grant(kind: .window, place: $0) : nil } : nil
         }
         if concern == opensSite { return site(step).map { Grant(kind: .site, place: $0) } }
         if step.tool == "Bash" {

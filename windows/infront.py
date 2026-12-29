@@ -320,8 +320,8 @@ def check():
             assert not one.asked("What's the weather?") and not one.asked("Show me where")
             assert one.asked("Copy that") and "no answer" in said.pop()
             assert one.asked("What's on my clipboard?") and said[-1].text == "copied" and said.pop().is_private
-            assert one.asked("Explain the selected text") and asked.pop().endswith("\nhelo")
-            assert one.asked("Fix the spelling of the selected text") and works[0][0] and works[0][1].endswith("\nhelo") and one.rewriting == "job"
+            assert one.asked("Explain the selected text") and "\nhelo\n«" in asked.pop()
+            assert one.asked("Fix the spelling of the selected text") and works[0][0] and "\nhelo\n«" in works[0][1] and one.rewriting == "job"
             works[0][2]("Hello", None)
             assert put[0][:2] == ("replace the selected text in Notepad", "Hello") and app.state.log[-1].is_secret and app.state.log[-1].is_outside and one.rewriting is None
             put[0][2](False, None)
@@ -334,7 +334,7 @@ def check():
             assert told.pop() == f"Hello\n{OFFER}"
             works[0][2]("", brain.STOPPED)
             assert not told
-            assert one.asked("What does this error mean?") and asked.pop().endswith("\nDisk failed") and one.found is spot
+            assert one.asked("What does this error mean?") and "\nDisk failed\n«" in asked.pop() and one.found is spot
             assert one.asked("Show me where") and said.pop() == (0, 0, 9, 9)
 
             def refuse(*_):

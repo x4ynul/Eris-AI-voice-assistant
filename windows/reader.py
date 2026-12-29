@@ -1,7 +1,7 @@
 """The text of a document, read on this PC. The same as Sources/Reader.swift. A file can come from anybody: everything about it has a limit, nothing is fetched for it, and nothing in it runs.
 
 shortcut: no PDF, because neither Python nor the packages here can read one. Add it when a package that can is worth its size."""
-import datetime, difflib, os, re, stat, struct, zipfile, zlib
+import datetime, difflib, os, re, stat, struct, time, zipfile, zlib
 from dataclasses import dataclass, field
 from xml.parsers import expat
 import wakeword
@@ -212,7 +212,7 @@ def _xlsx(zip, most):
                 formats[about.get("numFmtId")] = about.get("formatCode", "")
             is_used = is_used or tag == "cellXfs"
             if tag == "xf" and is_used and len(styles) < 100_000:
-                styles.append(is_date(about.get("numFmtId", ""), formats))
+                styles.append(look(about.get("numFmtId", ""), formats))
 
         def over(tag):
             nonlocal is_used
@@ -226,23 +226,24 @@ def _xlsx(zip, most):
             is_cut = True
             break
         lines.append(("\n" if lines else "") + f"Sheet: {name}\n")
-        row, at, kind, is_day, value, is_value, titles, totals = [], 0, "", False, [], False, {}, {}
+        row, at, kind, shape, value, is_value, titles, totals = [], 0, "", "", [], False, {}, {}
+        numbers, label, has_row = [], "", False
 
         def start(tag, about):
-            nonlocal row, at, kind, is_day, value, is_value
+            nonlocal row, at, kind, shape, value, is_value, numbers, label
             if tag == "row":
-                row = []
+                row, numbers, label = [], [], ""
             elif tag == "c":
                 at = min(column(about["r"]) if "r" in about else len(row), len(row) + 50)  # one far to the right must not cost much
-                kind, value, look = about.get("t", "n"), [], about.get("s", "")
-                is_day = look.isdecimal() and int(look) < len(styles) and styles[int(look)]
+                kind, value, style = about.get("t", "n"), [], about.get("s", "")
+                shape = styles[int(style)] if style.isdecimal() and int(style) < len(styles) else ""
             elif tag in ("v", "t"):
                 is_value = True
             if size > most:
                 raise _Enough
 
         def end(tag):
-            nonlocal is_value, size
+            nonlocal is_value, size, label, has_row
             if tag in ("v", "t"):
                 is_value = False
             elif tag == "c":
@@ -257,15 +258,23 @@ def _xlsx(zip, most):
                     except ValueError:
                         number = None
                     if number is not None and abs(number) != float("inf") and number == number:
-                        words = day(number, is_1904) if is_day else f"{number:.15g}"
-                        if not is_day:
-                            totals.setdefault(at, []).append(number)
+                        words = day(number, is_1904) if shape == "day" else span(number) if shape == "span" else f"{number:.15g}"
+                        if not shape:
+                            numbers.append((at, number))
                 if kind != "n" and words:
                     titles.setdefault(at, words)
+                    label = label or words
                 size += at - len(row) + len(words) + 1  # already here, because one row alone can be without end
                 row.extend([""] * (at - len(row)))
                 row.append(" ".join(words.splitlines()))
             elif tag == "row":
+                # Years above the columns are their names, and a row with a total is not counted again.
+                if not has_row and numbers and all(1900 <= number <= 2100 and number == int(number) for _, number in numbers):
+                    titles.update((at, str(int(number))) for at, number in numbers)
+                elif not is_total(label):
+                    for place, number in numbers:
+                        totals.setdefault(place, []).append(number)
+                has_row = has_row or bool(label or numbers)
                 lines.append("\t".join(row) + "\n")
                 size += 1
         was_cut = _parse(zip.part(targets[id]), start, lambda words: value.append(words) if is_value else None, end)
@@ -273,7 +282,7 @@ def _xlsx(zip, most):
             lines.append("\t".join(row))
             is_cut = True
         else:  # of a part, a sum would be wrong
-            many = sorted((at, numbers) for at, numbers in totals.items() if len(numbers) > 1)[:30]
+            many = sorted((at, numbers) for at, numbers in totals.items() if len(numbers) > 1 and abs(sum(numbers)) < float("inf"))[:30]
             sums += [f"{name}, column {letters(at)}" + (f" “{titles[at][:60]}”" if at in titles else "") + f": {round(sum(numbers), 6):.15g} from {len(numbers)} numbers" for at, numbers in many]
     return Found("".join(lines), is_cut, sums)
 
@@ -290,11 +299,25 @@ def letters(at):
     return (letters(at // 26 - 1) if at >= 26 else "") + chr(65 + at % 26)
 
 
-def is_date(id, formats):
-    if id in formats:
-        form = formats[id].lower()
-        return bool(re.search("[dmyhs]", re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", form))) and not form.startswith("general")
-    return id.isdecimal() and (14 <= int(id) <= 22 or 45 <= int(id) <= 47)
+def look(id, formats):
+    """What a number stands for, by its format: "day", "span" or "". [h]:mm counts hours, also more than a day."""
+    if id not in formats:
+        return "span" if id == "46" else "day" if id.isdecimal() and (14 <= int(id) <= 22 or int(id) in (45, 47)) else ""
+    if re.search(r"\[(?:h+|m+|s+)\]", formats[id], re.I):
+        return "span"
+    signs = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", formats[id].lower())
+    return "day" if re.search("[dmyhs]", signs) and not re.search(r"[^\Wdmyhsapgeb]", signs) else ""  # "Standard" is not a date
+
+
+def is_total(label):
+    return bool(re.match(r"(?:(?:grand|sub|net) ?)?(?:totals?|sum|gesamt\w*|summe|zwischensumme|somme|suma|totale|totaal)\b", wakeword.words(label)))
+
+
+def span(days):
+    if not 0 <= days < 1_000_000:
+        return f"{days:.15g}"
+    seconds = round(days * 86400)
+    return f"{seconds // 3600}:{seconds // 60 % 60:02}" + (f":{seconds % 60:02}" if seconds % 60 else "")
 
 
 def day(number, is_1904):
@@ -314,25 +337,26 @@ def lines(text):
 
 def compare(old, new):
     """What was added, removed and changed from one text to another, by lines. Without an AI. Changed holds pairs of the old one and the new one."""
-    added, removed, changed = [], [], []
+    added, removed, changed, words = [], [], [], lambda line: set(wakeword.words(line).split())
     for what, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
         if what == "equal":
             continue
-        after = new[c:d]
+        # shortcut: it looks 40 lines ahead, or two long texts would take a minute. Search by rare words if moved lines matter.
+        after, ahead = new[c:d], [words(line) for line in new[c:d]]
         for line in old[a:b]:  # the one that took its place, if most of its words are still there
-            at = next((i for i, other in enumerate(after) if _is_alike(line, other)), None)
+            own = words(line)
+            at = next((i for i, other in enumerate(ahead[:40]) if _is_alike(own, other)), None)
             if at is None:
                 removed.append(line)
                 continue
             added += after[:at]
             changed.append([line, after[at]])
-            del after[:at + 1]
+            del after[:at + 1], ahead[:at + 1]
         added += after
     return added, removed, changed
 
 
 def _is_alike(a, b):
-    a, b = set(wakeword.words(a).split()), set(wakeword.words(b).split())
     return len(a & b) * 2 >= max(len(a), len(b), 1)
 
 
@@ -384,6 +408,8 @@ def check_shared(file):
         assert long.is_cut and len(long.text) == 1000 and long.text.startswith("ä,1\n")
         assert read(make("old.txt", b"caf\xe9")).text == "café" and read(make("wide.txt", "né".encode("utf-16"))).text == "né"
     assert column("C7") == 2 and column("AB1") == 27 and letters(27) == "AB" and day(1.5, True) == "1904-01-02 12:00"
+    started = time.monotonic()
+    assert len(compare([f"alpha{i} beta{i}" for i in range(3000)], [f"gamma{i} delta{i}" for i in range(3000)])[0]) == 3000 and time.monotonic() - started < 10
     for one in cases["compared"]:
         found = compare(lines(one["old"]), lines(one["new"]))
         assert found == (one["added"], one["removed"], one["changed"]), found

@@ -33,7 +33,7 @@ enum Elements {
     // MARK: Working it out
 
     static let most = 200, room = 6000 // elements, and characters: about 1500 tokens
-    private static let secret = #"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn)\b"#
+    private static let secret = #"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号"#
 
     /// On one line, and without signs that hide or turn words around, or that could pass for a note of the app.
     static func clean(_ text: String, _ most: Int) -> String {
@@ -52,12 +52,15 @@ enum Elements {
 
     /// What is kept of the tree, in its order and with numbers. Passwords, and what stands beside a word for one, are left out.
     static func tidy(_ all: [Item]) -> (items: [Item], isCut: Bool) {
-        var items: [Item] = [], left = room, isBesideSecret = false
+        var items: [Item] = [], left = room, isBesideSecret = false, near = 0
         for (from, one) in all.enumerated() {
             var item = one
             let isText = ["text", "heading", "image"].contains(item.role)
             (item.from, item.name) = (from, clean(item.name, isText ? 600 : 80))
-            if item.role == "secret" || item.role == "field" && isSecret(item.name) { continue }
+            if item.role == "secret" || item.role == "field" && isSecret(item.name) { near = 0; continue }
+            // A field without a name of its own belongs to the word before it, also with "(required)" or "Show" in between.
+            if item.role == "field" { defer { near = 0 }; if near > 0, item.name.isEmpty { continue } }
+            near = item.name.count < 40 && isSecret(item.name) ? 4 : near - 1
             if isText {
                 if item.name.isEmpty { continue }
                 if isBesideSecret { isBesideSecret = false; continue }
@@ -111,10 +114,9 @@ enum Elements {
 
     /// For a question about the window, if its elements can answer it. What may not be looked at has no picture either.
     static func wanted(for text: String) async throws -> Window? {
-        if isAboutLooks(text) { return nil }
         do {
             let window = try await withCheckedThrowingContinuation { going in read { going.resume(with: $0) } }
-            return window.isEnough ? window : nil
+            return window.isEnough && !isAboutLooks(text) ? window : nil // for the looks, only whether it may be seen
         } catch Look.Problem.notAllowed { return nil } catch Look.Problem.noWindow { return nil }
     }
 

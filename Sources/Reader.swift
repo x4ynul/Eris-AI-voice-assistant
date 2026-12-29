@@ -94,7 +94,7 @@ enum Reader {
     // MARK: Excel
 
     private static func xlsx(_ zip: Zip, _ most: Int) throws -> Found {
-        var sheets: [(name: String, id: String)] = [], targets: [String: String] = [:], shared: [String] = [], formats: [String: String] = [:], styles: [Bool] = [], is1904 = false, isCut = false
+        var sheets: [(name: String, id: String)] = [], targets: [String: String] = [:], shared: [String] = [], formats: [String: String] = [:], styles: [Look] = [], is1904 = false, isCut = false
         try Xml.parse(zip.part("xl/workbook.xml")) { tag, about in
             if tag == "sheet", sheets.count < 100 { sheets.append((about["name"] ?? "", about.first { $0.key.hasSuffix(":id") }?.value ?? "")) }
             if tag == "workbookPr" { is1904 = ["1", "true"].contains(about["date1904"] ?? "") }
@@ -123,7 +123,7 @@ enum Reader {
             try Xml.parse(zip.part("xl/styles.xml")) { tag, about in
                 if tag == "numFmt", let id = about["numFmtId"] { formats[id] = about["formatCode"] ?? "" }
                 if tag == "cellXfs" { isUsed = true }
-                if tag == "xf", isUsed, styles.count < 100_000 { styles.append(isDate(about["numFmtId"] ?? "", formats)) }
+                if tag == "xf", isUsed, styles.count < 100_000 { styles.append(look(about["numFmtId"] ?? "", formats)) }
                 return true
             } end: { if $0 == "cellXfs" { isUsed = false } }
         }
@@ -132,15 +132,15 @@ enum Reader {
             guard let name = targets[sheet.id], zip.has(name) else { continue }
             if size > most * 4 { isCut = true; break }
             text += (text.isEmpty ? "" : "\n") + "Sheet: \(sheet.name)\n"
-            var row: [String] = [], column = 0, kind = "", isDay = false, value = "", isValue = false
+            var row: [String] = [], column = 0, kind = "", look = Look.number, numbers: [(column: Int, value: Double)] = [], label = "", hasRow = false, value = "", isValue = false
             var wasCut = false, titles: [Int: String] = [:], totals: [Int: (sum: Double, count: Int)] = [:]
             try Xml.parse(zip.part(name)) { tag, about in
                 switch tag {
-                case "row": row = []
+                case "row": (row, numbers, label) = ([], [], "")
                 case "c":
                     column = min(about["r"].map(Self.column) ?? row.count, row.count + 50) // one far to the right must not cost much
                     (kind, value) = (about["t"] ?? "n", "")
-                    isDay = about["s"].flatMap(Int.init).map { styles.indices.contains($0) && styles[$0] } ?? false
+                    look = about["s"].flatMap(Int.init).flatMap { styles.indices.contains($0) ? styles[$0] : nil } ?? .number
                 case "v", "t": isValue = true
                 default: break
                 }
@@ -153,24 +153,37 @@ enum Reader {
                     if kind == "s" { value = Int(value).flatMap { shared.indices.contains($0) ? shared[$0] : nil } ?? "" }
                     else if kind == "b" { value = value == "1" ? "yes" : "no" }
                     else if kind == "n", let number = Double(value), number.isFinite {
-                        if isDay { value = day(number, is1904) } else {
+                        switch look {
+                        case .day: value = day(number, is1904)
+                        case .span: value = span(number)
+                        case .number:
                             value = String(format: "%.15g", number)
-                            totals[column, default: (0, 0)].sum += number
-                            totals[column]!.count += 1
+                            numbers.append((column, number))
                         }
                     }
                     if kind != "n", !value.isEmpty, titles[column] == nil { titles[column] = value }
+                    if kind != "n", label.isEmpty { label = value }
                     size += column - row.count + value.utf8.count + 1 // already here, because one row alone can be without end
                     while row.count < column { row.append("") }
                     row.append(value.split(whereSeparator: \.isNewline).joined(separator: " "))
                 case "row":
+                    // Years above the columns are their names, and a row with a total is not counted again.
+                    if !hasRow, !numbers.isEmpty, numbers.allSatisfy({ (1900...2100).contains($0.value) && $0.value == $0.value.rounded() }) {
+                        for one in numbers { titles[one.column] = String(Int(one.value)) }
+                    } else if !isTotal(label) {
+                        for one in numbers {
+                            totals[one.column, default: (0, 0)].sum += one.value
+                            totals[one.column]!.count += 1
+                        }
+                    }
+                    hasRow = hasRow || !label.isEmpty || !numbers.isEmpty
                     text += row.joined(separator: "\t") + "\n"
                     size += 1
                 default: break
                 }
             }
             if wasCut { (text, isCut) = (text + row.joined(separator: "\t"), true) } else { // of a part, a sum would be wrong
-                sums += totals.filter { $0.value.count > 1 }.sorted { $0.key < $1.key }.prefix(30).map { "\(sheet.name), column \(letters($0.key))\(titles[$0.key].map { " “\($0.prefix(60))”" } ?? ""): \(String(format: "%.15g", ($0.value.sum * 1e6).rounded() / 1e6)) from \($0.value.count) numbers" }
+                sums += totals.filter { $0.value.count > 1 && $0.value.sum.isFinite }.sorted { $0.key < $1.key }.prefix(30).map { "\(sheet.name), column \(letters($0.key))\(titles[$0.key].map { " “\($0.prefix(60))”" } ?? ""): \(String(format: "%.15g", ($0.value.sum * 1e6).rounded() / 1e6)) from \($0.value.count) numbers" }
             }
         }
         return Found(text: text, isCut: isCut, sums: sums)
@@ -178,9 +191,19 @@ enum Reader {
     /// "C7" gives 2.
     static func column(_ place: String) -> Int { place.uppercased().unicodeScalars.prefix { ("A"..."Z").contains($0) }.prefix(3).reduce(0) { $0 * 26 + Int($1.value) - 64 } - 1 }
     static func letters(_ column: Int) -> String { (column >= 26 ? letters(column / 26 - 1) : "") + String(UnicodeScalar(UInt8(65 + column % 26))) }
-    static func isDate(_ id: String, _ formats: [String: String]) -> Bool {
-        if let format = formats[id] { return format.replacing(#/"[^"]*"|\[[^\]]*\]|\\./#, with: "").contains(#/[dmyhs]/#.ignoresCase()) && !format.lowercased().hasPrefix("general") }
-        return Int(id).map { (14...22).contains($0) || (45...47).contains($0) } ?? false
+    enum Look { case number, day, span }
+    /// What a number stands for, by its format. `[h]:mm` counts hours, also more than a day.
+    static func look(_ id: String, _ formats: [String: String]) -> Look {
+        guard let format = formats[id] else { return id == "46" ? .span : Int(id).map { (14...22).contains($0) || [45, 47].contains($0) } == true ? .day : .number }
+        if format.contains(#/\[(?:h+|m+|s+)\]/#.ignoresCase()) { return .span }
+        let signs = format.lowercased().replacing(#/"[^"]*"|\[[^\]]*\]|\\./#, with: "")
+        return signs.contains(#/[dmyhs]/#) && !signs.contains(#/[^\Wdmyhsapgeb]/#) ? .day : .number // "Standard" is not a date
+    }
+    static func isTotal(_ label: String) -> Bool { WakeWord.words(label).contains(#/^(?:(?:grand|sub|net) ?)?(?:totals?|sum|gesamt\w*|summe|zwischensumme|somme|suma|totale|totaal)\b/#) }
+    static func span(_ days: Double) -> String {
+        guard days >= 0, days < 1_000_000 else { return String(format: "%.15g", days) }
+        let seconds = Int((days * 86400).rounded()), end = seconds % 60 == 0 ? "" : String(format: ":%02d", seconds % 60)
+        return "\(seconds / 3600):" + String(format: "%02d", seconds / 60 % 60) + end
     }
     /// Excel counts days from the end of 1899, or from 1904.
     static func day(_ number: Double, _ is1904: Bool) -> String {
@@ -286,16 +309,21 @@ enum Reader {
             case .insert(let at, _, _): came.insert(at)
             }
         }
+        func words(_ line: String) -> Set<Substring> { Set(WakeWord.words(line).split(separator: " ")) }
         while i < old.count || j < new.count {
             var before: [String] = [], after: [String] = []
             while gone.contains(i) || came.contains(j) {
                 if gone.contains(i) { before.append(old[i]); i += 1 } else { after.append(new[j]); j += 1 }
             }
+            // shortcut: it looks 40 lines ahead, or two long texts would take a minute. Search by rare words if moved lines matter.
+            var ahead = after.map(words)[...]
             for line in before { // the one that took its place, if most of its words are still there
-                if let at = after.firstIndex(where: { isAlike(line, $0) }) {
+                let own = words(line)
+                if let at = ahead.prefix(40).firstIndex(where: { isAlike(own, $0) }).map({ $0 - ahead.startIndex }) {
                     found.added += after[..<at]
                     found.changed.append([line, after[at]])
                     after.removeSubrange(...at)
+                    ahead = ahead.dropFirst(at + 1)
                 } else { found.removed.append(line) }
             }
             found.added += after
@@ -303,8 +331,7 @@ enum Reader {
         }
         return found
     }
-    private static func isAlike(_ a: String, _ b: String) -> Bool {
-        let a = Set(WakeWord.words(a).split(separator: " ")), b = Set(WakeWord.words(b).split(separator: " "))
-        return a.intersection(b).count * 2 >= max(a.count, b.count, 1)
+    private static func isAlike(_ a: Set<Substring>, _ b: Set<Substring>) -> Bool {
+        a.intersection(b).count * 2 >= max(a.count, b.count, 1)
     }
 }

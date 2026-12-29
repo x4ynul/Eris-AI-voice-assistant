@@ -29,7 +29,7 @@ _OTHER = re.compile(r"\b(?:don['’]?t|do not|never|when|whenever|if|until|after
 _HERE = r"\b(?:in|on|into|from|of) (?:(?:this|my) (?:window|page|form|dialog|app|tab)|the (?:window|form|dialog))\b"
 _ASKS = [re.compile(pattern, re.I) for pattern in (
     r"^(?:press|click|tap|fill|choose|select|tick|untick|uncheck|scroll|switch|(?:type|enter)(?! up\b))\b.*" + _HERE, r"^fill (?:in|out) (?:this|the) (?:form|fields?)\b",
-    r"^(?:press|click|tap|tick|untick|check|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)\b", r"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b")]
+    r"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! (?:on|of) (?:my|the|a) )", r"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b")]
 
 
 def _is_other(raw):
@@ -122,7 +122,8 @@ _SERIOUS = re.compile(
     r"allow\w*|authori[sz]\w*|confirm\w*|approv\w*|grant|subscri\w*|unsubscri\w*|donat\w*|transfer\w*|publish\w*|post|share|reply|forward|reset|restore|format|install\w*|uninstall\w*|unlock|verify|password\w*|passcode|pin"
     r"|senden|absenden|schicken|zahlen|bezahlen|kaufen|bestellen|loschen|entfernen|verwerfen|anmelden|einloggen|akzeptieren|zustimmen|erlauben|bestatigen|passwort|kennwort|teilen|antworten"
     r"|envoyer|payer|acheter|commander|supprimer|effacer|soumettre|connexion|connecter|accepter|autoriser|confirmer"
-    r"|enviar|pagar|comprar|eliminar|borrar|iniciar sesion|aceptar|contrasena|apagar|excluir|aceitar|entrar|invia|paga|acquista|elimina|accedi|accetta|conferma|verzenden|betalen|kopen|verwijderen|inloggen|accepteren|wachtwoord)\b")
+    r"|enviar|pagar|comprar|eliminar|borrar|iniciar sesion|aceptar|contrasena|apagar|excluir|aceitar|entrar|invia|paga|acquista|elimina|accedi|accetta|conferma|verzenden|betalen|kopen|verwijderen|inloggen|accepteren|wachtwoord"
+    r"|bin|wipe\w*|clear\w*|destroy\w*|drop|withdraw\w*|sell|trade|redeem|top up|renew\w*|upgrade\w*|deactivat\w*|close account|authenticat\w*|revoke\w*|call|invite\w*|tweet|upload\w*|deploy\w*|papierkorb|leeren|abschicken|uberweisen|corbeille|valider|cestino|bestel|betaal)\b")
 _BARE = set("ok okay yes continue proceed go done finish run start ja weiter oui si sim".split())  # these say nothing about what they do
 _SETTINGS = {"system settings", "system preferences", "systemsettings", "applicationframehost", "settings", "regedit", "mmc", "control"}
 
@@ -138,8 +139,25 @@ def is_serious(kind, name, choice="", app=""):
 
     def is_risky(name):
         words = wakeword.words(name)
-        return not any(c.isalpha() for c in words) or any(c.isalpha() and not c.isascii() for c in words) or words in _BARE or bool(_SERIOUS.search(words))
+        return len(name) > 80 or not any(c.isalpha() for c in words) or any(c.isalpha() and not c.isascii() for c in words) or words in _BARE or bool(_SERIOUS.search(words))
     return is_risky(name) or kind == "choose" and is_risky(choice)
+
+
+# The only names that a longer permission covers. A list of dangerous ones would never be complete.
+_HARMLESS = set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume skip more less details info help about new note undo redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large keep".split())
+_APART = re.compile(r"\b(?:element|viber|line|wechat|weixin|threema|wire|kakaotalk|mattermost|rocket ?chat|beeper|em client|postbox|mimestream|superhuman|paypal|venmo|revolut|\w*bank\w*|wallet|\w*store|librewolf|waterfox|tor|comet|dia|arc|chromium|orion|zen|duckduckgo|safari|nachrichten|mensajes|messaggi|berichten|hyper|alacritty|wezterm|rio|tabby|\w*einstellungen|reglages|ajustes|impostazioni|instellingen|settings|1password|keychain|passwords)\b")
+
+
+def is_harmless(kind, name, choice=""):
+    def is_known(name):
+        words = wakeword.words(name).split()
+        return len(name) <= 40 and bool(words) and all(word in _HARMLESS or len(word) < 5 and word.isascii() and word.isdigit() for word in words)
+    return kind in ("type", "scroll") or is_known(name) and (kind != "choose" or is_known(choice))
+
+
+def is_apart(app):
+    """Apps that talk to others, hold money, or change the computer. Beside those in guard.py; nothing is allowed for longer there."""
+    return bool(_APART.search(wakeword.words(app)))
 
 
 def step(deed, item, window):
@@ -162,7 +180,11 @@ def is_same(item, old, title, now, new, new_title):
         return False
     near = lambda item, everything: [(one.role, one.name) for one in everything if one.number != item.number and abs(one.number - item.number) <= 4]
     plain = lambda title: [word for word in wakeword.words(title).split() if not word.isnumeric()]  # "(3) Inbox"
-    return near(item, old) == near(now, new) and plain(title) == plain(new_title)
+
+    def marked(everything):  # what was typed, ticked or chosen anywhere belongs to what the button will do
+        some = ((one, [state for state in one.state if state not in ("off", "in use")]) for one in everything if one.role != "slider")
+        return [(one.role, one.name, one.value, *state) for one, state in some if one.value or state]
+    return near(item, old) == near(now, new) and marked(old) == marked(new) and plain(title) == plain(new_title)
 
 
 def perform(deed, item, window, is_wanted, read=None, carry=None):
@@ -291,6 +313,10 @@ def check_shared(file):
     assert not any(reading.wish(text) for text in [one[0] for one in cases["wishes"]] + cases["for the AI"])
     for text, kind, on, what in cases["wishes"]:
         assert wish(text) == Deed(kind, on, what), (text, wish(text))
+    for key, is_right in (("harmless", True), ("not harmless", False)):
+        assert all(is_harmless(*one) == is_right for one in cases[key]), [one for one in cases[key] if is_harmless(*one) != is_right]
+    for key, is_right in (("apart", True), ("not apart", False)):
+        assert all(is_apart(app) == is_right for app in cases[key]), [app for app in cases[key] if is_apart(app) != is_right]
     for text in cases["for the AI"]:
         assert not wish(text) and is_asked(text), text
     for text in cases["no"]:

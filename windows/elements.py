@@ -7,7 +7,8 @@ import look, privacy, reading, wakeword
 
 MOST, ROOM = 200, 6000  # elements, and characters: about 1500 tokens
 _SECRET = (r"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|"
-           r"verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn)\b")
+           r"verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn"
+           r"|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号")
 _INCOGNITO = ("private browsing|incognito|inprivate|inkognito|privater modus|navigation privee|navegacion privada|navegacion de incognito|navigazione anonima|navigazione in incognito")
 _SIGNS = str.maketrans({"[": "(", "]": ")", "<": "‹", ">": "›", "“": "'", "”": "'", '"': "'"})
 _BROWSERS = set("safari chrome firefox brave edge msedge opera arc vivaldi browser duckduckgo orion chromium zen".split())
@@ -77,12 +78,19 @@ def is_secret(name):
 
 def tidy(tree):
     """What is kept of the tree, in its order and with numbers. Passwords, and what stands beside a word for one, are left out. (items, whether it was cut)"""
-    items, left, is_beside_secret = [], ROOM, False
+    items, left, is_beside_secret, near = [], ROOM, False, 0
     for source, one in enumerate(tree):
         is_text = one.role in ("text", "heading", "image")
         name = clean(one.name, 600 if is_text else 80)
         if one.role == "secret" or one.role == "field" and is_secret(name):
+            near = 0
             continue
+        # A field without a name of its own belongs to the word before it, also with "(required)" or "Show" in between.
+        if one.role == "field":
+            was_near, near = near > 0, 0
+            if was_near and not name:
+                continue
+        near = 4 if len(name) < 40 and is_secret(name) else near - 1
         last = items[-1] if items else None
         if is_text:
             if not name:

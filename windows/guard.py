@@ -101,6 +101,9 @@ def grant(step, concern):
     """What the user may allow for longer than once. Whatever is serious is asked each time."""
     from permissions import Grant
     if step.tool == "Window":  # what stands on a page can have any name, so there nothing is allowed for longer
+        import touch
+        if not touch.is_harmless(step.input["do"], step.input["name"], step.input["choice"]) or touch.is_apart(step.input["app"]):
+            return None
         return Grant("window", step.input["app"]) if level(step, concern) < 4 and not step.input.get("page") and _stays_put(step.input["app"].lower()) else None
     if concern == OPENS_SITE and (place := site(step)):
         return Grant("site", place)

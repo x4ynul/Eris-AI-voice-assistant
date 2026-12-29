@@ -41,7 +41,7 @@ enum Touch {
         let raw = Teach.plain(text), here = #"\b(?:in|on|into|from|of) (?:(?:this|my) (?:window|page|form|dialog|app|tab)|the (?:window|form|dialog))\b"#
         guard raw.split(separator: " ").count <= 40, !isOther(raw) else { return false }
         return [#"^(?:press|click|tap|fill|choose|select|tick|untick|uncheck|scroll|switch|(?:type|enter)(?! up\b))\b.*"# + here, #"^fill (?:in|out) (?:this|the) (?:form|fields?)\b"#,
-                #"^(?:press|click|tap|tick|untick|check|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)\b"#, #"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b"#]
+                #"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! (?:on|of) (?:my|the|a) )"#, #"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b"#]
             .contains { raw.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
@@ -79,7 +79,7 @@ enum Touch {
         guard let first = all.first else { return nil }
         guard all.count == 1 else { return .failure(Problem(text: "Only one step at a time.")) }
         guard let step = try? JSONSerialization.jsonObject(with: Data(String(first.1).utf8)) as? [String: Any], Set(step.keys).isSubset(of: ["do", "on", "text"]), let kind = (step["do"] as? String).flatMap(Kind.init),
-              let number = step["on"] as? Int, step["text"] == nil || step["text"] is String, case let text = step["text"] as? String ?? "", text.count <= 2000,
+              let on = step["on"] as? NSNumber, CFGetTypeID(on) != CFBooleanGetTypeID(), !CFNumberIsFloatType(on), case let number = on.intValue, step["text"] == nil || step["text"] is String, case let text = step["text"] as? String ?? "", text.count <= 2000,
               kind == .press ? text.isEmpty : kind == .scroll ? ["up", "down"].contains(text) : !text.isEmpty else { return .failure(Problem(text: "It has to look like the example, with nothing else in it.")) }
         return .success((Deed(kind: kind, text: text), number))
     }
@@ -94,7 +94,7 @@ enum Touch {
 
     private static let serious = #"\b(?:sen[dt]\w*|pay\w*|buy\w*|purchas\w*|orders?|check ?out|book|delet\w*|remov\w*|eras\w*|discard\w*|trash|empty|don t save|overwrite|replace|submit\w*|sign (?:in|up|out)|signin|log (?:in|on|out)|login|accept\w*|agree\w*|allow\w*|authori[sz]\w*|confirm\w*|approv\w*|grant|subscri\w*|unsubscri\w*|donat\w*|transfer\w*|publish\w*|post|share|reply|forward|reset|restore|format|install\w*|uninstall\w*|unlock|verify|password\w*|passcode|pin"#
         + #"|senden|absenden|schicken|zahlen|bezahlen|kaufen|bestellen|loschen|entfernen|verwerfen|anmelden|einloggen|akzeptieren|zustimmen|erlauben|bestatigen|passwort|kennwort|teilen|antworten|envoyer|payer|acheter|commander|supprimer|effacer|soumettre|connexion|connecter|accepter|autoriser|confirmer"#
-        + #"|enviar|pagar|comprar|eliminar|borrar|iniciar sesion|aceptar|contrasena|apagar|excluir|aceitar|entrar|invia|paga|acquista|elimina|accedi|accetta|conferma|verzenden|betalen|kopen|verwijderen|inloggen|accepteren|wachtwoord)\b"#
+        + #"|enviar|pagar|comprar|eliminar|borrar|iniciar sesion|aceptar|contrasena|apagar|excluir|aceitar|entrar|invia|paga|acquista|elimina|accedi|accetta|conferma|verzenden|betalen|kopen|verwijderen|inloggen|accepteren|wachtwoord|bin|wipe\w*|clear\w*|destroy\w*|drop|withdraw\w*|sell|trade|redeem|top up|renew\w*|upgrade\w*|deactivat\w*|close account|authenticat\w*|revoke\w*|call|invite\w*|tweet|upload\w*|deploy\w*|papierkorb|leeren|abschicken|uberweisen|corbeille|valider|cestino|bestel|betaal)\b"#
     /// These say nothing about what they do.
     private static let bare: Set = ["ok", "okay", "yes", "continue", "proceed", "go", "done", "finish", "run", "start", "ja", "weiter", "oui", "si", "sim"]
 
@@ -105,9 +105,22 @@ enum Touch {
         if kind == .type { return false }
         return [name, choice].dropLast(kind == .choose ? 0 : 1).contains { name in
             let words = WakeWord.words(name)
-            return !words.contains(where: \.isLetter) || words.contains { $0.isLetter && !$0.isASCII } || bare.contains(words) || words.range(of: serious, options: .regularExpression) != nil
+            return name.count > 80 || !words.contains(where: \.isLetter) || words.contains { $0.isLetter && !$0.isASCII } || bare.contains(words) || words.range(of: serious, options: .regularExpression) != nil
         }
     }
+
+    /// The only names that a longer permission covers. A list of dangerous ones would never be complete.
+    private static let harmless = Set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume skip more less details info help about new note undo redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large keep".split(separator: " ").map(String.init))
+    static func isHarmless(_ kind: Kind, _ name: String, choice: String = "") -> Bool {
+        if kind == .type || kind == .scroll { return true }
+        return (kind == .choose ? [name, choice] : [name]).allSatisfy { name in
+            let words = WakeWord.words(name).split(separator: " ")
+            return name.count <= 40 && !words.isEmpty && words.allSatisfy { harmless.contains(String($0)) || $0.count < 5 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+        }
+    }
+    /// Apps that talk to others, hold money, or change the computer. Beside those in `Guard`; nothing is allowed for longer there.
+    static func isApart(_ app: String) -> Bool { WakeWord.words(app).range(of: #"\b(?:element|viber|line|wechat|weixin|threema|wire|kakaotalk|mattermost|rocket ?chat|beeper|em client|postbox|mimestream|superhuman|paypal|venmo|revolut|\w*bank\w*|wallet|\w*store|librewolf|waterfox|tor|comet|dia|arc|chromium|orion|zen|duckduckgo|safari|nachrichten|mensajes|messaggi|berichten|hyper|alacritty|wezterm|rio|tabby|\w*einstellungen|reglages|ajustes|impostazioni|instellingen|settings|1password|keychain|passwords)\b"#, options: .regularExpression) != nil }
+    private static let apart: Set = ["com.apple.mobilesms", "com.apple.mail", "com.apple.systempreferences", "com.apple.appstore", "com.apple.passbook", "com.apple.passwords", "com.apple.keychainaccess", "com.apple.terminal", "com.apple.finder", "com.apple.safari", "com.apple.facetime"] // whatever the language calls them
 
     /// For `Guard`. What it says is what will be done, whoever asked for it.
     static func step(_ deed: Deed, _ item: Elements.Item, _ window: Elements.Window) -> Step {
@@ -120,6 +133,7 @@ enum Touch {
         }
         var input = ["do": deed.kind.rawValue, "name": item.name, "app": window.app, "concern": concern, "choice": deed.kind == .choose ? text : ""]
         if item.isWeb { input["page"] = "yes" }
+        if apart.contains(NSRunningApplication(processIdentifier: window.pid)?.bundleIdentifier?.lowercased() ?? "") { input["apart"] = "yes" }
         input["description"] = (deed.kind == .type ? "“\(text)”\(item.value.isEmpty || item.isLong ? "" : ", in place of what is there"). " : "") + "The window is “\(Elements.clean(window.title, 80))”." + (item.isWeb && deed.kind != .scroll ? " The page chose that name itself." : "")
         return Step(id: "", tool: tool, input: input)
     }
@@ -132,7 +146,14 @@ enum Touch {
         guard let now, now.role == item.role, now.name == item.name, now.isWeb == item.isWeb, now.state.contains("off") == item.state.contains("off"), !["field", "menu"].contains(item.role) || now.value == item.value else { return false }
         func near(_ item: Elements.Item, _ all: [Elements.Item]) -> [String] { all.filter { $0.number != item.number && abs($0.number - item.number) <= 4 }.map { "\($0.role) \($0.name)" } }
         func plain(_ title: String) -> [Substring] { WakeWord.words(title).split(separator: " ").filter { !$0.allSatisfy(\.isNumber) } } // "(3) Inbox"
-        return near(item, old) == near(now, new) && plain(title) == plain(newTitle)
+        // What was typed, ticked or chosen anywhere belongs to what the button will do.
+        func marked(_ all: [Elements.Item]) -> [String] {
+            all.compactMap { one in
+                let state = one.state.filter { !["off", "in use"].contains($0) }
+                return one.role == "slider" || one.value.isEmpty && state.isEmpty ? nil : ([one.role, one.name, one.value] + state).joined(separator: "\t")
+            }
+        }
+        return near(item, old) == near(now, new) && marked(old) == marked(new) && plain(title) == plain(newTitle)
     }
 
     /// Looks again first. `isWanted` is asked at the last moment.
@@ -206,6 +227,8 @@ func touchCheck(_ file: String) throws {
     for one in cases["wishes"] as! [[String]] { precondition(Touch.wish(one[0]) == Touch.Deed(kind: .init(rawValue: one[1])!, on: one[2], text: one[3]), "\(one): \(String(describing: Touch.wish(one[0])))") }
     for text in cases["for the AI"] as! [String] { precondition(Touch.wish(text) == nil && Touch.isAsked(text), text) }
     for text in (cases["wishes"] as! [[String]]).map({ $0[0] }) + (cases["for the AI"] as! [String]) { precondition(Reading.wish(in: text) == nil, text) }
+    for (key, isRight) in [("harmless", true), ("not harmless", false)] { for one in cases[key] as! [[String]] { precondition(Touch.isHarmless(.init(rawValue: one[0])!, one[1], choice: one[2]) == isRight, "\(one)") } }
+    for (key, isRight) in [("apart", true), ("not apart", false)] { for app in cases[key] as! [String] { precondition(Touch.isApart(app) == isRight, app) } }
     for text in cases["no"] as! [String] { precondition(Touch.wish(text) == nil && !Touch.isAsked(text), text) }
     let form = Elements.tidy(visionItems(cases["form"])).items
     for one in cases["find"] as! [[Any]] {

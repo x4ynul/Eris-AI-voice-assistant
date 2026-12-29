@@ -6,7 +6,10 @@ import PDFKit
 func filesCheck(_ file: String) throws {
     struct Made: Decodable { let name: String, parts: [String: String]; var text: String?, sums: [String]?, why: String? }
     struct Compared: Decodable { let old: String, new: String, added: [String], removed: [String], changed: [[String]] }
-    struct Cases: Decodable { let none: [String], read: [Made], refused: [Made], compared: [Compared] }
+    struct Cases: Decodable { let none: [String], read: [Made], refused: [Made], compared: [Compared]
+        let secret: [String], open: [String]
+        enum CodingKeys: String, CodingKey { case none, read, refused, compared, secret = "secret files", open = "open files" }
+    }
     struct File: Decodable { let files: Cases }
     let data = try Data(contentsOf: URL(fileURLWithPath: file)), cases = try JSONDecoder().decode(File.self, from: data).files
     let all = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["files"] as? [String: Any] ?? [:]
@@ -48,6 +51,10 @@ func filesCheck(_ file: String) throws {
         let found = try Reader.read(make(one.name, zip(parts(one))))
         precondition(found == Reader.Found(text: one.text ?? "", sums: one.sums ?? []), "\(one.name): \(found)")
     }
+    for text in cases.secret { precondition(Redact.isKept(inFile: text), text) }
+    for text in cases.open { precondition(!Redact.isKept(inFile: text), text) }
+    let started = Date(), far = Reader.compare((0..<3000).map { "alpha\($0) beta\($0)" }, (0..<3000).map { "gamma\($0) delta\($0)" })
+    precondition(far.added.count == 3000 && Date().timeIntervalSince(started) < 10, "comparing takes \(Date().timeIntervalSince(started)) s")
     for one in cases.refused { precondition(trouble(make(one.name, zip(parts(one)))) == one.why, "\(one.name): \(trouble(folder.path + "/" + one.name))") }
     let good = zip(parts(cases.read[0])), word = "word/document.xml"
     for cut in [0, 1, 30, good.count / 2, good.count - 1] { precondition(trouble(make("cut.docx", good.prefix(cut))) == "it is damaged", "\(cut)") }
@@ -153,8 +160,8 @@ func filesCheck(_ file: String) throws {
     func found(_ text: String, mayOffer: Bool = true) -> Find.Answer? { Find.wish(in: text).flatMap { Find.answer($0, index: index, places: [folder.path + "/Outside"], mayOffer: mayOffer) } }
     let one = found("Where is my file about the tea trip?"), several = found("Which documents mention Lisbon?")
     precondition(one?.text == "It looks like “tea trip.md” in \(folder.path)/Papers/Travel. Shall I open it?" && several?.hits.count == 2 && several?.text.hasSuffix("Shall I open the first one, or another?") == true, "\(String(describing: one))")
-    precondition(found("Find the contract from yesterday") .map { $0.hits.isEmpty && $0.text.hasPrefix("I found nothing about “contract from yesterday” in “Papers”.") } == true && found("Find the contract from today")?.hits.isEmpty == false, "\(String(describing: found("Find the contract from yesterday"))) \(String(describing: found("Find the contract from today")))")
-    precondition(found("Find my letter to the volcano")?.hits.isEmpty == true && found("Find the manual for the volcano") == nil && found("Where is far.txt?")?.hits.map(\.name) == ["far.txt"] && found("Where is hotels.csv?")?.hits.count == 1)
+    precondition(found("Find the contract from yesterday") == nil && found("Find the contract from today")?.hits.isEmpty == false) // nothing found: the AI
+    precondition(found("Find my letter to the volcano") == nil && found("Find the manual for the volcano") == nil && found("Where is far.txt?")?.hits.map(\.name) == ["far.txt"] && found("Where is hotels.csv?")?.hits.count == 1)
     precondition(found("Where is nowhere.txt?")?.text.contains("or in the folders I index") == true && Find.locate("../Papers/keys.txt", index, [folder.path + "/Outside"]).isEmpty, "\(["Find my letter to the volcano", "Find the manual for the volcano", "Where is far.txt?", "Where is nowhere.txt?"].map { String(describing: found($0)) })")
     if case .answer(let answer) = Find.outcome(Find.wish(in: "What does the contract say about notice?")!, heard: "", index: index, places: []) { precondition(answer.isToRead && answer.hits.count == 2 && answer.text.hasSuffix("Which one do you mean?")) } else { preconditionFailure("which contract") }
     FileIndex.tested = []
