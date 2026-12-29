@@ -147,6 +147,7 @@ def check():
                 activity.note_looks()
             for name in "abcm":
                 at(name).write_text(name + "0")
+                os.utime(at(name), (1, 1))  # Windows' clock is coarse: written twice at once, a file of the same size looks unchanged
             for name, new in (("a", "a1"), ("a", "a2 longer"), ("b", "b1"), ("new", "n1")):
                 edit(name, new, "1")
             activity.add("tidy up", "Ran a command", "dir", group="1")
