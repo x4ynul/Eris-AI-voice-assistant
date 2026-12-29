@@ -90,7 +90,7 @@ enum Workspaces {
         let verb = "(?:save|keep|store|remember)", this = "(?:this|the|my)(?: current| whole)? \(kind)"
         if match("\(verb) (?:\(this)|this as (?:a|my)(?: new)? \(kind))", said) != nil { return .save("") }
         let open = "(?:this|(?:these|my|the)(?: open)? (?:apps|windows)|what(?: is| i have| i ve)?(?: got)? open)"
-        if let found = match("\(verb) \(open) (?:as|under|and call it) (?:(?:the|my|our|a)(?: new)? )?(.+?) \(kind)", said) ?? match("\(verb) \(this) (?:as|under|and call it|called|named) (?:(?:the|my|our|a)(?: new)? )?(.+?)(?: \(kind))?", said) ?? match("(?:create|make|set up) (?:a|my)(?: new)? \(kind) (?:called|named) (.+)", said), let name = found[1] {
+        if let found = match("\(verb) \(open) (?:as|under|and call it) (?:(?:the|my|our|a)(?: new)? )?(.+?) \(kind)", said) ?? match("\(verb) \(this) (?:as|under|and call it|called|named) (?:(?:the|my|our|a)(?: new)? )?(.+?)(?: \(kind))?", said) ?? match("(?:create|make|set up) (?:a|my)(?: new)? \(kind) (?:called|named) ((?!.*\\b(?:in|on|for|at|with)\\b).+)", said), let name = found[1] {
             return isName(name) ? .save(written(name, in: text)) : nil
         }
         // What follows is about one that there is.

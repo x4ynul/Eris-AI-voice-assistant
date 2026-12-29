@@ -924,7 +924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let reply = Versions.answer(wish, heard: text, notes: notes, acts: acts)
                 DispatchQueue.main.async {
                     if turn == self.looking { return _ = self.replied(text, reply, typed: typed) }
-                    self.state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)] // something else came first
+                    self.enter(text, reply) // something else came first
                 }
             }
             return true
@@ -970,6 +970,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         report("Here it is." + (workspace.map { " Shall I open your \($0.name) setup, too?" } ?? ""))
         if let workspace { wait(for: .workspace(workspace), typed: typed) }
     }
+    private func enter(_ text: String, _ reply: Timeline.Reply) {
+        let both = [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil, isOutside: reply.isOutside ? true : nil)]
+        if reply.isPrivate { both.forEach(Talks.leaveOut) } // it isn't to be kept as plain text
+        state.log += both
+    }
     private func replied(_ text: String, _ reply: Timeline.Reply, typed: Bool) -> Bool {
         fallSilent()
         if let mark = reply.go, let talk = Timeline.talk(of: mark) {
@@ -979,9 +984,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             state.goal = Timeline.place(of: mark).flatMap { UUID(uuidString: $0.entry) }
             return true
         }
-        let both = [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil, isOutside: reply.isOutside ? true : nil)]
-        if reply.isPrivate { both.forEach(Talks.leaveOut) } // it isn't to be kept as plain text
-        state.log += both
+        enter(text, reply)
         report(reply.text)
         if !reply.isPrivate, !reply.isOutside { brain.tell("Meanwhile the app itself handled “\(text)”: \(reply.text)") }
         if let note = reply.offer {

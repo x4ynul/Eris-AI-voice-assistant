@@ -521,7 +521,7 @@ def main():
                     versions.note(saved)
                     if turn == self.looking:
                         return self._replied(words, reply, typed)
-                    self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))  # something else came first
+                    self._enter(words, reply)  # something else came first
 
                 def work():
                     came = versions.answer(wish, words, notes, acts)
@@ -577,6 +577,13 @@ def main():
             self.open_talk(kept.talk(item))
             self._set("goal", kept.place(item)[1])
 
+        def _enter(self, words, reply):
+            both = Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private, is_outside=reply.is_outside)
+            if reply.is_private:  # it isn't to be kept as plain text
+                for entry in both:
+                    talks.leave_out(entry)
+            self._add(*both)
+
         def _replied(self, words, reply, typed):
             self._fall_silent()
             if reply.go:
@@ -584,11 +591,7 @@ def main():
                 self.open_window()
                 self.window.chat_button.setChecked(True)
                 return True
-            both = Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private, is_outside=reply.is_outside)
-            if reply.is_private:  # it isn't to be kept as plain text
-                for entry in both:
-                    talks.leave_out(entry)
-            self._add(*both)
+            self._enter(words, reply)
             self.report(reply.text)
             if not reply.is_private and not reply.is_outside:
                 self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")
