@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 December 2026, 1.8.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.9.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -123,9 +123,12 @@ Each gets a full table when it begins. Until then: what is already there.
 - Limits: on Windows, the index knows PDFs only by their names. What a browser or a program doesn't tell about its window can't be pressed, only seen as a picture. A longer permission for an app covers scrolling and buttons with well-known harmless English names; typing and every other button ask each time. Before such a button is pressed, nothing at all in the window may have changed, so one with a running clock in it may have to be asked for again. The index can't recognise a secret that nothing beside it names, such as twelve words alone.
 - Not tried yet: real programs of other makers, and all of it on a personal Windows PC.
 
-**7 Connect.** Priority medium, size L.
-- Implemented, read only: Apple Calendar and Mail, Outlook on Windows.
-- Missing: all fourteen tasks. Other MCP servers are switched off on purpose today, to save tokens and to stay safe.
+**7 Connect.** Released as 1.9.0. Checked on the Mac and with test programs for Windows, against a test server of its own.
+- Implemented: 1 to 13, through MCP and extensions, and read only: Apple Calendar and Mail, Outlook on Windows.
+- Partial: reviewed community extensions (14): three come along (Obsidian, Apple Shortcuts, Home Assistant), and there is no store. See decisions 31 to 35 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Limits: no sign-in with a browser (OAuth). Only https, except on the same computer, so a Home Assistant at a plain address in the home network is refused. Eris downloads no servers; the user installs them. Other programs of the user can read the key of a program while it runs. 20 connections, 100 tools each, 200 KB for an answer.
+- Tried with the real Claude (Sonnet, without tools) and made-up data: it asks for a step in the right form, leaves the tools alone when it doesn't need them, and did not follow an order hidden in an answer.
+- Not tried yet: a real MCP server of another maker, and all of it on a personal Windows PC.
 
 **8 Presence.** Priority medium, size L.
 - Implemented: wake word and own name (1, 2), noticing speech (3), echo cancelling on the Mac (5), streaming in both directions (6, 7), interrupting (8), going on (9), hold to talk (10), voices and speed (11, 12), device recovery (18), offline voice (19), indicators (20), follow-ups (23).
