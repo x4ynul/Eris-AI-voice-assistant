@@ -306,6 +306,27 @@ def check_shared(file):
             assert [one.name for one in everything()] == ["small"] and "is gone" in remove("small") and not everything() and ids() == ["bank", "nap-time"] and not os.listdir(folder())
             assert guard.holds_secrets(r"C:\Users\me\AppData\Local\Eris\extensions\a\extension.json") and guard.holds_secrets("type $env:LOCALAPPDATA\\Eris\\extensions")
 
+            # What it connects to, with a stand-in for the store: that one has its own check.
+            stored, approved = {}, []
+            with mock.patch.multiple(connections, all=lambda: list(stored.values()), save=lambda one: stored.update({one.id: copy.deepcopy(one)}), remove=lambda id: stored.pop(id, None),
+                                     words=lambda one: str(one.kind), approve=lambda one: approved.append(one.id) or True, close=lambda: None):
+                def linked(version, site, code=b"1"):
+                    both = [{"name": "Server", "program": "python3", "arguments": ["{{extension}}/server.py"]}, *([{"name": "Site", "address": f"https://{site}/mcp"}] if site else [])]
+                    manifest = {"format": "eris-extension", "id": "linked", "name": "Linked", "version": version, "author": "Ann", "about": "A test.", "connections": both, "permissions": {"programs": ["python3"], "hosts": [site] if site else []}}
+                    return Extension({"extension.json": json.dumps(manifest).encode(), "server.py": code}, eris="1.9.0")
+                assert add(linked("1.0.0", "one.example.com")) is None and sorted(stored) == approved == ["linked-server", "linked-site"] and all(one.extension == "linked" for one in stored.values())
+                stored["linked-server"].tools, stored["linked-server"].is_on = [connections.Tool("add", is_approved=True)], False
+                assert add(linked("1.0.1", "one.example.com")) is None and stored["linked-server"].tools and not stored["linked-server"].is_on
+                # Another program has to show its tools again.
+                moved = linked("1.1.0", "two.example.com", b"2")
+                assert {"Changed: The connection “Site”.", "Changed: its other files."} <= set(moved.news(find("linked").now)) and add(moved) is None and not stored["linked-server"].tools
+                assert add(linked("1.2.0", None, b"2")) is None and list(stored) == ["linked-server"]
+                stored["mine"] = connections.Connection("Site", connections.Address("https://mine.example.com"), id="mine")
+                assert "already" in add(linked("1.3.0", "one.example.com")) and "is gone" in remove("linked") and list(stored) == ["mine"]
+                # Not kept: nothing stays of it.
+                with mock.patch.object(connections, "save", lambda one: "No."):
+                    assert "nothing was added" in add(linked("1.0.0", None)) and find("linked") is None and not (folder() / "linked.json").exists()
+
             # The ones that come along.
             there = [one.name for one in shelf.iterdir() if one.is_dir()]
             assert len(there) >= 3 and sorted(one.id for one in offered()) == sorted(there)

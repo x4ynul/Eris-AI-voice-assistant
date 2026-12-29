@@ -103,7 +103,7 @@ An address:
 | `key` | What kind of key the user has to enter, in words. The key itself is typed under the connection and kept by the system. It never belongs in your files |
 | `keyName` | The variable in which a program gets the key, or the header for an address, if it isn't the usual one |
 
-A program runs in a box that the system enforces. Each tool is off until the user has seen it, and then asks before each use until the user allows that one tool for longer. If its name, description or input changes, it is off again. A server that asks for a sign-in in the browser doesn't work yet.
+A program runs in a box that the system enforces. Each tool is off until the user has seen it, and then asks before each use until the user allows that one tool for longer. If its name, description or input changes, it is off again, and so are all tools when an update changes your other files. A server that asks for a sign-in in the browser doesn't work yet.
 
 ## Files
 
