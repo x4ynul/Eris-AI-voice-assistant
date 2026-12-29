@@ -46,13 +46,16 @@ is_checking = False  # then nothing is written down
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
     Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns."""
-    def __init__(self, old, now=None, notes=None, is_secret=False):
-        self.old, self.now, self.notes, self.is_secret = old, now, notes, is_secret  # a secret one is never written down, and only works until the app quits
+    def __init__(self, old, now=None, notes=None, items=None, is_secret=False):
+        self.old, self.now, self.notes, self.items, self.is_secret = old, now, notes, items, is_secret  # a secret one is never written down, and only works until the app quits
 
     def run(self):
         """Why it could not be done, or None."""
         if self.notes:
             return memory.take_back(self.notes)
+        if self.items:  # decisions and bookmarks
+            import kept
+            return kept.take_back(self.items)
         if self.now is not None:
             return "Couldn't undo it, because my notes have moved since"
         return None if all([_put_back(Path(file), old) for file, old in self.old.items()]) else "Couldn't undo it"
@@ -71,7 +74,7 @@ class Undo:
 
     def dump(self):
         pack = lambda held: held and {file: None if data is None else base64.b64encode(data).decode() for file, data in held.items()}
-        return json.dumps([pack(self.old), pack(self.now), self.notes])
+        return json.dumps([pack(self.old), pack(self.now), self.notes, *([self.items] if self.items else [])])
 
     @classmethod
     def load(cls, words):

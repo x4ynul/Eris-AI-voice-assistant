@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, timeline):
+    for part in (skill, forge, triggers, chronos, timeline, kept):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -221,6 +221,7 @@ def main():
             self.skills = []  # forge.Kept
             self.shows_skills = False  # the user asked to see them
             self.timeline = None  # what was asked for, to show in the memory window
+            self.goal = None  # the entry of the conversation to scroll to
             self.acts, self.talks = activity.acts, talks.everything
 
     def is_offline():
@@ -293,7 +294,7 @@ def main():
             permissions.on_change = lambda: self._set("grants", permissions.valid())
             talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
             memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
-            talks.on_delete = self.brain.forget
+            talks.on_delete, talks.on_gone = self.brain.forget, kept.forget
             talks.on_change = lambda: self._set("talks", talks.everything)
 
             QNetworkInformation.loadDefaultBackend()
@@ -482,19 +483,43 @@ def main():
                 self.report("Nothing was done. What it would do now is in the conversation.")
             return True
 
-        def _look_back(self, words):
+        def _look_back(self, words, typed=False):
             """"What did I do yesterday?": what the app has kept answers that, without the AI."""
             wish = timeline.wish(words)
-            return bool(wish) and self._replied(words, timeline.reply(wish))
+            return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
-        def _replied(self, words, reply):
+        def open_bookmark(self, item):
+            self.open_talk(kept.talk(item))
+            self._set("goal", kept.place(item)[1])
+
+        def _replied(self, words, reply, typed):
             self._fall_silent()
-            self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))
+            if reply.go:
+                self.open_bookmark(reply.go)
+                self.open_window()
+                self.window.chat_button.setChecked(True)
+                return True
+            asked = Entry(True, words, is_secret=reply.is_private)
+            if reply.is_private and not reply.look:
+                talks.leave_out(asked)  # it isn't to be kept as plain text
+            self._add(asked, Entry(False, reply.text, is_secret=reply.is_private))
             self.report(reply.text)
+            if not reply.is_private:
+                self.brain.tell(f"Meanwhile the app itself handled “{words}”: {reply.text}")
+            if reply.offer:
+                self.question = lambda said: self._offered(said, reply.offer), time.monotonic()
+                self.keep_talking = not typed and not self.is_silent
             if reply.look:
                 self.open_window()
                 self._set("timeline", reply.look)
             return True
+
+        def _offered(self, said, note):
+            if wakeword.words(said) not in ("yes", "yeah", "yep", "ok", "okay", "sure", "yes please", "please", "please do", "do it", "yes do it", "go ahead", "yes go ahead"):
+                return self.typed(said)  # another request
+            is_kept = activity.change_notes("Something private", lambda: memory.save(note))
+            self.refresh_notes()
+            self._reply(said, "Kept as a private note." if is_kept else "I couldn't save it.")
 
         def _reply(self, words, reply):
             self._fall_silent()
@@ -1004,7 +1029,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._look_back(words) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._look_back(words, typed=True) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):

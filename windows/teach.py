@@ -64,7 +64,7 @@ def wish(text):
         return "turn", one.id, match[1] == "on"
     if re.fullmatch(r"(?:show|list|open|what are)(?: me)? (?:all )?(?:the |my |your )?skills|(?:what|which) skills (?:do you (?:have|know)|have i (?:made|taught you))", said):
         return "show",
-    raw = _plain(text)
+    raw = plain(text)
     called = rf"(?:,? (?:as|and call it|and name it|called|named)[,:]? {_QUOTED})?"
     if match := (re.fullmatch(rf"(?:please )?(?:remember|save|learn|keep) (?:how (?:you|to) (?:just )?(?:did|do) (?:that|this|it)|(?:that|this|it) as a (?:new )?(?:skill|routine)){called}", raw, re.I)
                  or re.fullmatch(rf"(?:please )?(?:turn|make) (?:that|this|it) (?:in ?to )?a (?:new )?(?:skill|routine){called}", raw, re.I)):
@@ -77,7 +77,7 @@ def wish(text):
     return ("design",) if is_change or _is_design(raw) else None
 
 
-def _plain(text):
+def plain(text):
     """Without the name at the start, and without the full stop."""
     text = text.strip()
     if (first := re.match(r"(?:(?:hey|ok|okay) )?([\w.]+)[,.!]? +", text, re.I)) and wakeword.is_all(first[1]):

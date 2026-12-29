@@ -230,10 +230,11 @@ class Wish:
     span: Span = Span()
 
 
-def wish(words, notes=lambda: memory.everything(), now=None):
+def wish(words, notes=lambda: memory.everything(), items=lambda: chronos.everything(), now=None):
+    import kept, teach  # they need this one, too
     said = re.sub(r"^((please|hey|ok|okay|now|so) )+|( please)+$", "", wakeword.remainder(words))
     said = re.sub(r"^(can|could|would|will) you (please )?", "", said)
-    return _happened(said, notes, now) if len(said) < 300 else None
+    return kept.understand(teach.plain(words), said, notes, items, now) or _happened(said, notes, now) if len(said) < 600 else None
 
 
 def _happened(said, notes, now):
@@ -266,9 +267,14 @@ class Reply:
     text: str
     look: Look | None = None  # None if there is nothing to see
     is_private: bool = False  # it says what no AI on the internet may hear
+    go: chronos.Item | None = None  # the bookmark to open
+    offer: memory.Note | None = None  # to keep instead, if the user says yes
 
 
-def reply(wish):
+def reply(wish, heard):
+    if wish.kind != "happened":
+        import kept
+        return kept.answer(wish, heard)
     found = events(wish.about or None, wish.span.start, wish.span.end)
     one = wish.about and project_named(wish.about, memory.everything())
     return Reply(summary(found, wish, gap(wish.span.start)), Look(wish.about, span=wish.span) if found else None, bool(one and one.is_private))
@@ -294,11 +300,12 @@ def summary(events, wish, gap):
 def check_shared(file):
     cases = json.loads(Path(file).read_text("utf-8"))["timeline"]
     known = [memory.Note(name, kind="project") for name in cases["projects"]]
+    items = [chronos.Item("decision", name, project=project) for name, project in cases["decisions"]] + [chronos.Item("bookmark", name) for name in cases["bookmarks"]]
     for said, *wanted in cases["said"]:
-        got = wish(said, lambda: known)
+        got = wish(said, lambda: known, lambda: items)
         assert [got.kind if got else "nothing", got.about if got else "", got.span.title if got else ""] == wanted, (said, got)
     for said in cases["other"]:
-        assert wish(said, lambda: known) is None, said
+        assert wish(said, lambda: known, lambda: items) is None, said
 
 
 def check():
