@@ -3,7 +3,8 @@ import AppKit
 /// Starts approved skills at their time, or when a file lands or an app opens. It sleeps in between: no clock ticks for it.
 final class Triggers {
     var start: (Forge.Kept, [String: String], String) -> String? = { _, _, _ in nil } // or why not
-    var missed: (String) -> Void = { _ in } // also what is due
+    var missed: (String) -> Void = { _ in }, due: (String) -> Void = { _ in }
+    var moment: (Date) -> Date? = { _ in nil } // what Eris wants to say by itself, and when to look again
     var isRunning: (String) -> Bool = { _ in false }
     private var landed: [String: [String]] = [:] // files that a skill has yet to see
     private var alarm: DispatchWorkItem?
@@ -63,8 +64,9 @@ final class Triggers {
             if let soon = schedule.next(after: now, last: last) { next = min(next ?? soon, soon) }
         }
         let deadlines = Deadlines.check(now: now)
-        if let news = deadlines.news { missed(news) }
+        if let news = deadlines.news { due(news) }
         if let soon = deadlines.next { next = min(next ?? soon, soon) }
+        if let soon = moment(now) { next = min(next ?? soon, soon) }
         guard let next else { return }
         let work = DispatchWorkItem { [weak self] in self?.plan() }
         alarm = work

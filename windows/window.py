@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, fileindex, find, health, manner, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -737,12 +737,67 @@ class SettingsPanel(Glass):
         quiet.row("Say", field("silentPhrase", "silent mode", "Phrase for silent mode", self._phrase_changed, 180))
         self.phrase_note = quiet.note("")
         self._name_wake()
+        by_itself = Card()
+        self.level_note = text("", SMALL, wrap=True)
+        by_itself.stack("Speak up by itself", self._choice("Speak up by itself", "proactive", [("off", "Off"), ("important", "Important"), ("more", "More")], self._level_changed))
+        by_itself.column.addWidget(self.level_note)
+        self.brief_row = QWidget()
+        lines = column(self.brief_row)
+        before = Switch("", "Before an event", lambda on: moments.turn("meeting", on))
+        before.setChecked("meeting" not in settings.get("mutedKinds"))
+        lines.addLayout(row("Before an event", before))
+        lines.addWidget(text("Ten minutes before, with its place. Aloud it doesn't name the event. This needs “Read my calendar”, under AI, and Outlook open.", SMALL, wrap=True))
+        self.routine_row = QWidget()
+        inner = column(self.routine_row)
+        suggests = Switch("", "Suggest routines", lambda on: moments.turn("routine", on))
+        suggests.setChecked("routine" not in settings.get("mutedKinds"))
+        inner.addLayout(row("Suggest routines", suggests))
+        inner.addWidget(text("When you start the same skill at about the same time on three days.", SMALL, wrap=True))
+        lines.addWidget(self.routine_row)
+        lines.addLayout(row("Briefing in the morning", Switch("briefMorning", "Briefing in the morning")))
+        lines.addWidget(text("Once, when you first use Eris in a day, if Outlook is open. Aloud it only says how much there is.", SMALL, wrap=True))
+        by_itself.column.addWidget(self.brief_row)
+        self._level_changed()
+        by_itself.row("Count email in a briefing", Switch("briefMail", "Count email in a briefing"))
+        by_itself.note("Only how many are unread, and only if “Read my email” is on. Say “brief me” for a briefing at any time.")
+        times_of_quiet = QWidget()
+        lines = column(times_of_quiet)
+        quiet_note = text("", SMALL, wrap=True)
+
+        def quiet_changed():
+            is_wrong = moments.minutes(settings.get("quietFrom")) is None or moments.minutes(settings.get("quietTo")) is None
+            quiet_note.setText("Write the times like 22:00 and 07:00. Until then there are no quiet hours." if is_wrong else
+                               "Then Eris doesn't speak by itself. Timers still ring, and what can't wait comes as a line on the screen. It can't see the focus mode of Windows.")
+            quiet_note.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if is_wrong else SMALL)
+        begin, end = field("quietFrom", "22:00", "Quiet hours begin", quiet_changed, 62), field("quietTo", "07:00", "Quiet hours end", quiet_changed, 62)
+        lines.addLayout(row("From, to", begin, end))
+        lines.addWidget(quiet_note)
+        has_quiet = bool(settings.get("quietFrom") or settings.get("quietTo"))
+
+        def switch_quiet(on):
+            if not on or not has_quiet:
+                begin.setText("22:00" if on else "")
+                end.setText("07:00" if on else "")
+            times_of_quiet.setVisible(on)
+        quiet_switch = Switch("", "Quiet hours", switch_quiet)
+        by_itself.row("Quiet hours", quiet_switch)
+        by_itself.column.addWidget(times_of_quiet)
+        quiet_changed()
+        times_of_quiet.setVisible(has_quiet)
+        quiet_switch.setChecked(has_quiet)
+        has_quiet = False  # from now on, switching it on begins with the usual times
         stop = Card()
         stop.row("Stop everything", text("Ctrl+Alt+Esc"))
         stop.note(f"Works in every app. It ends what {settings.name()} is doing, also in the background, and says no to anything that waits for your OK." if app.stop_key.is_on else
                   "Another app uses these keys. “Stop everything”, by voice or in the menu by the clock, still works.")
         from microphonecard import MicrophoneCard  # it needs this module
-        return self._page(wake, MicrophoneCard(app), quiet, talk, stop)
+        return self._page(wake, MicrophoneCard(app), quiet, by_itself, talk, stop)
+
+    def _level_changed(self):
+        self.brief_row.setVisible(moments.level() != "off")
+        self.routine_row.setVisible(moments.level() == "more")
+        rest = "t most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked."
+        self.level_note.setText({"off": f"By itself, {settings.name()} only tells you about timers, reminders and schedules that you set.", "important": "A" + rest, "more": "Also suggestions. A" + rest}[moments.level()])
 
     def _phrase_changed(self):
         own, wakes = settings.get("silentPhrase"), settings.get("wakeWord")
@@ -1189,6 +1244,7 @@ class MainWindow(QMainWindow):
                 self.stage.show_instead(self.memory_button.isChecked(), self.activity_button.isChecked(), app.state.shows_skills)
             for button in self.views:
                 button.toggled.connect(lambda on, button=button: show(on, button))
+            self.held_button = Button("Things that wait", self._show_held, "1 thing waits", hint="What I wanted to tell you, but not aloud now")
             self.update_button = Button("Update Eris", self._update, "Update…", hint="Opens PowerShell and installs it. Eris restarts.")
             self.problem_button = Button("Problem with the AI", self._solve, "Problem…", color=lambda: WARNING)
             header = QHBoxLayout()
@@ -1198,6 +1254,7 @@ class MainWindow(QMainWindow):
             QHBoxLayout(left_side).setContentsMargins(0, 0, 0, 0)
             left_side.layout().addWidget(self.problem_button, 0, Qt.AlignmentFlag.AlignLeft)
             left_side.layout().addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignLeft)
+            left_side.layout().addWidget(self.held_button, 0, Qt.AlignmentFlag.AlignLeft)
             header.addWidget(left_side)
             header.addWidget(self.title, 1)
             header.addWidget(self.private_button)
@@ -1231,6 +1288,17 @@ class MainWindow(QMainWindow):
         if confirmed(self, "Update now?", f"This opens PowerShell and restarts {settings.name()}. Work in the background ends; skills go on afterwards.", "Update"):
             updates.install()
 
+    def _show_held(self):
+        menu = QMenu(self.held_button)
+        menu.setStyleSheet(MENU)
+        for one in self.app.state.held:
+            part = menu.addMenu(" ".join(one.text.split()).replace("&", "&&")[:120])
+            part.setStyleSheet(MENU)
+            part.addAction(moments.why(one.kind).split(" Say “")[0]).setEnabled(False)
+            for choice, words in [("seen", "Seen"), ("not now", "Not today"), ("stop", "Switch this off")][:3 if moments.can_stop(one.kind) else 1]:
+                part.addAction(words, lambda choice=choice, one=one: self.app.chose(choice, one))
+        menu.exec(self.held_button.mapToGlobal(self.held_button.rect().bottomLeft()))
+
     def _solve(self):
         problem = self.app.state.problem
         if problem and problem[1]:
@@ -1257,7 +1325,11 @@ class MainWindow(QMainWindow):
         if problem and self.problem_button.words != problem[0]:
             self.problem_button.change(words=problem[0])
             self.problem_button.setToolTip(f"Opens PowerShell and runs: {problem[1]}" if problem[1] else "Open the settings")
-        self.update_button.setVisible(bool(version) and not problem)  # there is room for one
+        held = len(self.app.state.held)
+        self.held_button.setVisible(bool(held))
+        if held and self.held_button.words != (words := "1 thing waits" if held == 1 else f"{held} things wait"):
+            self.held_button.change(words=words)
+        self.update_button.setVisible(bool(version) and not problem and not held)  # there is room for one
         if version and self.update_button.words != f"Update to {version}…":
             self.update_button.change(words=f"Update to {version}…")
         if self.app.state.phase != "idle" and not self.stage.memory.editor.isVisible() and not (self.app.state.phase == "speaking" and self.app.state.timeline):  # what is being written would be out of sight

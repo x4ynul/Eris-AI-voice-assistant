@@ -204,22 +204,24 @@ enum Quick: Equatable {
     }
 
     /// Whether another app is playing something right now. An app that also uses the microphone is in a call.
-    static var isPlaying: Bool {
+    static var isPlaying: Bool { !sounds { _, isPlaying, isRecording, pid in isPlaying && !isRecording && pid != getpid() }.isEmpty }
+    /// The programs that play or record something right now and fit.
+    static func sounds(_ fits: (AudioObjectID, _ isPlaying: Bool, _ isRecording: Bool, pid_t) -> Bool) -> [AudioObjectID] {
         func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
             AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         }
         let system = AudioObjectID(kAudioObjectSystemObject)
         var list = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == noErr else { return false }
+        guard AudioObjectGetPropertyDataSize(system, &list, 0, nil, &size) == noErr else { return [] }
         var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &processes) == noErr else { return false }
-        return processes.contains { process in
+        guard AudioObjectGetPropertyData(system, &list, 0, nil, &size, &processes) == noErr else { return [] }
+        return processes.filter { process in
             var running = address(kAudioProcessPropertyIsRunningOutput), recording = address(kAudioProcessPropertyIsRunningInput), owner = address(kAudioProcessPropertyPID)
             var isRunning: UInt32 = 0, isRecording: UInt32 = 0, pid: pid_t = 0, size = UInt32(MemoryLayout<UInt32>.size)
             AudioObjectGetPropertyData(process, &running, 0, nil, &size, &isRunning)
             AudioObjectGetPropertyData(process, &recording, 0, nil, &size, &isRecording)
             AudioObjectGetPropertyData(process, &owner, 0, nil, &size, &pid)
-            return isRunning != 0 && isRecording == 0 && pid != getpid()
+            return fits(process, isRunning != 0, isRecording != 0, pid)
         }
     }
 

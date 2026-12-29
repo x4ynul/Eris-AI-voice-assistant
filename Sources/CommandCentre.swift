@@ -15,6 +15,7 @@ struct CentreActions {
     var answer: (Bool, Span?) -> Void = { _, _ in } // to an action that waits for consent
     var setPrivate: (Bool) -> Void = { _ in }
     var run: (Forge.Kept) -> Void = { _ in }
+    var held: (Moments.Remark, HeldChip.Choice) -> Void = { _, _ in } // about something that waits
     var file: (FileIndex.Hit, Bool) -> Void = { _, _ in } // opens it, or shows it in its folder
 }
 
@@ -81,6 +82,7 @@ struct CommandCentre: View {
                 Chip(title: problem.title, color: warning, symbol: "exclamationmark.triangle.fill") { if let command = problem.command, !command.isEmpty { runInTerminal(command) } else { showSettings = true } }
                     .help(problem.command.map { "Opens Terminal and runs: \($0)" } ?? "Open the settings")
             }
+            if !state.held.isEmpty { HeldChip(held: state.held, choose: actions.held) }
             if let update = state.update { Chip(title: "Update to \(update)…", symbol: "arrow.down.circle", action: Updates.install).help("Opens Terminal and installs it. Eris restarts.") }
             toggle("Private session", state.isPrivate ? "eye.slash.fill" : "eye.slash", Binding { state.isPrivate } set: { actions.setPrivate($0) },
                    help: state.isPrivate ? "End the private session" : "Private session: a new conversation that leaves nothing on this Mac")

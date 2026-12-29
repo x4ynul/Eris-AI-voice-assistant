@@ -180,6 +180,21 @@ enum Forge {
 
     // MARK: Asking for the same again
 
+    /// Once, when the user started a skill at about the same time on three days within two weeks: when it could start by itself.
+    static func routine(_ id: String, now: Date = Date()) -> Skill.Schedule? {
+        let key = SHA256.hash(data: Data("routine \(id)".utf8)).map { String(format: "%02x", $0) }.joined(), time = now.timeIntervalSince1970
+        guard !PrivateSession.isOn, let database = try? open() else { return nil }
+        do {
+            if try !database.run("select 1 from wishes where key = ? and at < 0", key).isEmpty { return nil } // offered before
+            try database.run("insert into wishes values (?, ?)", key, time)
+            let starts = try database.run("select at from wishes where key = ? and at > ?", key, time - 14 * 86400).compactMap { $0[0] as? Double }.map(Date.init(timeIntervalSince1970:))
+            guard let found = Moments.routine(starts, now) else { return nil }
+            try database.run("delete from wishes where key = ?", key)
+            try database.run("insert into wishes values (?, -1)", key)
+            return found
+        } catch { return nil } // only an offer less
+    }
+
     /// True once, when the same words came for the third time in two weeks. Only a fingerprint of them is kept.
     static func isHabit(_ request: String, now: Date = Date()) -> Bool {
         let said = WakeWord.remainder(of: request)

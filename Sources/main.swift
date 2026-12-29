@@ -1,4 +1,5 @@
 import Combine
+import EventKit
 import Network
 import SwiftUI
 
@@ -30,6 +31,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var handsFree = false
     private var wasCalled = false // by name, not with the key or in the course of a conversation
     private var keepTalking = false
+    private var aloud: [String: String] = [:] // what to say for an announcement instead of its text. Empty: nothing
+    private var choices = Moments.choices
+    private var calendarStore: EKEventStore? // only while Eris tells of events
+    private var coming: [Moments.Event] = [], told: Set<String> = [], readOn = ""
     private var announcements: [String] = [] // answers that arrived while the user was talking or being answered
 
     private lazy var centre: NSWindow = {
@@ -61,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 answer: { [weak self] in self?.answer($0, for: $1) },
                 setPrivate: { [weak self] in self?.setPrivate($0) },
                 run: { [weak self] in self?.run($0, [:], heard: $0.skill.name, typed: true) },
+                held: { [weak self] in self?.chose($1, for: $0) },
                 file: { [weak self] in self?.open($0, inFolder: $1, heard: "The list of files") })))
         window.center()
         window.setFrameAutosaveName("CommandCentre")
@@ -168,12 +174,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Connections.onChange = Use.tidy
         Talks.onChange = { [weak self] in self?.state.talks = Talks.all }
         Talks.onChange()
-        Talks.onFailure = { [weak self] in self?.tell("\(notSaved("this conversation", $0)) It will be gone when I quit.") }
+        Talks.onFailure = { [weak self] in self?.remark(.init(.trouble, "\(notSaved("this conversation", $0)) It will be gone when I quit.")) }
         Talks.onGone = { Timeline.forget(talks: $0) }
         Talks.onDelete = { [weak self] in self?.brain.forget($0) }
         Retention.apply(now: Retention.confirmedDate())
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.apply(now: Retention.confirmedDate()) }
-        Memory.onFailure = { [weak self] in self?.tell($0) }
+        Memory.onFailure = { [weak self] in self?.remark(.init(.trouble, $0)) }
         brain.onMemoryChange = { [weak self] in self?.state.notes = Memory.all() }
         noted = state.$notes.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.deadlinesChanged() } }
         _ = Settings.store // loading it posts the notification below, which would read it again and deadlock
@@ -184,7 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.keepReady()
             self?.checkAI(onlyIfChanged: true)
             if let self, self.reminds != Settings.remindsDeadlines { self.deadlinesChanged() }
+            self?.choicesChanged()
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.choicesChanged() } // macOS may let it read the calendar now
         applySilent()
 
         // `open Eris.app --args --ask "..." [--typed]` tests everything except the microphone.
@@ -541,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
+        if !text.isEmpty { used() }
         Diagnostics.reached("transcript")
         if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.asking == nil, !isSilent {
             answerCall()
@@ -549,7 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || connections(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || moments(text) || connections(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -583,7 +592,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        used()
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || moments(text) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -705,6 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func ring(_ timer: String) {
+        guard Moments.verdict(.timer, Moments.Now()) == .say else { return }
         for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i)) { NSSound(named: "Glass")?.play() } }
         let news = "Your \(timer) is up."
         state.log.append(Entry(fromUser: false, text: news))
@@ -835,8 +846,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
-        Forge.onFailure = { [weak self] in self?.tell($0) }
-        Chronos.onFailure = { [weak self] in self?.tell($0) }
+        Forge.onFailure = { [weak self] in self?.remark(.init(.trouble, $0)) }
+        Chronos.onFailure = { [weak self] in self?.remark(.init(.trouble, $0)) }
         Workspaces.tell = { [weak self] in self?.tell($0) }
         Forge.onChange = { [weak self] in
             self?.state.skills = Forge.all()
@@ -847,18 +858,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.askForConsent()
         }
         brain.onDraft = { [weak self] in self?.drafted($0, isOnce: $1, $2, isDoubtful: $3) }
-        worker.say = { [weak self] in self?.tell($0) }
+        worker.say = { [weak self] in if $1.isByItself { self?.remark(.init(.schedule, $0)) } else { self?.tell($0) } }
         worker.setSilent = { Settings.store.set($0, forKey: "silentMode") }
         worker.finished = { [weak self] in self?.finished($0, $1) }
         triggers.start = { [weak self] in self?.worker.start($0.skill, values: $1, reason: $2) }
         triggers.isRunning = { [weak self] id in self?.worker.runs.contains { $0.skill.id == id } == true }
         worker.onEnd = { [weak self] in self?.triggers.ended($0.skill.id, wasStopped: $1) }
-        triggers.missed = { [weak self] in self?.tell($0) }
+        triggers.missed = { [weak self] in self?.remark(.init(.schedule, $0)) }
+        triggers.due = { [weak self] in self?.remark(.init(.reminder, $0)) }
+        triggers.moment = { [weak self] in self?.moment($0) }
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.calendarStore != nil, self.readOn != "changed" else { return }
+            self.readOn = "changed"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.triggers.plan() } // they come in bunches
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in if self?.state.held.isEmpty == false { self?.triggers.plan() } }
         guard !CommandLine.arguments.contains("--ask") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in // the window and the voice come first
             guard let self else { return }
             self.state.skills = Forge.all()
-            self.timers.load().forEach { self.tell($0) }
+            self.timers.load().forEach { self.remark(.init(.timer, $0)) }
             self.worker.resume()
             self.triggers.begin()
             if !FileIndex.chosen.isEmpty { FileIndex.shared.begin(FileIndex.chosen) }
@@ -873,8 +892,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func finished(_ run: Worker.Run, _ problem: String?) {
-        if let problem { return tell("I stopped “\(run.skill.name)”: \(problem).") }
-        if run.isResumed { return tell("I was closed in the middle of “\(run.skill.name)”, and have finished it now.") }
+        if let problem {
+            let news = "I stopped “\(run.skill.name)”: \(problem)."
+            return run.isByItself ? remark(.init(.schedule, news)) : tell(news)
+        }
+        if run.isResumed { return remark(.init(.schedule, "I was closed in the middle of “\(run.skill.name)”, and have finished it now.")) }
         guard run.reason == Self.byUser, !run.hasSpoken else { return }
         state.log.append(Entry(fromUser: false, text: "Done: \(run.skill.name)."))
         guard state.phase == .idle || state.phase == .thinking && brain.foreground == nil, !isListening else { return }
@@ -987,10 +1009,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if Resume.isToContinue(text) { return false }
         }
         let topic = talk.flatMap { Resume.topic($0) }, project = Resume.project(Timeline.events(project: nil, from: Date() - 30 * 86400, to: .distantFuture))
-        let tasks = state.tasks.compactMap { job in
-            Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)]))
-        }
-        var said = Resume.text(topic, isHere: isHere, project: project, tasks: tasks, waiting: brain.approvals.count)
+        var said = Resume.text(topic, isHere: isHere, project: project, tasks: openTasks, waiting: brain.approvals.count)
         let workspace = Resume.workspace(for: topic.map { $0.isPrivate ? "" : $0.project }.flatMap { $0.isEmpty ? nil : $0 } ?? project?.project ?? "")
         var offer: Question?
         if brain.approvals.isEmpty { // else a yes would be for those
@@ -1019,6 +1038,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             keepTalking = !typed && !isSilent
             return true
         }
+    }
+    private var openTasks: [Resume.Topic] {
+        state.tasks.compactMap { job in Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)])) }
     }
     private func wait(for offer: Question, typed: Bool) {
         question = (offer, Date())
@@ -1176,6 +1198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.log.append(Entry(fromUser: true, text: heard))
         show(.thinking, kept.skill.name)
         if let problem = worker.start(kept.skill, values: values, reason: Self.byUser) { return report(problem) }
+        if values.isEmpty { offerRoutine(kept.skill) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in // a long one goes on in the background
             guard let self, self.state.phase == .thinking, self.brain.foreground == nil, !self.isListening, !self.speaker.isSpeaking else { return }
             self.settle(after: 0)
@@ -1226,8 +1249,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func offerSkill(after text: String) {
         guard Forge.isHabit(text) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            self?.announcements.append("By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill.")
+            self?.remark(.init(.habit, "By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill.", until: Date() + 3600))
         }
+    }
+
+    /// Nothing is noted unless the user wants such suggestions.
+    private func offerRoutine(_ skill: Skill) {
+        guard skill.schedule == nil, skill.event == nil, Moments.verdict(.routine, .init()) != .no, let schedule = Forge.routine(skill.id), let text = Moments.routine(skill, schedule) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.remark(.init(.routine, text, until: Date() + 3600)) }
     }
 
     // MARK: Answering
@@ -1399,10 +1428,121 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// News that nobody asked for. It waits until nothing else is being said.
     func tell(_ news: String, isLogged: Bool = true) {
+        aloud[news] = nil
         guard !announcements.contains(news) else { return } // three notes in one reply fail for the same reason
         if isLogged { state.log.append(Entry(fromUser: false, text: news)) }
         announcements.append(news)
         if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil { settle() }
+    }
+
+    // MARK: By itself
+
+    /// What nobody asked for, old and new: `Moments` decides whether it is said now, only shown, kept for later or left out.
+    private func remark(_ new: Moments.Remark, isAgain: Bool = false) {
+        let now = Moments.look(), verdict = Moments.verdict(new.kind, now)
+        guard verdict != .no, !state.held.contains(where: { $0.text == new.text }), !announcements.contains(new.text) else { return }
+        var one = new
+        if one.entry == nil, verdict != .wait || !now.isPrivate { // what waits for the end of a private session isn't part of it
+            let entry = Entry(fromUser: false, text: one.text, isSecret: one.isPrivate ? true : nil, isOutside: one.isPrivate ? true : nil)
+            if one.isPrivate { Talks.leaveOut(entry) }
+            state.log.append(entry)
+            one.entry = entry.id
+        }
+        if one.entry != nil { Moments.last = (one, state.log.last?.id) }
+        if verdict == .wait {
+            state.held.append(one)
+            if !isAgain { DispatchQueue.main.async { [weak self] in self?.triggers.plan() } } // it knows when to try again
+            return
+        }
+        if one.kind.isIdea { Moments.saidAt = Date() }
+        let text = now.isInCall ? one.aloud : one.text // others may see the screen
+        announcements.append(text)
+        aloud[text] = verdict == .show ? "" : one.aloud
+        if !isListening, !isTeaching, !speaker.isSpeaking, brain.foreground == nil { settle() }
+    }
+    /// Tries again with what waits, and says when to look next.
+    private func moment(_ now: Date) -> Date? {
+        let held = state.held.filter { $0.until > now }
+        if !state.held.isEmpty { state.held = [] }
+        held.forEach { remark($0, isAgain: true) }
+        if !state.held.isEmpty { Moments.whenCallEnds { [weak self] in self?.triggers.plan() } }
+        return [Moments.next(now, held: state.held), ahead(now)].compactMap { $0 }.min()
+    }
+    /// Tells of what starts soon, and says when the next one does. The calendar is read once a day and when macOS says that it changed.
+    private func ahead(_ now: Date) -> Date? {
+        guard Moments.wantsEvents else {
+            (calendarStore, coming, readOn) = (nil, [], "")
+            return nil
+        }
+        if readOn != Usage.day(now) {
+            if readOn != "changed" { Activity.add("What is coming up", "Looked in your calendar", "To tell you before an event", level: .personal) }
+            readOn = Usage.day(now)
+            let store = calendarStore ?? EKEventStore(), start = Calendar.current.startOfDay(for: now)
+            calendarStore = store
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let found = Moments.events(start, Calendar.current.date(byAdding: .day, value: 2, to: start)!, in: store)
+                DispatchQueue.main.async {
+                    guard let self, self.calendarStore === store else { return } // switched off meanwhile
+                    self.coming = found
+                    self.triggers.plan()
+                }
+            }
+        }
+        for one in Moments.starting(coming, now) where told.insert("\(one.from) \(one.title)").inserted { remark(Moments.remark(one)) }
+        return [Moments.nextStart(coming, now), Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))].compactMap { $0 }.min()
+    }
+    private func choicesChanged() {
+        guard isReady, choices != Moments.choices else { return }
+        choices = Moments.choices
+        triggers.plan()
+    }
+    private func chose(_ choice: HeldChip.Choice, for one: Moments.Remark) {
+        state.held.removeAll { choice == .seen ? $0.id == one.id : $0.kind == one.kind }
+        if choice == .notNow { Moments.notNow(one.kind) }
+        if choice == .stop { Moments.set(one.kind, isOn: false) }
+    }
+    /// "Set quiet hours from 10 pm to 7 am", and right after a remark "why do you tell me this?", "not now" or "don't tell me that again".
+    private func moments(_ text: String) -> Bool {
+        let last = Moments.last.flatMap { $0.entry == state.log.last?.id ? $0.remark : nil }
+        guard let wish = Moments.wish(in: text, isAfter: last != nil) else { return false }
+        if let last, ["why", "not now", "stop"].contains(wish[0]) {
+            if wish[0] == "why" {
+                _ = answer(text, Moments.why(last.kind))
+                Moments.last?.entry = state.log.last?.id // "then don't tell me that again"
+                return true
+            }
+            guard last.kind.canStop else { return wish[0] == "stop" && answer(text, Moments.why(last.kind)) }
+            chose(wish[0] == "stop" ? .stop : .notNow, for: last)
+            return answer(text, wish[0] == "stop" ? "All right, I won't. You can switch it on again in the settings." : "All right, not today.")
+        }
+        return wish == ["brief"] ? brief(text) : Moments.reply(to: wish).map { answer(text, $0) } ?? false
+    }
+
+    /// The first use of a day, once what the user said has been dealt with.
+    private func used() {
+        DispatchQueue.main.async { [weak self] in
+            if Moments.wantsBriefing() { _ = self?.brief(nil) }
+        }
+    }
+    /// "Brief me", or by itself without a text.
+    private func brief(_ text: String?) -> Bool {
+        let now = Date(), today = Calendar.current.startOfDay(for: now)
+        Settings.store.set(Moments.day(now), forKey: "briefedOn")
+        if let text {
+            fallSilent()
+            show(.thinking, text)
+        }
+        let current = looking, talk = Resume.last(Talks.all.filter { $0.updated < today && $0.updated > today - 7 * 86400 })
+        let open = [talk == nil, state.tasks.isEmpty, brain.approvals.isEmpty].contains(false) ? Resume.text(talk.flatMap { Resume.topic($0) }, isHere: false, project: nil, tasks: openTasks, waiting: brain.approvals.count) : ""
+        let due = Settings.remembers ? Deadlines.text("soon") : "", planned = Moments.planned(now)
+        Moments.gather(now, isAsked: text != nil) { [weak self] events, closed, mail in
+            guard let self, text == nil || self.looking == current else { return } // stopped, or something else was asked
+            let said = Moments.briefing(now, name: Settings.userName, events: events, closed: closed, due: due.hasPrefix("Due") ? due : "", planned: planned, mail: mail, open: open)
+            if events != nil || mail != nil { Activity.add(text ?? "The briefing of the day", events == nil ? "Counted your unread email" : "Looked in your calendar", "", level: .personal) }
+            if let text { _ = self.replied(text, .init(text: said.text, isPrivate: true, isOutside: true), typed: true) }
+            else { self.remark(.init(.briefing, said.text, aloud: said.aloud, until: now + 7200, isPrivate: true)) }
+        }
+        return true
     }
 
     private func report(_ problem: String) {
@@ -1416,8 +1556,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if askForConsent() { return }
         if !rings.isEmpty || !announcements.isEmpty {
             let news = rings.isEmpty ? announcements.removeFirst() : rings.removeFirst()
+            let words = aloud.removeValue(forKey: news) ?? news
             show(.speaking, news)
-            return speaker.say(news)
+            return speaker.say(words.isEmpty ? news : words, isAloud: !words.isEmpty)
         }
         if keepTalking { // the conversation ends when the user stays quiet
             keepTalking = false
@@ -1574,6 +1715,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try resumeCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try momentsCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try briefingCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try aheadCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
         try readingCheck(CommandLine.arguments[i + 1] + "/vision.json")
         selectedCheck()

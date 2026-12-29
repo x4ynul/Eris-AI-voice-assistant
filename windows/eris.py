@@ -1,10 +1,12 @@
 """Eris for Windows. Run with no arguments, or: --self-check, --ask "..." [--typed], --hear speech.wav"""
 import os, random, re, subprocess, sys, tempfile, threading, time, uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, branch, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
+from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
 import provider as ai
@@ -126,7 +128,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, reading, selected, fault, infront, elements, fileindex, manner, branch):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, moments, briefing, ahead, resume, reading, selected, fault, infront, elements, fileindex, manner, branch):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -222,6 +224,7 @@ def main():
             self.shows_skills = False  # the user asked to see them
             self.timeline = None  # what was asked for, to show in the memory window
             self.goal = None  # the entry of the conversation to scroll to
+            self.held = []  # moments.Remark: what Eris wanted to say, but not now
             self.hits = ()  # files that were found
             self.acts, self.talks = activity.acts, talks.everything
 
@@ -252,8 +255,11 @@ def main():
             self.dictated = None
             self.last_answer = ""
             self.announcements = []  # answers that arrived while the user was talking or being answered
+            self.calendar = ahead.Calendar(self.remark, self.post)
+            self.aloud = {}  # what to say for an announcement instead of its text. Empty: nothing
             self.rings = []  # timers that went off; unlike other news, "stop" doesn't drop them
             self.asked = None  # the approval on screen
+            self.tried_at = 0.0  # when it last tried to say what waits
             self.is_stopping = False
             self.looking = 0  # changes when a picture that is still being taken is no longer wanted
             self.last_text = 0.0
@@ -298,8 +304,8 @@ def main():
             box.start()
             permissions.on_change = lambda: self._set("grants", permissions.valid())
             connections.on_change = lambda: self.post(use.tidy)  # it may come from the thread that waits for a server
-            talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
-            memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
+            talks.on_failure = lambda problem: self.post(lambda: self.remark(Remark("trouble", "I couldn't save this conversation. It will be gone when I quit.")))
+            memory.on_failure = lambda problem: self.post(lambda: self.remark(Remark("trouble", problem)))
             talks.on_delete, talks.on_gone = self.brain.forget, kept.forget
             talks.on_change = lambda: self._set("talks", talks.everything)
 
@@ -348,6 +354,8 @@ def main():
             self._check_ai()
             if self.is_skilled:
                 self.triggers.tick()
+                self._try_again()
+                self.calendar.tick()
             fileindex.index.look_again()
 
         def _check_ai(self):
@@ -407,8 +415,8 @@ def main():
         is_skilled = False  # whether what was going on before has been picked up
 
         def _begin_skills(self):
-            forge.on_failure = lambda problem: self.post(lambda: self.tell(problem))
-            chronos.on_failure = lambda problem: self.post(lambda: self.tell(problem))
+            forge.on_failure = lambda problem: self.post(lambda: self.remark(Remark("trouble", problem)))
+            chronos.on_failure = lambda problem: self.post(lambda: self.remark(Remark("trouble", problem)))
 
             def changed():
                 self._set("skills", forge.everything())
@@ -419,12 +427,14 @@ def main():
                 if self.state.phase == "idle" or self.state.phase != "asking" and not self.brain.foreground and not self.speaker.is_speaking:
                     self.ask_for_consent()
             self.brain.on_ask, self.brain.on_draft = asks, self._drafted
-            self.worker.say, self.worker.finished = self.tell, self._skill_finished
+            self.worker.say = lambda news, run: self.remark(Remark("schedule", news)) if run.is_by_itself else self.tell(news)
+            self.worker.finished = self._skill_finished
             self.worker.set_silent = self.set_silent
             self.worker.on_end = lambda run, was_stopped: self.triggers.ended(run.skill.id, was_stopped)
             self.triggers.start = lambda kept, values, reason: self.worker.start(kept.skill, values, reason)
             self.triggers.is_running = lambda id: any(run.skill.id == id for run in self.worker.runs)
-            self.triggers.missed = self.tell
+            self.triggers.missed = lambda news: self.remark(Remark("schedule", news))
+            self.triggers.due = lambda news: self.remark(Remark("reminder", news))
             self.triggers.on_folders = self._watch
             self.folders.directoryChanged.connect(lambda folder: self.triggers.look(skill.where(folder)))
 
@@ -432,7 +442,7 @@ def main():
                 self.is_skilled = True
                 self._set("skills", forge.everything())
                 for news in self.timers.load():
-                    self.tell(news)
+                    self.remark(Remark("timer", news))
                 self.worker.resume()
                 self.triggers.refresh()
                 self.triggers.resume()
@@ -455,9 +465,10 @@ def main():
 
         def _skill_finished(self, run, problem):
             if problem:
-                return self.tell(f"I stopped “{run.skill.name}”: {problem}.")
+                news = f"I stopped “{run.skill.name}”: {problem}."
+                return self.remark(Remark("schedule", news)) if run.is_by_itself or run.is_resumed else self.tell(news)
             if run.is_resumed:
-                return self.tell(f"I was closed in the middle of “{run.skill.name}”, and have finished it now.")
+                return self.remark(Remark("schedule", f"I was closed in the middle of “{run.skill.name}”, and have finished it now."))
             if run.reason != self.BY_USER or run.has_spoken:
                 return
             self._add(Entry(False, f"Done: {run.skill.name}."))
@@ -539,6 +550,9 @@ def main():
                 return True
             return bool(wish) and self._replied(words, timeline.reply(wish, words), typed)
 
+        def _open_tasks(self):
+            return [resume.task(job.prompt, job.in_private) for job in self.state.tasks]
+
         def _resume(self, words, typed):
             """"Where were we?\""""
             if not resume.is_meant(words):
@@ -550,7 +564,7 @@ def main():
                 if resume.is_to_continue(words):
                     return False
             topic, project = talk and resume.topic(talk), resume.project(timeline.events(None, time.time() - 30 * 86400, float("inf")))
-            tasks, waiting = [resume.task(job.prompt, job.in_private) for job in self.state.tasks], len(self.brain.approvals)
+            tasks, waiting = self._open_tasks(), len(self.brain.approvals)
             said, offer = resume.text(topic, is_here, project, tasks, waiting), None
             place = resume.workspace(topic and not topic.is_private and topic.project or project and project.project or "")
             if waiting:
@@ -792,6 +806,8 @@ def main():
             self.show("thinking", name)
             if problem := self.worker.start(kept.skill, values, self.BY_USER):
                 return self.report(problem)
+            if not values:
+                self._offer_routine(kept.skill)
 
             def leave():  # a long one goes on in the background
                 if self.state.phase == "thinking" and not (self.brain.foreground or self.is_listening or self.speaker.is_speaking):
@@ -839,11 +855,18 @@ def main():
                     self.tell(problem)
             self._put(job, f"start these {len(new.steps)} parts", (self.DOUBTFUL if is_doubtful else "") + new.words, answered, level=1)
 
+        def _offer_routine(self, one):
+            """Nothing is noted unless the user wants such suggestions."""
+            if one.schedule or one.event or moments.decide("routine", set()) == "no":
+                return
+            if (schedule := forge.routine(one.id)) and (text := ahead.suggestion(one, schedule)):
+                QTimer.singleShot(1000, lambda: self.remark(Remark("routine", text, until=datetime.now() + timedelta(hours=1))))
+
         def _offer_skill(self, words):
             """After the same request for the third time."""
             if forge.is_habit(words):
-                QTimer.singleShot(1000, lambda: self.announcements.append(
-                    "By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill."))
+                QTimer.singleShot(1000, lambda: self.remark(Remark(
+                    "habit", "By the way, that's the third time you've asked for this. Say “remember how you did that”, and I'll make it a skill.", until=datetime.now() + timedelta(hours=1))))
 
         def begin(self):
             """The first-launch questions have been answered."""
@@ -1218,6 +1241,8 @@ def main():
             if self.was_called:
                 words = wakeword.corrected(words)
             activity.reached("transcript")
+            if words:
+                self._used()
             if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.asking and not self.is_silent:
                 self._answer_call()
             elif not words:
@@ -1231,7 +1256,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._connections(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._moments(words) or self._connections(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -1260,7 +1285,8 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
+            self._used()
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._moments(words) or self._connections(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
                     or self.front.asked(words, typed=True) or self._touch(words, typed=True) or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1400,6 +1426,8 @@ def main():
             return True
 
         def _ring(self, timer):
+            if moments.decide("timer", set()) != "say":
+                return
             for i in range(3):
                 QTimer.singleShot(i * 1000, qt.beep)
             news = f"Your {timer} is up."
@@ -1654,9 +1682,109 @@ def main():
             """News that nobody asked for. It waits until nothing else is being said."""
             if is_logged:
                 self._add(Entry(False, news))
+            self.aloud.pop(news, None)
             self.announcements.append(news)
             if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
                 self.settle()
+
+        # By itself
+
+        def remark(self, one, is_again=False):
+            """What nobody asked for, old and new: moments decides whether it is said now, only shown, kept for later or left out."""
+            now = moments.look()
+            verdict = moments.decide(one.kind, now)
+            if verdict == "no" or one.text in [other.text for other in self.state.held] or one.text in self.announcements:
+                return
+            if not one.is_logged and not (verdict == "wait" and "private" in now):  # what waits for the end of a private session isn't part of it
+                entry = Entry(False, one.text, is_secret=one.is_private, is_outside=one.is_private)
+                if one.is_private:
+                    talks.leave_out(entry)
+                self._add(entry)
+                one.is_logged = True
+            if one.is_logged:
+                moments.last = one, self.state.log[-1].id if self.state.log else None
+            if verdict == "wait":
+                self._set("held", self.state.held + [one])
+                return
+            if one.kind in moments.IDEAS:
+                moments.said_at = time.monotonic()
+            shown = one.aloud if "call" in now else one.text  # others may see the screen
+            self.announcements.append(shown)
+            self.aloud[shown] = "" if verdict == "show" else one.aloud
+            if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
+                self.settle()
+
+        def _try_again(self):
+            """With what waits. Windows doesn't report the end of a call, so while something waits, this looks every five seconds."""
+            if not self.state.held or time.monotonic() - self.tried_at < 5:
+                return
+            self.tried_at, now = time.monotonic(), moments.look()
+            ready = [one for one in self.state.held if one.until <= datetime.now() or moments.decide(one.kind, now) != "wait"]
+            if ready:
+                self._set("held", [one for one in self.state.held if one not in ready])
+            for one in ready:
+                if one.until > datetime.now():
+                    self.remark(one)
+
+        def chose(self, choice, one):
+            """About something that waits: "seen", "not now" or "stop"."""
+            self._set("held", [other for other in self.state.held if (other is not one if choice == "seen" else other.kind != one.kind)])
+            if choice == "not now":
+                moments.not_now(one.kind)
+            elif choice == "stop":
+                moments.turn(one.kind, False)
+
+        def _moments(self, words):
+            """"Set quiet hours from 10 pm to 7 am", and right after a remark "why do you tell me this?", "not now" or "don't tell me that again"."""
+            last = moments.last[0] if moments.last and self.state.log and moments.last[1] == self.state.log[-1].id else None
+            wish = moments.wish(words, is_after=last is not None)
+            if not wish:
+                return False
+            if wish == ("why",):
+                self._reply(words, moments.why(last.kind))
+                moments.last = last, self.state.log[-1].id  # "then don't tell me that again"
+                return True
+            if wish in (("not now",), ("stop",)):
+                if not moments.can_stop(last.kind):
+                    return wish == ("stop",) and self._reply(words, moments.why(last.kind))
+                self.chose(wish[0], last)
+                return self._reply(words, "All right, I won't. You can switch it on again in the settings." if wish == ("stop",) else "All right, not today.")
+            if wish == ("brief",):
+                return self._brief(words)
+            answer = moments.reply(wish)
+            return bool(answer) and self._reply(words, answer)
+
+        def _used(self):
+            """The first use of a day, once what the user said has been dealt with."""
+            QTimer.singleShot(0, lambda: briefing.is_wanted() and self._brief(None))
+            self.calendar.used()
+
+        def _brief(self, words):
+            """"Brief me", or by itself without words."""
+            now = datetime.now()
+            today = datetime.combine(now.date(), datetime.min.time()).timestamp()
+            settings.put("briefedOn", moments.day(now))
+            if words:
+                self._fall_silent()
+                self.show("thinking", words)
+            turn, tasks, waiting = self.looking, self._open_tasks(), len(self.brain.approvals)
+            talk = resume.last([one for one in talks.everything if today - 7 * 86400 < one.updated < today])
+            left = resume.text(talk and resume.topic(talk), False, None, tasks, waiting) if talk or tasks or waiting else ""
+            due = summary.due("soon") if settings.get("remember") else ""
+            planned = briefing.planned(now)
+
+            def done(events, why, mail):
+                if words and self.looking != turn:
+                    return  # stopped, or something else was asked
+                text, aloud = briefing.of(now, settings.get("userName").strip(), events, why, due if due.startswith("Due") else "", planned, mail, left)
+                if events is not None or mail is not None:
+                    activity.add(words or "The briefing of the day", "Counted your unread email" if events is None else "Looked in your calendar", "", level=3)
+                if words:
+                    self._replied(words, timeline.Reply(text, is_private=True, is_outside=True), typed=True)
+                else:
+                    self.remark(Remark("briefing", text, aloud, now + timedelta(hours=2), is_private=True))
+            briefing.gather(now, bool(words), done, self.post)
+            return True
 
         def report(self, problem):
             self.keep_talking = False
@@ -1669,8 +1797,9 @@ def main():
                 return
             if self.rings or self.announcements:
                 news = (self.rings or self.announcements).pop(0)
+                said = self.aloud.pop(news, news)
                 self.show("speaking", news)
-                return self.speaker.say(news)
+                return self.speaker.say(said or news, is_aloud=bool(said))
             if self.keep_talking:  # the conversation ends when the user stays quiet
                 self.keep_talking = False
                 return self.listen(hands_free=True)
@@ -1836,6 +1965,9 @@ if __name__ == "__main__":
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
+            moments.check_shared(shared / "presence.json")
+            briefing.check_shared(shared / "presence.json")
+            ahead.check_shared(shared / "presence.json")
             takeback.check_shared(shared / "chronos.json")
             timeline.check_shared(shared / "chronos.json")
             summary.check_shared(shared / "chronos.json")

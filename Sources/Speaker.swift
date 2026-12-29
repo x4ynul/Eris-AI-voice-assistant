@@ -48,7 +48,7 @@ final class Speaker {
     }
 
     /// `isKept` is for short words she says often. Their sound is kept on disk, so they come at once, even while the voice is still loading.
-    func say(_ text: String, isKept: Bool = false) {
+    func say(_ text: String, isKept: Bool = false, isAloud: Bool = true) {
         let wasSpeaking = isSpeaking, shown = text, text = Pronunciation.applied(to: text) // the microphone hears it as it sounds
         saying += " " + text
         defer { if !wasSpeaking { onStart() } }
@@ -59,10 +59,10 @@ final class Speaker {
             if let sound = try? Data(contentsOf: file), Self.isSound(sound), play(sound) { return warm() }
             if !PrivateSession.isOn { recording = (file, Data()) }
         }
-        if !Settings.silentMode { warm() }
+        if isAloud, !Settings.silentMode { warm() }
         // Languages without spaces have about two letters to a word.
         unheardWords += max(shown.split(separator: " ").count, other != nil || isSpeakable(shown) ? 0 : shown.count / 2)
-        guard canSay, !Settings.silentMode else { return leaveOnScreen() }
+        guard isAloud, canSay, !Settings.silentMode else { return leaveOnScreen() }
         utterances += 1
         send(["gen": generation, "text": text.filter { !"*`#".contains($0) },
               "voice": other?.voice ?? Settings.voice, "pace": Settings.speed, "language": other?.language ?? ""])

@@ -41,7 +41,8 @@ enum Settings {
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "microphone": "", "microphoneName": "", "language": "", "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false, "showChat": true, "showSettings": false,
+        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false,
+        "proactive": Moments.Level.off.rawValue, "quietFrom": "", "quietTo": "", "mutedKinds": [String](), "notNow": [String: String](), "briefMorning": false, "briefMail": false, "briefedOn": "", "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
     ]
     static let store: UserDefaults = {
@@ -87,6 +88,10 @@ enum Settings {
     static var keepsTalks: Bool { savesTalks && !PrivateSession.isOn }
     static var suggestsSkills: Bool { store.bool(forKey: "suggestSkills") }
     static var remindsDeadlines: Bool { store.bool(forKey: "remindDeadlines") }
+    /// How much Eris may say without being asked, and when it may not speak then: "22:00", or empty.
+    static var proactive: Moments.Level { Moments.Level(rawValue: string("proactive")) ?? .off }
+    static var quietFrom: String { string("quietFrom") }
+    static var quietTo: String { string("quietTo") }
     static var readsCalendar: Bool { store.bool(forKey: "readCalendar") }
     static var readsMail: Bool { store.bool(forKey: "readMail") }
     static var effort: String { string("effort") }

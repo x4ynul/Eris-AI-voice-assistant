@@ -40,6 +40,7 @@ final class OrbState: ObservableObject {
     @Published var update: String? // a newer version
     @Published var problem: (title: String, command: String?)? // with the AI in use
     @Published var notes: [Note] = [] // the long-term memory
+    @Published var held: [Moments.Remark] = [] // what Eris wanted to say, but not now
     @Published var skills: [Forge.Kept] = []
     @Published var showsSkills = false
     @Published var timeline: Timeline.Look? // what was asked for, to show in the memory window

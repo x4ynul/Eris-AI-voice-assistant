@@ -68,5 +68,171 @@
       "Try the budget another way",
       "Go back to our discussion about the budget"
     ]
-  }
+  },
+  "moments": {
+    "wishes": [
+      ["Brief me", ["brief"]],
+      ["Eris, give me my morning briefing, please", ["brief"]],
+      ["What's my briefing for today?", ["brief"]],
+      ["Good morning, brief me on my day", ["brief"]],
+      ["Set quiet hours from 10 pm to 7 am", ["quiet", "22:00", "07:00"]],
+      ["Set my quiet hours to 10:30 pm until 6:45 a.m.", ["quiet", "22:30", "06:45"]],
+      ["Quiet hours from 10 to 7", ["quiet", "22:00", "07:00"]],
+      ["Quiet hours from 9 to 5 pm", ["quiet", "09:00", "17:00"]],
+      ["Be quiet between 22:00 and 07:00 every day", ["quiet", "22:00", "07:00"]],
+      ["Quiet hours from noon to 2 pm", ["quiet", "12:00", "14:00"]],
+      ["Turn on quiet hours", ["quiet", "22:00", "07:00"]],
+      ["Turn off quiet hours", ["quiet off"]],
+      ["No more quiet hours", ["quiet off"]],
+      ["When are my quiet hours?", ["quiet when"]],
+      ["Don't say anything by yourself", ["level", "off"]],
+      ["Only speak when I ask", ["level", "off"]],
+      ["Only tell me what's important", ["level", "important"]],
+      ["Be proactive", ["level", "important"]],
+      ["Be more proactive", ["level", "more"]]
+    ],
+    "after": [
+      ["Why do you tell me this?", ["why"]],
+      ["Eris, why are you telling me that?", ["why"]],
+      ["Why did you say that?", ["why"]],
+      ["Not now", ["not now"]],
+      ["Not today, please", ["not now"]],
+      ["Maybe later", ["not now"]],
+      ["Don't tell me that again", ["stop"]],
+      ["Stop telling me this", ["stop"]],
+      ["Don't remind me of that anymore", ["stop"]]
+    ],
+    "none": [
+      "Brief me on the Miller contract",
+      "Write a briefing for the board",
+      "What is a briefing?",
+      "Give me a briefing on quantum computing",
+      "Every weekday at 7, brief me",
+      "What are the quiet hours of the library?",
+      "My quiet hours were from 10 to 7 last year",
+      "How long are quiet hours from 10 to 7?",
+      "Set quiet hours in the contract",
+      "Quiet hours from 25 to 7",
+      "Be quiet",
+      "Why do you say that the earth is round?",
+      "Why did you tell me to restart it?",
+      "Not now, Tom, I'm on the phone",
+      "Stop telling me lies",
+      "Don't tell me that you forgot it",
+      "What does proactive mean?",
+      "Write a more proactive email",
+      "Tell me what's important in this file",
+      "Only tell me what's important in this email"
+    ],
+    "quiet": [
+      ["22:00", "07:00", "2027-01-04T23:00", "yes"],
+      ["22:00", "07:00", "2027-01-04T06:59", "yes"],
+      ["22:00", "07:00", "2027-01-04T07:00", "no"],
+      ["22:00", "07:00", "2027-01-04T22:00", "yes"],
+      ["12:00", "14:00", "2027-01-04T13:00", "yes"],
+      ["12:00", "14:00", "2027-01-04T23:00", "no"],
+      ["08:00", "08:00", "2027-01-04T08:00", "no"],
+      ["", "", "2027-01-04T23:00", "no"],
+      ["9", "x", "2027-01-04T23:00", "no"]
+    ],
+    "verdicts": [
+      ["timer", "off", "", "say"],
+      ["timer", "off", "quiet locked call private silent", "say"],
+      ["reminder", "off", "", "say"],
+      ["reminder", "off", "recent", "say"],
+      ["reminder", "off", "silent", "show"],
+      ["reminder", "off", "quiet", "show"],
+      ["reminder", "off", "call", "show"],
+      ["reminder", "off", "locked", "wait"],
+      ["reminder", "more", "off", "no"],
+      ["schedule", "off", "", "say"],
+      ["schedule", "off", "off", "say"],
+      ["schedule", "off", "quiet", "show"],
+      ["schedule", "off", "locked quiet", "wait"],
+      ["trouble", "off", "", "say"],
+      ["trouble", "off", "private", "show"],
+      ["trouble", "off", "call", "show"],
+      ["habit", "off", "", "say"],
+      ["habit", "off", "off", "no"],
+      ["habit", "off", "recent", "wait"],
+      ["meeting", "off", "", "no"],
+      ["meeting", "important", "", "say"],
+      ["meeting", "important", "off", "no"],
+      ["meeting", "important", "recent", "show"],
+      ["meeting", "important", "call", "show"],
+      ["meeting", "important", "quiet", "show"],
+      ["meeting", "important", "silent", "show"],
+      ["meeting", "important", "private", "wait"],
+      ["meeting", "important", "locked", "wait"],
+      ["briefing", "off", "", "no"],
+      ["briefing", "important", "", "say"],
+      ["briefing", "important", "silent", "show"],
+      ["briefing", "important", "quiet", "wait"],
+      ["briefing", "more", "call", "wait"],
+      ["briefing", "more", "recent", "wait"],
+      ["routine", "important", "", "no"],
+      ["routine", "more", "", "say"],
+      ["routine", "more", "locked", "wait"],
+      ["routine", "more", "off", "no"]
+    ]
+  },
+  "briefings": [
+    {
+      "now": "2027-01-04T08:00", "name": "Sam",
+      "events": [
+        ["Stand-up", "2027-01-04T07:00", "2027-01-04T07:30", "", ""],
+        ["Dentist", "2027-01-04T14:00", "2027-01-04T15:00", "", "12 High Street"],
+        ["Holiday", "2027-01-04T00:00", "2027-01-05T00:00", "all day", ""],
+        ["Call\nwith Anna", "2027-01-04T09:30", "2027-01-04T10:00", "", "https://example.com/room"]
+      ],
+      "due": "Due in the next seven days: Rent tomorrow.", "planned": ["“Water the plants” at 18:00"], "mail": 3, "open": "Last time, on Friday, it was “Plan the podcast”.",
+      "text": "Good morning, Sam. It's Monday, 4 January. In your calendar: all day “Holiday”; 09:30 “Call with Anna”, online; 14:00 “Dentist”, 12 High Street. Due in the next seven days: Rent tomorrow. Planned for today: “Water the plants” at 18:00. You have 3 unread emails. Last time, on Friday, it was “Plan the podcast”.",
+      "aloud": "Good morning, Sam. You have 3 events today, something that is due soon, 1 skill that starts later and 3 unread emails. Say “brief me” to hear all of it."
+    },
+    {
+      "now": "2027-01-04T14:30", "name": "",
+      "events": [
+        ["Stand-up", "2027-01-04T07:00", "2027-01-04T07:30", "", ""],
+        ["Dentist", "2027-01-04T14:00", "2027-01-04T15:00", "", "12 High Street"],
+        ["Holiday", "2027-01-04T00:00", "2027-01-05T00:00", "all day", ""],
+        ["Call\nwith Anna", "2027-01-04T09:30", "2027-01-04T10:00", "", "https://example.com/room"]
+      ],
+      "due": "", "planned": [], "mail": 30, "open": "",
+      "text": "Good afternoon. It's Monday, 4 January. In your calendar: all day “Holiday”; until 15:00 “Dentist”, 12 High Street. You have at least 30 unread emails.",
+      "aloud": "Good afternoon. You have 2 events today and at least 30 unread emails. Say “brief me” to hear all of it."
+    },
+    {
+      "now": "2027-01-04T15:00", "name": "", "events": [], "due": "", "planned": [], "mail": null, "open": "",
+      "text": "Good afternoon. It's Monday, 4 January. Nothing more is in your calendar today.",
+      "aloud": "Good afternoon. I know of nothing that is planned today."
+    },
+    {
+      "now": "2027-01-04T20:00", "name": "", "events": null, "due": "", "planned": [], "mail": 1, "open": "",
+      "text": "Good evening. It's Monday, 4 January. I don't look in your calendar, because that is switched off. You have 1 unread email.",
+      "aloud": "Good evening. You have 1 unread email. Say “brief me” to hear all of it."
+    }
+  ],
+  "meetings": {
+    "events": [
+      ["Stand-up", "2027-01-04T07:00", "2027-01-04T07:30", "", ""],
+      ["Dentist", "2027-01-04T14:00", "2027-01-04T15:00", "", "12 High Street"],
+      ["Holiday", "2027-01-04T00:00", "2027-01-05T00:00", "all day", ""],
+      ["Call\nwith Anna", "2027-01-04T09:30", "2027-01-04T10:00", "", "https://example.com/room"]
+    ],
+    "cases": [
+      ["2027-01-04T07:00", "", "2027-01-04T09:20"],
+      ["2027-01-04T09:20", "“Call with Anna” starts at 09:30. It is online.", "2027-01-04T13:50"],
+      ["2027-01-04T13:49", "", "2027-01-04T13:50"],
+      ["2027-01-04T13:50", "“Dentist” starts at 14:00. 12 High Street.", ""],
+      ["2027-01-04T13:59", "“Dentist” starts at 14:00. 12 High Street.", ""],
+      ["2027-01-04T14:00", "", ""]
+    ]
+  },
+  "routines": [
+    [["2027-01-04T08:02", "2027-01-05T07:58", "2027-01-06T08:03"], "weekday 08:00"],
+    [["2027-01-02T10:12", "2027-01-04T10:20", "2027-01-05T10:16"], "day 10:15"],
+    [["2027-01-04T08:02", "2027-01-04T08:03", "2027-01-04T08:04", "2027-01-05T08:00"], ""],
+    [["2027-01-04T08:00", "2027-01-05T12:00", "2027-01-06T18:00"], ""],
+    [["2027-01-04T08:00", "2027-01-05T08:00", "2027-01-25T08:00"], ""]
+  ]
 }

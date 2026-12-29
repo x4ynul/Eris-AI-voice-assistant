@@ -53,7 +53,7 @@ class Speaker:
         if self._process and self._process.poll() is None and (is_unused or is_stuck):
             self._process.kill()
 
-    def say(self, text, is_kept=False):
+    def say(self, text, is_kept=False, is_aloud=True):
         """is_kept is for short words said often. Their sound is kept on disk, so they come at once, even while the voice is still loading."""
         was_speaking, self.is_speaking = self.is_speaking, True
         text = pronunciation.applied(text)  # the microphone hears it as it sounds
@@ -77,8 +77,9 @@ class Speaker:
             self._recording = None if privacy.is_on else (file, [])
         if settings.get("silentMode"):
             return self._leave_on_screen(text, 900)
-        self.warm()
-        if not is_speakable(text):
+        if is_aloud:
+            self.warm()
+        if not is_aloud or not is_speakable(text):
             return self._leave_on_screen(text, 40)
         self._send(text=re.sub(r"[*`#]", "", text), voice=voices.chosen(), pace=manner.speed())
 
