@@ -995,7 +995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Stops speaking and listening, because something was typed.
     private func fallSilent() {
         looking += 1
-        dictated = nil
+        (dictated, state.timeline) = (nil, nil)
         cutShort()
         if isTeaching {
             stopTeaching()
