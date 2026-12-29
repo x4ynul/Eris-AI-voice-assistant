@@ -253,3 +253,15 @@ def check():
             print("volume:", speakers.level(), "playing:", speakers.is_playing())
     except OSError as problem:
         print("no speakers here:", problem)
+
+
+class _LastInput(ctypes.Structure):
+    _fields_ = [("size", c_uint), ("at", c_uint)]
+
+
+def untouched():
+    """Seconds since the last key or movement of the mouse."""
+    last = _LastInput(ctypes.sizeof(_LastInput))
+    if not hasattr(ctypes, "windll") or not ctypes.windll.user32.GetLastInputInfo(byref(last)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - last.at) & 0xFFFFFFFF) / 1000

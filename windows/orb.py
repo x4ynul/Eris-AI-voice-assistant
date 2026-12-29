@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFo
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
-import log, settings
+import log, settings, win
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
@@ -118,7 +118,9 @@ class Orb(QOpenGLWidget):
         if self.window().isMinimized():
             return
         # The main window can stay open for hours, so idle at half the frame rate.
-        self._timer.setInterval((33 if self.always_shown and self.state.phase == "idle" else 16) * (2 if settings.get("mode") == "eco" else 1))
+        is_calm = self.always_shown and self.state.phase == "idle"
+        # Nobody is there to see it after two minutes without mouse and keys.
+        self._timer.setInterval(200 if is_calm and win.untouched() > 120 else (33 if is_calm else 16) * (2 if settings.get("mode") == "eco" else 1))
         self._advance(min(self._clock.restart() / 1000, 0.05))
         self.update()
 
