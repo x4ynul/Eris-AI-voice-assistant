@@ -192,7 +192,7 @@ struct PrivacyPage: View {
             }
         } message: { Text("This can't be undone.") }
         card {
-            Text("Excluded apps").accessibilityAddTraits(.isHeader)
+            Text("Excluded apps").accessibilityAddTraits(.isHeader).id("Excluded apps")
             ForEach(Excluded.all.sorted { $0.value.localizedCompare($1.value) == .orderedAscending }, id: \.key) { id, name in
                 row(name) { Chip(title: "Remove") { Excluded.set(Excluded.all.filter { $0.key != id }) }.accessibilityLabel("Remove \(name)") }
             }
@@ -230,6 +230,7 @@ struct PrivacyPage: View {
             Spacer(minLength: 8)
             control().labelsHidden().fixedSize()
         }
+        .id(title)
     }
     private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true) }
 }

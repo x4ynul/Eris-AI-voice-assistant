@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, palette, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -1996,6 +1996,7 @@ if __name__ == "__main__":
             pronunciation.check_shared(shared / "presence.json")
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
+            palette.check_shared(shared / "interface.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

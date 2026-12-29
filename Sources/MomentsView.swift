@@ -53,6 +53,7 @@ struct MomentsSettings: View {
             Text("Speak up by itself").accessibilityHidden(true)
             Segments(title: "Speak up by itself", options: [("Off", .off), ("Important", .important), ("More", .more)], selection: $level)
         }
+        .id("Speak up by itself")
         switch level {
         case .off: note("By itself, \(Settings.assistantName) only tells you about timers, reminders and schedules that you set.")
         case .important: note("At most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked.")
@@ -91,6 +92,7 @@ struct MomentsSettings: View {
             Spacer(minLength: 8)
             control().labelsHidden().fixedSize()
         }
+        .id(title)
     }
     private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }

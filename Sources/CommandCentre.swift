@@ -48,6 +48,10 @@ struct CommandCentre: View {
                 }
                 .padding(.horizontal, 14).padding(.bottom, 14).padding(.top, 50)
                 .overlay(alignment: .top) { header }
+                .accessibilityHidden(state.showsPalette)
+                .overlay { if state.showsPalette { palette.transition(.opacity) } }
+                .animation(.smooth(duration: 0.15), value: state.showsPalette)
+                .background { Button("Find") { state.showsPalette.toggle() }.keyboardShortcut("k").opacity(0).accessibilityHidden(true) }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
                 .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote, state.phase != .speaking || state.timeline == nil { (showMemory, showActivity, state.showsSkills) = (false, false, false) } } // back to the orb for the answer
@@ -64,11 +68,33 @@ struct CommandCentre: View {
         .background(Backdrop(color: state.phase.color, isAwake: state.phase != .idle))
         .frame(minWidth: 960, minHeight: 640)
         .background {
-            if state.phase != .idle { Button("Stop", action: actions.stop).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
+            if state.phase != .idle, !state.showsPalette { Button("Stop", action: actions.stop).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         }
         .ignoresSafeArea()
         .tint(accent)
         .preferredColorScheme(.dark)
+    }
+
+    private var palette: some View {
+        PaletteView(items: Palette.items(skills: state.skills, places: Workspaces.all().map(\.name), talks: state.talks, isPrivate: state.isPrivate, isSilent: silentMode, losesTalk: !Settings.keepsTalks && !state.log.isEmpty)) {
+            state.showsPalette = false
+            go($0.go)
+        } close: { state.showsPalette = false }
+    }
+    /// The same ways as the buttons and the text box.
+    private func go(_ target: Palette.Go) {
+        switch target {
+        case .page("Conversation"): showChat = true
+        case .page("Settings"): showSettings = true
+        case .page(let name): (showMemory, showActivity, state.showsSkills) = (name == "Memory", name == "Activity", name == "Skills")
+        case .setting(let page, let row): (showSettings, state.setting) = (true, (page, row))
+        case .say(let text): _ = actions.send(text)
+        case .skill(let id): if let one = state.skills.first(where: { $0.id == id }) { actions.run(one) }
+        case .talk(let id): if let one = state.talks.first(where: { $0.id == id }) { (showChat, _) = (true, actions.open(one)) }
+        case .newTalk: actions.newConversation()
+        case .beginPrivate: actions.setPrivate(true)
+        case .silent: silentMode.toggle()
+        }
     }
 
     private func slide(from edge: Edge) -> AnyTransition {
@@ -84,6 +110,7 @@ struct CommandCentre: View {
             }
             if !state.held.isEmpty { HeldChip(held: state.held, choose: actions.held) }
             if let update = state.update { Chip(title: "Update to \(update)…", symbol: "arrow.down.circle", action: Updates.install).help("Opens Terminal and installs it. Eris restarts.") }
+            toggle("Find", "magnifyingglass", $state.showsPalette, help: "Find anything: ⌘K")
             toggle("Private session", state.isPrivate ? "eye.slash.fill" : "eye.slash", Binding { state.isPrivate } set: { actions.setPrivate($0) },
                    help: state.isPrivate ? "End the private session" : "Private session: a new conversation that leaves nothing on this Mac")
             toggle("Silent mode", "rectangle.topthird.inset.filled", $silentMode, help: silentMode ? "Leave silent mode" : "Silent mode: answers as text at the top of the screen, and a button that is always there")

@@ -1743,6 +1743,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         languageCheck()
         try mannerCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try branchCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try paletteCheck(CommandLine.arguments[i + 1] + "/interface.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

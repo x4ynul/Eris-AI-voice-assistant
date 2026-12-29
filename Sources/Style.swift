@@ -84,7 +84,7 @@ struct Segments<Value: Hashable>: View {
                         .font(.system(size: 11.5, weight: isChosen ? .semibold : .regular))
                         .foregroundStyle(.white.opacity(isChosen ? 1 : 0.62))
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .fixedSize(horizontal: isTight, vertical: false).padding(.horizontal, isTight ? 7 : 0)
+                        .fixedSize(horizontal: isTight, vertical: false).padding(.horizontal, isTight ? 4.5 : 0)
                         .frame(maxWidth: isTight ? nil : .infinity).padding(.vertical, 6)
                         .background {
                             if isChosen {

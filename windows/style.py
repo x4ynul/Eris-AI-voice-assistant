@@ -101,6 +101,9 @@ def draw_icon(p, name, area, color):
     elif name == "clock":
         p.drawEllipse(QPointF(10, 10), 7, 7)
         line((10, 5.8), (10, 10), (13, 11.8))
+    elif name == "search":
+        p.drawEllipse(QPointF(8.8, 8.8), 5, 5)
+        line((12.5, 12.5), (16.5, 16.5))
     elif name == "list":
         for y in (5, 10, 15):
             line((3.5, y), (3.6, y))

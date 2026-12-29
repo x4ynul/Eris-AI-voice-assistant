@@ -1,0 +1,27 @@
+{
+  "reach": {
+    "pages": ["Orb", "Activity", "Skills", "Memory", "Conversation", "Settings"],
+    "settings": [["Name", "Voice"], ["Calls you", "Voice"], ["Start at login", "Voice"], ["Look for updates", "Voice"], ["Mode", "Voice"], ["Manner", "Voice"], ["Voice", "Voice"], ["Pace", "Voice"], ["Pronunciation", "Voice"],
+      ["Size", "Orb"], ["Colour", "Orb"], ["Position", "Orb"], ["Which AI", "AI"], ["Thinking", "AI"], ["If it can't answer", "AI"], ["Compare your AIs", "AI"], ["Read my calendar", "AI"], ["Read my email", "AI"],
+      ["Remember things", "AI"], ["Keep private things here", "AI"], ["Remind me of dates", "AI"], ["Wake word", "Listening"], ["Microphone", "Listening"], ["Silent mode", "Listening"], ["Speak up by itself", "Listening"],
+      ["Quiet hours", "Listening"], ["Keep talking", "Listening"], ["Advanced", "Listening"], ["Stop everything", "Listening"], ["Connections", "Connections"], ["Private session", "Privacy"], ["Save conversations", "Privacy"], ["Excluded apps", "Privacy"]],
+    "sentences": ["Brief me", "What did I do today?", "What is due soon?", "Where did we leave off?"],
+    "items": [["Read my calendar", "events"], ["Calls you", "my name"], ["Name", "rename"], ["Café plan", ""], ["If it can't answer", "backup"], ["Quiet hours", "night"], ["The quiet name", ""]],
+    "find": [
+      {"type": "name", "titles": ["Name", "The quiet name", "Calls you"]},
+      {"type": "QUIET", "titles": ["Quiet hours", "The quiet name"]},
+      {"type": "cafe", "titles": ["Café plan"]},
+      {"type": "cal", "titles": ["Calls you", "Read my calendar"]},
+      {"type": "my cal", "titles": ["Read my calendar", "Calls you"]},
+      {"type": "hours quiet", "titles": ["Quiet hours"]},
+      {"type": "cant answer", "titles": ["If it can't answer"]},
+      {"type": "can’t", "titles": ["If it can't answer"]},
+      {"type": "backup", "titles": ["If it can't answer"]},
+      {"type": "alendar", "titles": []},
+      {"type": "delete everything now", "titles": []},
+      {"type": "?!", "titles": []},
+      {"type": "  ", "titles": []}
+    ],
+    "line": {"One\n two\tthree ": "One two three", "a\u202egnp.exe": "a gnp.exe", "**Bold** [x](http://y)": "**Bold** [x](http://y)"}
+  }
+}
