@@ -235,6 +235,19 @@ enum Use {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
+    /// The words of a command as the user typed them. Quotes hold words together and nothing else means anything, so there is no shell to trick. Nil if a quote has no partner.
+    static func split(_ command: String) -> [String]? {
+        var words: [String] = [], word: String?, quote: Character?
+        for sign in command {
+            if let open = quote { if sign == open { quote = nil } else { word = (word ?? "") + String(sign) } }
+            else if sign == "\"" || sign == "'" { (quote, word) = (sign, word ?? "") }
+            else if sign.isWhitespace { word.map { words.append($0) }; word = nil }
+            else { word = (word ?? "") + String(sign) }
+        }
+        word.map { words.append($0) }
+        return quote == nil ? words : nil
+    }
+
     // MARK: Sentences
 
     enum Ask: Equatable { case list, tools(String), disconnect(String) }
@@ -311,6 +324,7 @@ func useCheck(_ file: String) throws {
     precondition(Memory.visible("Hi. <use>{\"tool\":") == "Hi. " && Memory.visible("Hi. <us") == "Hi. " && Memory.visible("<use>{}</use>", isComplete: true).isEmpty && Memory.visible("Use <b>this</b>") == "Use <b>this</b>")
     for (key, isRight) in [("serious", true), ("not serious", false)] { for one in cases[key] as! [[String: Any]] { precondition(Use.isSerious(tool(one)) == isRight, "\(one)") } }
     for (key, isRight) in [("harmless", true), ("not harmless", false)] { for one in cases[key] as! [[String: Any]] { precondition(Use.isHarmless(tool(one), in: "Notion") == isRight, "\(one)") } }
+    for one in cases["commands"] as! [[Any]] { precondition(Use.split(one[0] as! String) == one[1] as? [String], "\(one)") }
     for (text, wanted) in cases["asks"] as! [String: String] {
         let ask = Use.ask(in: text, names: all.map(\.name))
         let found = switch ask { case nil: ""; case .list?: "list"; case .tools(let name)?: "tools \(name)"; case .disconnect(let name)?: "disconnect \(name)" }

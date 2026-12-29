@@ -134,6 +134,15 @@
    {"name": "run_search"},
    {"name": "get_password"}
   ],
+  "commands": [
+   ["notes --read  all", ["notes", "--read", "all"]],
+   ["\"C:\\Program Files\\a.exe\" -x", ["C:\\Program Files\\a.exe", "-x"]],
+   ["a 'b c'd \"\"", ["a", "b cd", ""]],
+   ["a; rm $HOME | b && c", ["a;", "rm", "$HOME", "|", "b", "&&", "c"]],
+   ["a \"b", null],
+   ["it's", null],
+   ["  ", []]
+  ],
   "asks": {
    "Which connections do I have?": "list",
    "Eris, show me my connections": "list",

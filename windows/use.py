@@ -321,6 +321,21 @@ def tidy():
     on_change()
 
 
+def split(command):
+    """The words of a command as the user typed them. Quotes hold words together and nothing else means anything, so there is no shell to trick. None if a quote has no partner."""
+    words, word, quote = [], None, ""
+    for sign in command:
+        if quote:
+            quote, word = ("", word) if sign == quote else (quote, word + sign)
+        elif sign in "\"'":
+            quote, word = sign, word or ""
+        elif sign.isspace():
+            words, word = words + ([] if word is None else [word]), None
+        else:
+            word = (word or "") + sign
+    return None if quote else words + ([] if word is None else [word])
+
+
 # Sentences
 
 _LIST = re.compile(r"(?:which|what) connections (?:do i have|do you have|have i got|are there|are (?:on|connected|set up))|(?:show|list|tell)(?: me)? (?:all )?(?:my |the )?connections|what are (?:all )?my connections|what (?:are you|is eris) connected to")
@@ -402,6 +417,8 @@ def check_shared(file):
         for key, is_right in (("harmless", True), ("not harmless", False)):
             for one in cases[key]:
                 assert is_harmless(tool(one), "Notion") == is_right, one
+        for command, wanted in cases["commands"]:
+            assert split(command) == wanted, (command, split(command))
         for text, wanted in cases["asks"].items():
             assert " ".join(ask(text, [one.name for one in every]) or ()).strip() == wanted, (text, ask(text, [one.name for one in every]))
 

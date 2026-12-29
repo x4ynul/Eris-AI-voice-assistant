@@ -5,7 +5,7 @@ import SwiftUI
 
 struct SettingsPanel: View {
     private enum Page: String, CaseIterable {
-        case voice = "Voice", orb = "Orb", ai = "AI", listening = "Listening", privacy = "Privacy"
+        case voice = "Voice", orb = "Orb", ai = "AI", listening = "Listening", connections = "Connections", privacy = "Privacy"
     }
 
     @ObservedObject var state: OrbState
@@ -54,6 +54,7 @@ struct SettingsPanel: View {
                     case .orb: orbPage
                     case .ai: aiPage
                     case .listening: listeningPage
+                    case .connections: ConnectionsPage(state: state)
                     case .privacy: PrivacyPage(state: state, setPrivate: actions.setPrivate)
                     }
                 }
@@ -290,7 +291,7 @@ struct GrantList: View {
                         }
                     }
                     Text(failed ? "This one is over for now, but could not be removed from the disk, so it may be back after a restart." : valid.isEmpty
-                        ? "Nothing. When \(Settings.assistantName) asks to change files in a folder, open a site, control an app or run a command, this window offers to allow it for longer."
+                        ? "Nothing. When \(Settings.assistantName) asks to change files in a folder, open a site, control an app, run a command or look something up in a connection, this window offers to allow it for longer."
                         : "Everything else is still asked. Whatever is serious, such as deleting, installing or sending, is asked every time.")
                         .font(.system(size: 11)).foregroundStyle(failed ? warning : .white.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
                 }
