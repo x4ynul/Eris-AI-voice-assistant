@@ -124,4 +124,5 @@ run back || right "back from a broken version" false
 right "back from a broken version" "is 1.0.1"
 right "nothing else was left behind" "[ \"\$(ls -A '$HOME/Applications')\" = Eris.app ] && [ -z \"\$(find '$data' -name '*.new' -o -name '*-new' -o -name '*.part')\" ]"
 right "the real app brings its list of packages" "cmp -s '$root/voice/requirements.txt' '$root/build/Eris.app/Contents/Resources/requirements.txt'"
+bash tests/remove.sh
 echo "install passed"

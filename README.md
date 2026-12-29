@@ -239,12 +239,14 @@ To add another AI, change [Provider.swift](Sources/Provider.swift) and [provider
 
 ## Uninstall
 
-Switch off **Start at login** if you use it, quit Eris, then delete:
+Switch off **Start at login** if you use it, then run:
 
-- **Mac:** `~/Applications/Eris.app` and `~/Library/Application Support/Eris`. To remove its settings too, run `defaults delete app.eris.assistant`
-- **Windows:** `%LOCALAPPDATA%\Eris`, and the Eris shortcut in the Start menu
+- **Mac**, in Terminal: `curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash -s remove`
+- **Windows**, in PowerShell: `$env:ERIS_REMOVE = 1; irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex`
 
-What Eris remembers is in the folder that you delete. Your reports, and note files from version 1.2.4 or older, stay in the `Eris` folder in your home folder.
+It shows exactly what it takes away, asks, and moves it to the Trash or the Recycle Bin. Your notes, conversations, skills and settings stay. To remove those too, write `remove everything` at the end on the Mac, or `$env:ERIS_REMOVE = 'everything'` on Windows.
+
+Your reports, and note files from version 1.2.4 or older, stay in the `Eris` folder in your home folder. On the Mac, the keys for private notes and connections stay in your keychain. Claude Code keeps its own copies of conversations, normally for 30 days.
 
 ## Licence
 

@@ -2,7 +2,7 @@
 import uuid
 from datetime import date
 from pathlib import Path
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QCheckBox, QDialogButtonBox, QFileDialog, QLineEdit, QMessageBox
 import backup, privacy, settings
 from panels import _box, told
 from style import Button
@@ -22,13 +22,16 @@ def _password(parent, title, detail, action, is_new):
     typed, wrong = ["", ""], ""
     while True:
         box, lines = _box(parent, title, f"{wrong}\n\n{detail}" if wrong else detail), []
+        grid, buttons = box.layout(), box.findChild(QDialogButtonBox)
+        grid.removeWidget(buttons)  # they come after the fields
         for i, name in enumerate(("Password", "The same again") if is_new else ("Password",)):
             line = QLineEdit(typed[i])
             line.setEchoMode(QLineEdit.EchoMode.Password)
             line.setPlaceholderText(name)
             line.setAccessibleName(name)
-            box.layout().addWidget(line, box.layout().rowCount(), 0, 1, -1)
+            grid.addWidget(line, grid.rowCount(), 0, 1, -1)
             lines.append(line)
+        grid.addWidget(buttons, grid.rowCount(), 0, 1, -1)
         lines[0].setFocus()
         if not _asked(box, action):
             return None

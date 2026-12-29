@@ -1,8 +1,44 @@
 # Installs Eris for Windows, or updates it:
 #   irm https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/windows/install.ps1 | iex
 # To go back to the version before the last update, run $env:ERIS_BACK = 1 first, in the same window.
+# To uninstall it, run $env:ERIS_REMOVE = 1 first: it shows what goes to the Recycle Bin, asks, and keeps your notes and conversations. 'everything' in place of 1 takes those, too.
 # Everything is downloaded and checked first. The old version stays as it is until the new one takes its place.
 # Everything goes in %LOCALAPPDATA%\Eris. No administrator rights are needed.
+
+# Moves Eris to the Recycle Bin, after showing exactly what. Nothing is deleted, except that Windows no longer starts it.
+function Remove-Eris($Wish) {
+    $ErrorActionPreference = 'Stop'
+    if ($Wish -notin '1', 'everything') { throw "ERIS_REMOVE can be 1 or 'everything'. Nothing was changed." }
+    if (-not $env:LOCALAPPDATA -or -not [IO.Path]::IsPathRooted($env:LOCALAPPDATA)) { throw "I can't tell where Eris is, so nothing was changed." }
+    $data = Join-Path $env:LOCALAPPDATA 'Eris'
+    $all = @(Join-Path ([Environment]::GetFolderPath('Programs')) 'Eris.lnk')
+    if ($Wish -eq 'everything') { $all += $data } else {
+        $all += 'app', 'app-next', 'app-old', 'previous', 'venv', 'venv-next', 'venv-old', 'bin', 'speech', 'requirements.txt', 'voice\kokoro-v1.0.onnx', 'voice\kokoro-v1.0.onnx.part', 'voice\voices-v1.0.bin', 'voice\voices-v1.0.bin.part' | ForEach-Object { Join-Path $data $_ }
+    }
+    $found = @($all | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not $found) { throw 'There is nothing of Eris to remove.' }
+    Write-Host 'This goes to the Recycle Bin:' -ForegroundColor Cyan
+    $found | ForEach-Object { Write-Host "  $_" }
+    if ($Wish -eq 'everything') { Write-Host 'With it go your notes, conversations, skills and settings.' -ForegroundColor Cyan }
+    else { Write-Host "This stays: your notes, conversations, skills, voices you added and settings, in $data" -ForegroundColor Cyan }
+    Write-Host "The folder $(Join-Path $HOME 'Eris') stays."
+    if ((Read-Host 'Type yes to go on') -cne 'yes') { throw 'Nothing was changed.' }
+
+    # Started from Eris, this window is in its folder, and a folder in use can't be moved.
+    Set-Location ([IO.Path]::GetTempPath())
+    [Environment]::CurrentDirectory = [IO.Path]::GetTempPath()
+    Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("$data\") } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep 1
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    foreach ($one in $found) {
+        try {
+            if (Test-Path -LiteralPath $one -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($one, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+            else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($one, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+        } catch { throw "$one could not be moved: something may still use it. What is gone already is in the Recycle Bin. Close every window that Eris opened, then run this again." }
+    }
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' 'Eris' -ErrorAction SilentlyContinue
+    Write-Host 'Done. Eris is in the Recycle Bin.' -ForegroundColor Cyan
+}
 
 function Install-Eris($Checkout) {
     $ErrorActionPreference = 'Stop'
@@ -194,7 +230,9 @@ $installing = New-Object Threading.Mutex $false, 'Eris installer'
 $isAlone = try { $installing.WaitOne(0) } catch { $true } # an error means that the one before was stopped halfway
 try {
     if (-not $isAlone) { throw 'The installer is already running in another window.' }
-    Install-Eris $PSScriptRoot
+    $wish = $env:ERIS_REMOVE
+    Remove-Item Env:ERIS_REMOVE -ErrorAction SilentlyContinue
+    if ($wish) { Remove-Eris $wish } else { Install-Eris $PSScriptRoot }
 } finally {
     if ($isAlone) { $installing.ReleaseMutex() }
     $installing.Dispose()
