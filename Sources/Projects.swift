@@ -77,7 +77,7 @@ struct ProjectsView: View {
     private func row(_ one: Projects.About) -> some View {
         Button { project = one.name } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(one.name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+                Text(one.name).font(.system(size: 13, weight: .medium)).foregroundStyle(ink(0.92)).lineLimit(1)
                 note(one.latest.map { "\($0.at.formatted(.dateTime.day().month().hour().minute())) · \($0.text)" } ?? (one.facts.isEmpty ? "Nothing has happened yet." : one.facts)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 13).padding(.vertical, 9).contentShape(Rectangle())
@@ -92,7 +92,7 @@ struct ProjectsView: View {
                 Spacer(minLength: 4)
                 Chip(title: "All projects", symbol: "chevron.left") { project = "" }
             }
-            if !one.facts.isEmpty { Text(one.facts).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(3) }
+            if !one.facts.isEmpty { Text(one.facts).font(.system(size: 12)).foregroundStyle(ink(0.85)).lineLimit(3) }
             ForEach(one.workspaces) { item in
                 line(item.name, Workspaces.words(item).capitalizedFirst) { Chip(title: "Open", symbol: "play.fill") { start(item) }.accessibilityLabel("Open the workspace \(item.name)") }
             }
@@ -109,7 +109,7 @@ struct ProjectsView: View {
     private func line(_ title: String, _ more: String, @ViewBuilder _ control: () -> some View) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                Text(title).font(.system(size: 12)).foregroundStyle(ink(0.85)).lineLimit(1)
                 note(more).lineLimit(1).help(more)
             }
             Spacer(minLength: 6)
@@ -126,7 +126,7 @@ struct ProjectsView: View {
         Activity.add("Projects", "Opened a workspace", outcome.caption, level: .everyday)
         news = outcome.isSpoken ? outcome.caption : nil
     }
-    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)) }
+    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(ink(0.6)) }
 }
 
 func projectsCheck(_ file: String) throws {

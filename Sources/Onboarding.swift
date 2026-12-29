@@ -35,7 +35,7 @@ struct Onboarding: View {
             VStack(alignment: .leading, spacing: 24) {
                 if asksPermission { permissions } else { questions }
                 Button { if asksPermission { begin() } else { withAnimation(.smooth(duration: 0.4)) { asksPermission = true } } } label: {
-                    Text(asksPermission ? "Wake up" : "Next").fontWeight(.semibold).foregroundStyle(.black)
+                    Text(asksPermission ? "Wake up" : "Next").fontWeight(.semibold).foregroundStyle(onAccent)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(accent, in: Capsule())
                 }
@@ -55,7 +55,7 @@ struct Onboarding: View {
         question("What may I use?") {
             Permissions(isFirst: true).padding(.vertical, 8)
             Text("macOS asks for each one. You can change them later in the settings, under Listening.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(ink(0.65)).fixedSize(horizontal: false, vertical: true)
             Button("Back") { withAnimation(.smooth(duration: 0.4)) { asksPermission = false } }.buttonStyle(.plain).foregroundStyle(accent)
         }
         .transition(.blurReplace)
@@ -77,7 +77,7 @@ struct Onboarding: View {
                                 Image(systemName: provider == choice ? "largecircle.fill.circle" : "circle").foregroundStyle(accent)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(choice.title).fontWeight(.semibold)
-                                    Text(choice.detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                                    Text(choice.detail).font(.system(size: 11)).foregroundStyle(ink(0.65))
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer()
@@ -85,7 +85,7 @@ struct Onboarding: View {
                             }
                             .padding(10)
                             .contentShape(Rectangle())
-                            .background(.white.opacity(provider == choice ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(ink(provider == choice ? 0.08 : 0.03), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(provider == choice ? .isSelected : [])
@@ -96,7 +96,7 @@ struct Onboarding: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Wake up when I say “\(name.isEmpty ? "Eris" : name)”").fontWeight(.semibold)
                     Text("Keeps the microphone on. Listening for the name happens only on this Mac.")
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                        .font(.system(size: 11)).foregroundStyle(ink(0.65))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

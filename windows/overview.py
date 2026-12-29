@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QTimer, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QWidget
 import settings
-from style import Button, Elided, column, empty, text, white
+from style import Button, Elided, column, dress, empty, text, white
 
 SMALL = "font-size: 11px; color: rgba(255,255,255,0.6);"
 
@@ -124,12 +124,12 @@ class OverviewCard(QFrame):
         self.use = self.sizes = self._before = None
         self._turn = 0
         self.setObjectName("card")
-        self.setStyleSheet("#card { background: rgba(255,255,255,0.04); border-radius: 16px; }")
+        dress(self, "#card { background: rgba(255,255,255,0.04); border-radius: 16px; }")
         lines = column(self, 14, (13, 13, 13, 13))
         self.work, self.waits, self.grants = column(spacing=7), QWidget(), GrantList(app)
         self.waiting = column(self.waits, 7)
         self.grants.setObjectName("plain")
-        self.grants.setStyleSheet("#plain { background: transparent; border: none; }")
+        dress(self.grants, "#plain { background: transparent; border: none; }")
         self.grants.column.setContentsMargins(0, 0, 0, 0)
         self.uses = text("", SMALL, wrap=True)
         lines.addLayout(self.work)

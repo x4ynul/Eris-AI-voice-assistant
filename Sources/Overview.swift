@@ -137,7 +137,7 @@ struct OverviewCard: View {
                 ForEach(state.tasks) { job in
                     row(job.prompt, "Since \(job.started.formatted(date: .omitted, time: .shortened))" + (Overview.last(job.group, state.acts).map { " · \($0)" } ?? "")) {
                         if state.acts.contains(where: { $0.group == job.group }) { Chip(title: "Show") { show(job) }.help("Goes to what it has done so far").accessibilityLabel("Show what was done for \(job.prompt)") }
-                        Chip(title: "Stop", color: .white.opacity(0.8)) { actions.cancel(job) }.accessibilityLabel("Stop \(job.prompt)")
+                        Chip(title: "Stop", color: ink(0.8)) { actions.cancel(job) }.accessibilityLabel("Stop \(job.prompt)")
                     }
                 }
             }
@@ -162,7 +162,7 @@ struct OverviewCard: View {
             }
         }
         .padding(13).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(ink(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .background { WhileSeen { $0 ? meter.start() : meter.stop() } }
         .onDisappear { meter.stop() }
     }
@@ -176,14 +176,14 @@ struct OverviewCard: View {
     private func row(_ title: String, _ more: String?, @ViewBuilder _ control: () -> some View) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).help(title)
+                Text(title).font(.system(size: 12)).foregroundStyle(ink(0.85)).lineLimit(1).help(title)
                 if let more { note(more).lineLimit(1) }
             }
             Spacer(minLength: 6)
             control()
         }
     }
-    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)) }
+    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(ink(0.6)) }
 }
 
 func overviewCheck(_ file: String) throws {

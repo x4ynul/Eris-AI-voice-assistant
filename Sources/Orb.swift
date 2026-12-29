@@ -288,6 +288,7 @@ final class OrbPanel: NSPanel, PopUp {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        appearance = NSAppearance(named: .darkAqua) // it lies over anything
         contentView = FirstClickHostingView(rootView: OrbView(state: state, renderer: OrbRenderer(state: state), onStop: onStop))
     }
 

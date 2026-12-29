@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLineEdit, QWidget
 import extension, extensions
 from panels import confirmed
 from skillsview import _by_hand
-from style import WARNING, Button, Words, column, empty, row, text, white
+from style import WARNING, Button, Words, column, dress, empty, row, text, white
 from window import Card
 
 _BAD = f"font-size: 11px; color: {WARNING.name()};"
@@ -30,7 +30,7 @@ class ExtensionsCard(Card):
 
     def _tell(self, words, is_bad=False):
         self.news.setText(words)
-        self.news.setStyleSheet(_BAD if is_bad else "font-size: 11px; color: rgba(255,255,255,0.6);")
+        dress(self.news, _BAD if is_bad else "font-size: 11px; color: rgba(255,255,255,0.6);")
         self.news.setVisible(bool(words))
 
     def _add(self, *widgets):

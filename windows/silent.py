@@ -20,6 +20,7 @@ class Floating(QWidget):
     """Stays above every app without taking keyboard focus."""
     def __init__(self, state):
         super().__init__(None, FLAGS)
+        self.setProperty("dark", True)  # it lies over anything
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.state = state
@@ -58,7 +59,7 @@ class Pane(Floating):
         return self.isVisible() and self.frameGeometry().adjusted(edge, edge, -edge, -edge).contains(QCursor.pos())
 
     def present(self):
-        self.setStyleSheet(sheet())
+        self.setStyleSheet(sheet(is_dark=True))
         area = _screen().availableGeometry()
         self._home = QPoint(area.center().x() - (self.WIDTH + 2 * self.EDGE) // 2, area.y() - self.EDGE + 8)
         self._shown = False

@@ -46,8 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.backgroundColor = .black
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = themed(.black, NSColor(backdrop))
+        window.appearance = Settings.appearance.window
         window.delegate = self
         window.contentView = NSHostingView(rootView: CommandCentre(
             state: state, renderer: OrbRenderer(state: state, alwaysShown: true),
@@ -205,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.state.objectWillChange.send() // the orb's colour is a setting
             self?.updateStandby()
             self?.applySilent()
+            Appearance.apply()
             self?.keepReady()
             self?.checkAI(onlyIfChanged: true)
             if let self, self.reminds != Settings.remindsDeadlines { self.deadlinesChanged() }
@@ -1779,6 +1780,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try branchCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try overviewCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try projectsCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        appearanceCheck()
         try waveCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try microphoneTestCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try helpingCheck(CommandLine.arguments[i + 1] + "/interface.json")

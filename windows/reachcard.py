@@ -1,7 +1,7 @@
 """The shortcut and the notifications, in the settings."""
 import settings
 from reach import CHOICES, PATIENCE
-from style import WARNING, Button, Switch
+from style import WARNING, Button, Switch, dress
 from window import SMALL, Card, choose
 
 
@@ -31,4 +31,4 @@ class ReachCard(Card):
         self.hint.setText(f"{refused} is taken by another app, so nothing was changed. Try another one." if refused else
                           f"{key} is taken by another app now. Try another one." if is_lost else
                           f"{key} opens this window and its search from every app." if key else "Ctrl+K finds anything in this window. A shortcut here opens it from every app.")
-        self.hint.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if refused or is_lost else SMALL)
+        dress(self.hint, f"font-size: 11px; color: {WARNING.name()};" if refused or is_lost else SMALL)

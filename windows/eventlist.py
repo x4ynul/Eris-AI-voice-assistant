@@ -6,7 +6,7 @@ from PySide6.QtCore import QDate, QLocale, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QWidget
 import chronos, kept, projects, talks, timeline, versions
 from panels import FAINT
-from style import Button, column, empty, heading, scrolling, text, white
+from style import Button, column, dress, empty, heading, scrolling, text, white
 
 KINDS = [("", "Everything"), ("conversation", "Conversations"), ("action", "Requests"), ("note", "Notes"), ("decision", "Decisions"), ("bookmark", "Bookmarks"), ("commit", "Commits")]
 SMALL = "font-size: 10.5px; color: rgba(255,255,255,0.5);"
@@ -52,7 +52,7 @@ class EventList(QWidget):
     def _choice(name):
         box = QComboBox()
         box.setAccessibleName(name)
-        box.setStyleSheet("QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 5px 10px; font-size: 12px; } QComboBox QAbstractItemView { background: #11161f; }")
+        dress(box, "QComboBox { background: #232c3a; border: none; border-radius: 8px; padding: 5px 10px; font-size: 12px; } QComboBox QAbstractItemView { background: #11161f; }")
         return box
 
     def showEvent(self, event):

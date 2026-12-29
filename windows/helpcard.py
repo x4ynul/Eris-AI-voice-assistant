@@ -77,7 +77,7 @@ class HelpCard(Card):
         following = next((step for step in helping.TOUR if step not in done), None)
         self._top("Things to try" if following else "You know your way around", self._leave)
         for step, (title, sentence, _) in helping.TOUR.items():
-            more = [(f"“{sentence}”", f"color: {accent().name()};"), (helping.hint(step), SMALL)] if step == following else []
+            more = [(f"“{sentence}”", f"color: ACCENT;"), (helping.hint(step), SMALL)] if step == following else []
             self._line("done" if step in done else "open", title, *more)
         self.column.addWidget(text("In a private session I tick nothing off." if privacy.is_on else "Leave it whenever you like. “Show me around” brings it back." if following else
                                    "There is more under Skills and Connections.", SMALL, wrap=True))

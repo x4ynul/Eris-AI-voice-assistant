@@ -12,7 +12,7 @@ SETTINGS = [
     ("Look for updates", "Voice", "version new"), ("Mode", "Voice", "eco balanced performance battery"),
     ("Manner", "Voice", "tone personality style"), ("Voice", "Voice", "speaker sound"), ("Pace", "Voice", "speed faster slower"),
     ("Pronunciation", "Voice", "say words"), ("Size", "Orb", "orb bigger smaller"), ("Colour", "Orb", "orb color look"),
-    ("Position", "Orb", "orb place move"), ("Which AI", "AI", "status claude chatgpt ollama local provider sign in"),
+    ("Position", "Orb", "orb place move"), ("Appearance", "Orb", "theme dark light system look"), ("Which AI", "AI", "status claude chatgpt ollama local provider sign in"),
     ("Thinking", "AI", "effort deep quick"), ("If it can't answer", "AI", "backup other"), ("Compare your AIs", "AI", "test"),
     ("Read my calendar", "AI", "events"), ("Read my email", "AI", "mail inbox"), ("Remember things", "AI", "memory notes"),
     ("Keep private things here", "AI", "local"), ("Remind me of dates", "AI", "reminders due deadlines"), ("Wake word", "Listening", "name call hey"),

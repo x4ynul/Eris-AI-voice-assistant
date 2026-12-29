@@ -16,7 +16,7 @@ struct HeldChip: View {
                         ForEach(held) { one in
                             VStack(alignment: .leading, spacing: 7) {
                                 Text(one.text).font(.system(size: 12.5)).textSelection(.enabled)
-                                Text(Moments.why(one.kind)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                                Text(Moments.why(one.kind)).font(.system(size: 11)).foregroundStyle(ink(0.6))
                                 HStack(spacing: 6) {
                                     Chip(title: "Seen") { choose(one, .seen) }
                                     if one.kind.canStop {
@@ -94,5 +94,5 @@ struct MomentsSettings: View {
         }
         .id(title)
     }
-    private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
+    private func note(_ text: String, color: Color = ink(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }

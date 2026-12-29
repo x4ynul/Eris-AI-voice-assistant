@@ -19,7 +19,7 @@ enum Palette {
     static let settings = [
         ("Name", "Voice", "assistant rename"), ("Calls you", "Voice", "my name"), ("Start at login", "Voice", "automatically open"), ("Look for updates", "Voice", "version new"),
         ("Mode", "Voice", "eco balanced performance battery"), ("Manner", "Voice", "tone personality style"), ("Voice", "Voice", "speaker sound"), ("Pace", "Voice", "speed faster slower"), ("Pronunciation", "Voice", "say words"),
-        ("Size", "Orb", "orb bigger smaller"), ("Colour", "Orb", "orb color look"), ("Position", "Orb", "orb place move"),
+        ("Size", "Orb", "orb bigger smaller"), ("Colour", "Orb", "orb color look"), ("Position", "Orb", "orb place move"), ("Appearance", "Orb", "theme dark light system look"),
         ("Which AI", "AI", "status claude chatgpt ollama local provider sign in"), ("Thinking", "AI", "effort deep quick"), ("If it can't answer", "AI", "backup other"), ("Compare your AIs", "AI", "test"),
         ("Read my calendar", "AI", "events"), ("Read my email", "AI", "mail inbox"), ("Remember things", "AI", "memory notes"), ("Keep private things here", "AI", "local"), ("Remind me of dates", "AI", "reminders due deadlines"),
         ("Wake word", "Listening", "name call hey"), ("Microphone", "Listening", "input hear"), ("Silent mode", "Listening", "text quiet mute"), ("Speak up by itself", "Listening", "proactive suggestions"),
@@ -97,7 +97,7 @@ struct PaletteView: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 if found.isEmpty {
-                    Text("Nothing found. This only searches; ask me anything in the box below.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).padding(10)
+                    Text("Nothing found. This only searches; ask me anything in the box below.").font(.system(size: 12)).foregroundStyle(ink(0.6)).padding(10)
                 } else {
                     ScrollViewReader { reader in
                         ScrollView {
@@ -109,7 +109,7 @@ struct PaletteView: View {
                 }
             }
             .padding(10).frame(width: 520)
-            .background(Color(red: 0.05, green: 0.065, blue: 0.09), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(raised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .glass(20)
             .shadow(color: .black.opacity(0.5), radius: 30, y: 12)
             .padding(.top, 92)
@@ -128,9 +128,9 @@ struct PaletteView: View {
     private func row(_ item: Palette.Item, isChosen: Bool) -> some View {
         Button { choose(item) } label: {
             HStack {
-                Text(item.title).font(.system(size: 13)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+                Text(item.title).font(.system(size: 13)).foregroundStyle(ink(0.92)).lineLimit(1)
                 Spacer(minLength: 10)
-                Text(item.place).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                Text(item.place).font(.system(size: 11)).foregroundStyle(ink(0.6))
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(accent.opacity(isChosen ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -174,7 +174,7 @@ private struct FindField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> Field {
         let field = Field()
-        (field.isBordered, field.drawsBackground, field.focusRingType, field.font, field.textColor, field.delegate) = (false, false, .none, .systemFont(ofSize: 16), .white, context.coordinator)
+        (field.isBordered, field.drawsBackground, field.focusRingType, field.font, field.textColor, field.delegate) = (false, false, .none, .systemFont(ofSize: 16), inkColor(1), context.coordinator)
         field.placeholderString = "Find a page, a setting, a skill or a conversation"
         field.setAccessibilityLabel("Find")
         field.setAccessibilityHelp("Arrow keys choose, Return opens, Escape closes")

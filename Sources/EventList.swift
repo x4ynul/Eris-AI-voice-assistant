@@ -22,7 +22,7 @@ struct EventList: View {
             }
             if !look.file.isEmpty { Chip(title: (look.file as NSString).lastPathComponent, symbol: "xmark") { look = .init() }.help("Show everything again").accessibilityLabel("Only \(look.file). Show everything again") }
             if let told { note(told) }
-            if events.isEmpty { Text("Nothing here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).padding(.top, 20) }
+            if events.isEmpty { Text("Nothing here.").font(.system(size: 12)).foregroundStyle(ink(0.55)).padding(.top, 20) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
                     let shown = Array(events.prefix(Self.most))
@@ -74,7 +74,7 @@ struct EventList: View {
     private func day(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? "Today" : Calendar.current.isDateInYesterday(date) ? "Yesterday" : date.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
     }
-    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).padding(.top, 8) }
+    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(ink(0.55)).padding(.top, 8) }
 
     static func symbol(_ kind: String) -> String {
         ["action": "bolt", "note": "point.3.connected.trianglepath.dotted", "conversation": "bubble.left.and.text.bubble.right", "decision": "checkmark.seal", "bookmark": "bookmark", "workspace": "macwindow.on.rectangle", "commit": "arrow.triangle.branch"][kind] ?? "clock"
@@ -88,7 +88,7 @@ struct EventList: View {
                     .buttonStyle(SoftButton()).help("Save this version as a new file beside it").accessibilityLabel("Save the version “\(event.text)” beside the file")
             }
             if ["decision", "bookmark"].contains(event.kind) {
-                Button { drop(event) } label: { Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).frame(width: 24, height: 20) }
+                Button { drop(event) } label: { Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(ink(0.55)).frame(width: 24, height: 20) }
                     .buttonStyle(SoftButton()).help("Delete this \(event.kind). You can undo that under Activity.").accessibilityLabel("Delete \(event.text)")
             }
         }
@@ -96,11 +96,11 @@ struct EventList: View {
     private func line(_ event: Timeline.Event) -> some View {
         Button { go(event) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(event.at.formatted(.dateTime.hour().minute())).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.5)).frame(width: 54, alignment: .trailing)
+                Text(event.at.formatted(.dateTime.hour().minute())).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(ink(0.5)).frame(width: 54, alignment: .trailing)
                 Image(systemName: Self.symbol(event.kind)).font(.system(size: 10)).foregroundStyle(accent).frame(width: 16).accessibilityHidden(true)
-                Text(event.text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-                if event.isPrivate { Image(systemName: "lock").font(.system(size: 9)).foregroundStyle(.white.opacity(0.5)).help("Private: never sent to an AI on the internet from here").accessibilityLabel("Private") }
-                if look.project.isEmpty, !event.project.isEmpty { Text(event.project).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)).lineLimit(1).frame(maxWidth: 90, alignment: .trailing) }
+                Text(event.text).font(.system(size: 12)).foregroundStyle(ink(0.85)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                if event.isPrivate { Image(systemName: "lock").font(.system(size: 9)).foregroundStyle(ink(0.5)).help("Private: never sent to an AI on the internet from here").accessibilityLabel("Private") }
+                if look.project.isEmpty, !event.project.isEmpty { Text(event.project).font(.system(size: 10.5)).foregroundStyle(ink(0.5)).lineLimit(1).frame(maxWidth: 90, alignment: .trailing) }
             }
             .contentShape(Rectangle())
         }

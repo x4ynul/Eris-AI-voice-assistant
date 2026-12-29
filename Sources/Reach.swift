@@ -141,7 +141,7 @@ struct ReachSettings: View {
         }
         .id(title)
     }
-    private func note(_ text: String, color: Color = .white.opacity(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
+    private func note(_ text: String, color: Color = ink(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 }
 
 /// Registers nothing and sends nothing: both are replaced.

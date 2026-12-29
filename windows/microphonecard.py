@@ -2,7 +2,7 @@
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QProgressBar
 import microphones, microphonetest, settings
-from style import WARNING, Button, accent
+from style import WARNING, Button, accent, dress
 from window import SMALL, Card, choose
 
 
@@ -31,8 +31,8 @@ class MicrophoneCard(Card):
             return microphonetest.now.stop()
         microphonetest.now.start(self.app.post, self._loud)
         if microphonetest.now.is_on:
-            self.bar.setStyleSheet("QProgressBar { background: rgba(255,255,255,0.09); border: none; border-radius: 2px; }"
-                                   f"QProgressBar::chunk {{ background: {accent().name()}; border-radius: 2px; }}")
+            dress(self.bar, "QProgressBar { background: rgba(255,255,255,0.09); border: none; border-radius: 2px; }"
+                                   f"QProgressBar::chunk {{ background: ACCENT; border-radius: 2px; }}")
             self.timer.start()
 
     def _loud(self, level, said):
@@ -67,7 +67,7 @@ class MicrophoneCard(Card):
         self.choice.setAccessibleName(f"Microphone: {name or 'the one Windows uses'}")
         is_gone = bool(name) and among is not None and microphones.pick(name, among) is None
         self.hint.setText(f"“{name}” isn't connected. Until it is back, I use the microphone that Windows uses." if is_gone else "")
-        self.hint.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if is_gone else SMALL)
+        dress(self.hint, f"font-size: 11px; color: {WARNING.name()};" if is_gone else SMALL)
         self.hint.setVisible(is_gone)
 
     def showEvent(self, event):

@@ -14,7 +14,7 @@ struct ExtensionsCard: View {
         VStack(alignment: .leading, spacing: 11) {
             Text("Extensions").accessibilityAddTraits(.isHeader)
             if let offer { look(offer) } else { list }
-            if !news.isEmpty { note(news, isBad ? warning : .white.opacity(0.6)) }
+            if !news.isEmpty { note(news, isBad ? warning : ink(0.6)) }
         }
         .onAppear { kept = Extensions.all; Extensions.onChange = { kept = Extensions.all } }
     }
@@ -30,7 +30,7 @@ struct ExtensionsCard: View {
             }
         }
         let others = shelf.filter { one in !kept.contains { $0.id == one.id } }
-        if !others.isEmpty { Text("Come along with Eris").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.7)) }
+        if !others.isEmpty { Text("Come along with Eris").font(.system(size: 11, weight: .medium)).foregroundStyle(ink(0.7)) }
         ForEach(others) { one in
             HStack(alignment: .top) {
                 about(one.name, one.about)
@@ -58,7 +58,7 @@ struct ExtensionsCard: View {
         if one.missing == nil {
             if let old {
                 let news = one.news(since: old)
-                note(news.isEmpty ? "It wants nothing that it didn't want before." : news.joined(separator: "\n"), news.isEmpty ? .white.opacity(0.6) : warning)
+                note(news.isEmpty ? "It wants nothing that it didn't want before." : news.joined(separator: "\n"), news.isEmpty ? ink(0.6) : warning)
                 let changed = Extensions.changed(one.id)
                 if !changed.isEmpty { note("You changed \(changed.map { "“\($0.name)”" }.joined(separator: " and ")). That stays as it is.") }
             }
@@ -67,7 +67,7 @@ struct ExtensionsCard: View {
         }
         if let problem { note(problem, warning) } else { note("Read all of it. Adding it approves these skills and connections, as they stand here.") }
         HStack {
-            Chip(title: "Cancel", color: .white.opacity(0.7)) { (self.offer, news) = (nil, "") }
+            Chip(title: "Cancel", color: ink(0.7)) { (self.offer, news) = (nil, "") }
             if problem == nil { Chip(title: old == nil ? "Add" : "Update", color: warning) { add(one) } }
         }
     }
@@ -75,7 +75,7 @@ struct ExtensionsCard: View {
     private func about(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) { Text(title).lineLimit(1); note(text) }
     }
-    private func note(_ text: String, _ color: Color = .white.opacity(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
+    private func note(_ text: String, _ color: Color = ink(0.6)) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
 
     // MARK: Doing
 

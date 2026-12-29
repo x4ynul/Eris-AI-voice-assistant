@@ -79,7 +79,7 @@ struct SuitedCard: View {
         .task { if isFirst, facts == nil { look() } }
     }
 
-    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true) }
+    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(ink(0.65)).fixedSize(horizontal: false, vertical: true) }
     private func look() {
         guard !isLooking else { return }
         isLooking = true

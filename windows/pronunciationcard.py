@@ -1,7 +1,7 @@
 """The list of pronunciations, and a way to add to it. The same as in Sources/Pronunciation.swift."""
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QWidget
 import pronunciation
-from style import WARNING, Button, column, empty, row, text
+from style import WARNING, Button, column, dress, empty, row, text
 from window import SMALL, Card
 
 
@@ -38,7 +38,7 @@ class PronunciationCard(Card):
     def _add(self):
         problem = pronunciation.add(self.word.text(), self.sound.text())
         self.hint.setText(problem or self.HINT)
-        self.hint.setStyleSheet(f"font-size: 11px; color: {WARNING.name()};" if problem else SMALL)
+        dress(self.hint, f"font-size: 11px; color: {WARNING.name()};" if problem else SMALL)
         if not problem:
             self.word.clear()
             self.sound.clear()

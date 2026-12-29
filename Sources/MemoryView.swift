@@ -27,7 +27,7 @@ struct MemoryView: View {
                 Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34, weight: .light)).foregroundStyle(accent).accessibilityHidden(true)
                 Text("Nothing to remember yet").font(.system(size: 19, weight: .light, design: .rounded))
                 Text("Tell me something worth keeping, like “my dog is called Rex” or “the tax files are in Documents”.")
-                    .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 320)
+                    .font(.system(size: 12.5)).foregroundStyle(ink(0.6)).multilineTextAlignment(.center).frame(maxWidth: 320)
                 HStack(spacing: 8) {
                     Chip(title: "Add a memory", symbol: "plus", action: addOne)
                     Chip(title: "Import…", action: bringIn)
@@ -35,7 +35,7 @@ struct MemoryView: View {
                 Spacer()
             } else {
                 tools
-                if page == .projects { ProjectsView(state: state, chosen: $chosen, project: $project, open: open) } else if page == .timeline { EventList(state: state, chosen: $chosen, open: open) } else if page == .changes { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
+                if page == .projects { ProjectsView(state: state, chosen: $chosen, project: $project, open: open) } else if page == .timeline { EventList(state: state, chosen: $chosen, open: open) } else if page == .changes { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind).modifier(DarkStage()) }
             }
             if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
             else if showsPermission {
@@ -96,10 +96,10 @@ struct MemoryView: View {
             // How much it knows of each kind.
             HStack(spacing: 6) {
                 ForEach(Kind.allCases.filter { kind in state.notes.contains { $0.kind == kind } }, id: \.self) { one in
-                    Chip(title: "\(one.title) \(state.notes.count { $0.kind == one })", color: kind == nil || kind == one ? one.color : .white.opacity(0.5)) { kind = kind == one ? nil : one }
+                    Chip(title: "\(one.title) \(state.notes.count { $0.kind == one })", color: kind == nil || kind == one ? readable(one.color) : ink(0.5)) { kind = kind == one ? nil : one }
                         .accessibilityAddTraits(kind == one ? .isSelected : [])
                 }
-                Chip(title: "Permissions \(grants.count)", color: kind == nil ? .init(red: 0.78, green: 0.92, blue: 0.96) : .white.opacity(0.5)) { (kind, chosen, page) = (nil, showsPermission ? nil : BrainMap.permissions, .map) }
+                Chip(title: "Permissions \(grants.count)", color: kind == nil ? readable(Color(red: 0.78, green: 0.92, blue: 0.96)) : ink(0.5)) { (kind, chosen, page) = (nil, showsPermission ? nil : BrainMap.permissions, .map) }
                     .accessibilityAddTraits(showsPermission ? .isSelected : [])
             }
         }
@@ -122,7 +122,7 @@ struct MemoryView: View {
                     Button { chosen = one.note.id } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(one.note.id == "me" ? "You" : one.note.name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(accent).frame(width: 110, alignment: .trailing).lineLimit(1)
-                            Text(plain(one.line.text)).strikethrough(one.line.isGone).font(.system(size: 12)).foregroundStyle(.white.opacity(one.line.isGone ? 0.45 : 0.85)).lineLimit(3)
+                            Text(plain(one.line.text)).strikethrough(one.line.isGone).font(.system(size: 12)).foregroundStyle(ink(one.line.isGone ? 0.45 : 0.85)).lineLimit(3)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .contentShape(Rectangle())
@@ -207,7 +207,7 @@ struct MemoryView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(note.id == "me" ? "You" : note.name).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
-                Text(note.also.joined(separator: ", ")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(note.also.joined(separator: ", ")).font(.system(size: 11)).foregroundStyle(ink(0.55)).lineLimit(1)
                 Spacer(minLength: 4)
                 Chip(title: "Change") { (draft, opened) = (note, note) }
                 Chip(title: "Forget", color: warning) {
@@ -218,19 +218,19 @@ struct MemoryView: View {
             }
             ScrollView {
                 Text(note.facts.replacing("[[", with: "").replacing("]]", with: ""))
-                    .font(.system(size: 12.5)).lineSpacing(2.5).foregroundStyle(.white.opacity(0.85)).textSelection(.enabled)
+                    .font(.system(size: 12.5)).lineSpacing(2.5).foregroundStyle(ink(0.85)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 96).fixedSize(horizontal: false, vertical: true)
-            Text("\(note.confidence.rawValue). From \(Source.list(note.sources)).").font(.system(size: 11)).foregroundStyle(note.confidence == .unsure ? warning : .white.opacity(0.55))
+            Text("\(note.confidence.rawValue). From \(Source.list(note.sources)).").font(.system(size: 11)).foregroundStyle(note.confidence == .unsure ? warning : ink(0.55))
             let about = [note.kind.title + (note.day.map { " on \($0.formatted(date: .long, time: .omitted))" } ?? ""), note.project.isEmpty ? "" : "Part of \(note.project)", note.isPrivate ? "Private: encrypted, and only sent with your OK" : ""].filter { !$0.isEmpty }
-            Text(about.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+            Text(about.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(ink(0.55))
             if let clash = Tidy.clashes(note.facts).first {
                 Text("These can't both be true: “\(clash.old)” and “\(clash.new)”").font(.system(size: 11)).foregroundStyle(warning).fixedSize(horizontal: false, vertical: true)
             }
             if let twin = Tidy.twins(of: note, among: state.notes).first {
                 HStack(spacing: 8) {
-                    Text("Seems to be the same as “\(twin.name)”.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    Text("Seems to be the same as “\(twin.name)”.").font(.system(size: 11)).foregroundStyle(ink(0.7)).lineLimit(1)
                     Chip(title: "Make one note") { change("Join \(twin.name) and \(note.name)") { Memory.merge(twin, into: note) } }
                 }
             }
@@ -253,7 +253,7 @@ private extension MemoryView {
                 } else { SoftField("Project it belongs to", "Project", now.project) }
             }
             TextEditor(text: now.facts).font(.system(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 96)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("What I know")
+                .background(ink(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("What I know")
             if state.phase == .listening || state.phase == .speaking { // the orb is not in sight here
                 Text(state.caption.isEmpty ? "Listening…" : state.caption).font(.system(size: 12)).foregroundStyle(accent).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -268,7 +268,7 @@ private extension MemoryView {
                     }
                 }
                 .disabled(state.phase == .listening).help("Say what to remember. It goes into the text, and is kept once you press Save.")
-                Chip(title: "Cancel", color: .white.opacity(0.7)) { draft = nil }
+                Chip(title: "Cancel", color: ink(0.7)) { draft = nil }
                 Chip(title: "Save") {
                     guard var new = draft, let opened else { return }
                     new.facts = new.facts.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -381,14 +381,14 @@ struct ActivityView: View {
                 Chip(title: "Clear", action: Activity.clear).disabled(state.acts.isEmpty)
             }
             let acts = Array(state.acts.reversed()), many = Whole.groups(in: acts)
-            if !outcome.isEmpty { Text(outcome).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true) }
+            if !outcome.isEmpty { Text(outcome).font(.system(size: 12)).foregroundStyle(ink(0.75)).fixedSize(horizontal: false, vertical: true) }
             ScrollViewReader { reader in ScrollView {
                 LazyVStack(alignment: .leading, spacing: 7) {
                     OverviewCard(state: state, actions: actions) { job in
                         if let first = acts.first(where: { $0.group == job.group }) { withAnimation(.glide) { reader.scrollTo(first.id, anchor: .top) } }
                     }
                     .padding(.bottom, 8)
-                    if acts.isEmpty { Text("Everything \(Settings.assistantName) does on this Mac shows up here.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)) }
+                    if acts.isEmpty { Text("Everything \(Settings.assistantName) does on this Mac shows up here.").font(.system(size: 12)).foregroundStyle(ink(0.55)) }
                     ForEach(Array(acts.enumerated()), id: \.element.id) { index, act in
                         if index == 0 || acts[index - 1].heard != act.heard || acts[index - 1].group != act.group {
                             header(act, many).padding(.top, index == 0 ? 0 : 10)
@@ -412,7 +412,7 @@ struct ActivityView: View {
 
     private func header(_ act: Act, _ many: [UUID: UUID]) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("“\(act.heard)”").font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(2)
+            Text("“\(act.heard)”").font(.system(size: 12.5, weight: .medium)).foregroundStyle(ink(0.92)).lineLimit(2)
             Spacer(minLength: 4)
             if let group = act.group, many[group] == act.id {
                 Chip(title: "Undo all of it") { asked = Whole(group, in: state.acts) }.help("Takes back every file and note that this request changed, the last one first.")
@@ -422,12 +422,12 @@ struct ActivityView: View {
     private func row(_ act: Act) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 9) {
             Text(act.time.formatted(Calendar.current.isDateInToday(act.time) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute()))
-                .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.5)).frame(width: 78, alignment: .leading)
+                .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(ink(0.5)).frame(width: 78, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(act.what).font(.system(size: 12)).foregroundStyle(act.isHeld ? warning : accent)
-                if let level = act.level { Text("Level \(level.rawValue), \(level.title)").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5)) }
+                if let level = act.level { Text("Level \(level.rawValue), \(level.title)").font(.system(size: 10.5)).foregroundStyle(ink(0.5)) }
                 if !act.detail.isEmpty {
-                    Text(act.detail).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.68)).lineLimit(4).textSelection(.enabled).help(act.detail)
+                    Text(act.detail).font(.system(size: 11, design: .monospaced)).foregroundStyle(ink(0.68)).lineLimit(4).textSelection(.enabled).help(act.detail)
                 }
             }
             Spacer(minLength: 4)

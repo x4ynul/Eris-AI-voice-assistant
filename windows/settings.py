@@ -33,7 +33,7 @@ DEFAULTS = {
     "microphone": "", "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
     # The pop-up: a colour as six hex digits, or empty for the original ones, and a place from the bottom left (0, 0)
     # to the top right (1, 1) of the screen.
-    "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
+    "orbSize": 0.75, "orbColor": "", "appearance": "dark", "orbX": 0.5, "orbY": 0.3,
     "remember": True, "saveTalks": True, "keepDays": 0, "excludedApps": [], "indexedFolders": [], "seenAt": 0.0, "readCalendar": False, "readMail": False, "findUpdates": True, "suggestSkills": True, "proactive": "off", "quietFrom": "", "quietTo": "", "mutedKinds": [], "notNow": {}, "briefMorning": False, "briefMail": False, "briefedOn": "",
     "remindDeadlines": False, "remindedUntil": 0.0, "remindedOf": {}, "showChat": True, "showSettings": False,
     # Answers as text at the top of the screen, never spoken; the phrase that switches it; and where its button sits.

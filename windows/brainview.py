@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPat
 from PySide6.QtWidgets import QWidget
 import memory, settings
 from orb import reduce_motion
-from style import accent, faded, painter_for, white
+from style import accent, draw_stage, faded, painter_for, white
 
 TURN = 2.399963  # the golden angle, which spreads points evenly
 COLORS = {"fact": QColor(77, 168, 255), "preference": QColor(255, 107, 158), "project": QColor(92, 242, 133), "how-to": QColor(255, 199, 92), "event": QColor(173, 133, 255)}
@@ -251,6 +251,7 @@ class BrainView(QWidget):
     """Drag to turn it, use the wheel to come closer, click a note to fly there."""
     def __init__(self, on_choose, on_kind):
         super().__init__()
+        self.setProperty("dark", True)  # what glows needs the dark, in the light theme too
         self.on_choose, self.on_kind, self.chosen, self.kind = on_choose, on_kind, None, None
         self.fitting = None  # the ids that a search or a kind leaves over, or None for all
         self.notes, self.map, self.camera, self.hovered = [], Map(), Camera(), None
@@ -409,6 +410,7 @@ class BrainView(QWidget):
         self.camera.step(now, self.map, still, self.chosen is None and self.hovered is None and self._press is None)
         p = painter_for(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        draw_stage(p, QRectF(self.rect()))
         self.draw(p, 0 if still else now % 3600)
         p.end()
         self._cost = (time.perf_counter() - start) * 1000

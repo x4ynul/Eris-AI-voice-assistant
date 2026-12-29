@@ -342,13 +342,13 @@ struct HitList: View {
             ForEach(state.hits) { hit in
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(hit.name).font(.system(size: 12)).foregroundStyle(.white.opacity(0.9))
-                        Text(hit.place).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6))
+                        Text(hit.name).font(.system(size: 12)).foregroundStyle(ink(0.9))
+                        Text(hit.place).font(.system(size: 10.5)).foregroundStyle(ink(0.6))
                     }
                     .lineLimit(1).truncationMode(.middle).help(hit.path)
                     Spacer(minLength: 4)
                     Chip(title: "Open") { open(hit, false) }.accessibilityLabel("Open \(hit.name)")
-                    Chip(title: "Show in folder", color: .white.opacity(0.7)) { open(hit, true) }.accessibilityLabel("Show \(hit.name) in its folder")
+                    Chip(title: "Show in folder", color: ink(0.7)) { open(hit, true) }.accessibilityLabel("Show \(hit.name) in its folder")
                 }
                 .padding(.horizontal, 13).padding(.vertical, 5)
                 .modifier(Glass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
@@ -385,7 +385,7 @@ struct IndexList: View {
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if folders != FileIndex.chosen { folders = FileIndex.chosen } }
     }
 
-    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).fixedSize(horizontal: false, vertical: true) }
+    private func note(_ text: String) -> some View { Text(text).font(.system(size: 11)).foregroundStyle(ink(0.6)).fixedSize(horizontal: false, vertical: true) }
 
     private func add() {
         let panel = NSOpenPanel()

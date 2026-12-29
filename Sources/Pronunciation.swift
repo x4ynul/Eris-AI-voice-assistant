@@ -127,7 +127,7 @@ struct PronunciationList: View {
                 Chip(title: "Add", action: add).disabled(word.isEmpty || sound.isEmpty)
             }
             Text(problem ?? "How a word sounds when it is spoken. Text stays as it is. Or say “say Nguyen as Win”.")
-                .font(.system(size: 11)).foregroundStyle(problem == nil ? .white.opacity(0.6) : warning).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(problem == nil ? ink(0.6) : warning).fixedSize(horizontal: false, vertical: true)
         }
     }
     private func add() {

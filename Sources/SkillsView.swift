@@ -55,7 +55,7 @@ struct SkillsView: View {
             Image(systemName: "wand.and.stars").font(.system(size: 34, weight: .light)).foregroundStyle(accent).accessibilityHidden(true)
             Text("No skills yet").font(.system(size: 19, weight: .light, design: .rounded))
             Text("Teach me one, like “when I say movie time, dim the screen and turn on silent mode”. Or do something with me, then say “remember how you did that”.")
-                .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 340)
+                .font(.system(size: 12.5)).foregroundStyle(ink(0.6)).multilineTextAlignment(.center).frame(maxWidth: 340)
             Spacer()
         }
     }
@@ -66,13 +66,13 @@ struct SkillsView: View {
                 ForEach(state.skills) { one in
                     Button { chosen = chosen == one.id ? nil : one.id } label: {
                         HStack(spacing: 10) {
-                            Circle().fill(!one.isApproved ? warning : one.isOn ? accent : .white.opacity(0.3)).frame(width: 7, height: 7)
+                            Circle().fill(!one.isApproved ? warning : one.isOn ? accent : ink(0.3)).frame(width: 7, height: 7)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(one.skill.name).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
-                                Text(one.isApproved ? one.isOn ? one.skill.starts.first.map { "Starts \($0)" } ?? "Say “run \(one.skill.name)”" : "Switched off" : "Waits for your approval").font(.system(size: 11)).foregroundStyle(one.isApproved ? .white.opacity(0.55) : warning).lineLimit(1)
+                                Text(one.skill.name).font(.system(size: 13, weight: .medium)).foregroundStyle(ink(0.92)).lineLimit(1)
+                                Text(one.isApproved ? one.isOn ? one.skill.starts.first.map { "Starts \($0)" } ?? "Say “run \(one.skill.name)”" : "Switched off" : "Waits for your approval").font(.system(size: 11)).foregroundStyle(one.isApproved ? ink(0.55) : warning).lineLimit(1)
                             }
                             Spacer(minLength: 4)
-                            Text("\(one.skill.steps.count) step\(one.skill.steps.count == 1 ? "" : "s")").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                            Text("\(one.skill.steps.count) step\(one.skill.steps.count == 1 ? "" : "s")").font(.system(size: 11)).foregroundStyle(ink(0.5))
                         }
                         .padding(.horizontal, 13).padding(.vertical, 9)
                         .modifier(Glass(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), strength: chosen == one.id ? 1.8 : 0.9))
@@ -102,10 +102,10 @@ struct SkillsView: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 14)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
             }
-            if !one.skill.about.isEmpty { Text(one.skill.about).font(.system(size: 12)).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true) }
+            if !one.skill.about.isEmpty { Text(one.skill.about).font(.system(size: 12)).foregroundStyle(ink(0.65)).fixedSize(horizontal: false, vertical: true) }
             ScrollView {
                 Text(trial.map { "Nothing was done. This is what it would do now:\n\($0)" } ?? one.skill.words)
-                    .font(.system(size: 12.5)).lineSpacing(3).foregroundStyle(.white.opacity(0.88)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    .font(.system(size: 12.5)).lineSpacing(3).foregroundStyle(ink(0.88)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
             if !one.isApproved {
@@ -132,15 +132,15 @@ struct SkillsView: View {
             HStack(spacing: 8) {
                 if asText { Text("As text").font(.system(size: 13, weight: .medium)) } else { SoftField("Name", "Name", now.name).frame(maxWidth: 200) }
                 Spacer()
-                Chip(title: asText ? "As a list" : "As text", color: .white.opacity(0.7), action: turnOver)
+                Chip(title: asText ? "As a list" : "As text", color: ink(0.7), action: turnOver)
             }
             if asText {
                 TextEditor(text: $text).font(.system(size: 11.5, design: .monospaced)).scrollContentBackground(.hidden).padding(6)
-                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("The skill as text")
+                    .background(ink(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityLabel("The skill as text")
             } else {
                 SoftField("Phrases that start it", "Phrases that start it, with commas between", Binding { now.wrappedValue.phrases.joined(separator: ", ") } set: { now.wrappedValue.phrases = $0.components(separatedBy: ", ").filter { !$0.isEmpty } })
                 if let when = (skill.schedule.map { [$0.words] } ?? []) + (skill.event.map { [$0.words] } ?? []) as [String]?, !when.isEmpty {
-                    HStack { Text("Also \(when.joined(separator: " and "))").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.65)); Chip(title: "Remove", color: .white.opacity(0.7)) { now.wrappedValue.schedule = nil; now.wrappedValue.event = nil } }
+                    HStack { Text("Also \(when.joined(separator: " and "))").font(.system(size: 11.5)).foregroundStyle(ink(0.65)); Chip(title: "Remove", color: ink(0.7)) { now.wrappedValue.schedule = nil; now.wrappedValue.event = nil } }
                 }
                 ScrollView {
                     VStack(spacing: 7) {
@@ -151,9 +151,9 @@ struct SkillsView: View {
             }
             if let problem { Text(problem).font(.system(size: 11.5)).foregroundStyle(warning).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
-                Text("Saving approves these steps.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                Text("Saving approves these steps.").font(.system(size: 11)).foregroundStyle(ink(0.55))
                 Spacer()
-                Chip(title: "Cancel", color: .white.opacity(0.7)) { (draft, problem) = (nil, nil) }
+                Chip(title: "Cancel", color: ink(0.7)) { (draft, problem) = (nil, nil) }
                 Chip(title: "Save and approve", action: save)
             }
         }
@@ -173,14 +173,14 @@ struct SkillsView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("\(i + 1)").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5)).frame(width: 16)
+                Text("\(i + 1)").font(.system(size: 11, weight: .medium)).foregroundStyle(ink(0.5)).frame(width: 16)
                 Picker("Kind", selection: act) { ForEach(Skill.Act.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().frame(width: 142)
                 SoftField("Step \(i + 1)", hint(step.wrappedValue.act), step.text)
                 if [.move, .copy].contains(step.wrappedValue.act) { SoftField("Folder to put them in", "To folder", step.to).frame(maxWidth: 130) }
                 Button { now.wrappedValue.steps.swapAt(i, i - 1) } label: { Image(systemName: "chevron.up").font(.system(size: 10, weight: .semibold)).frame(width: 18, height: 20) }.buttonStyle(SoftButton()).disabled(i == 0).accessibilityLabel("Move step \(i + 1) up")
                 Button { now.wrappedValue.steps.remove(at: i) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 18, height: 20) }.buttonStyle(SoftButton()).disabled(now.wrappedValue.steps.count < 2).accessibilityLabel("Remove step \(i + 1)")
             }
-            if !more.isEmpty { Text(more).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).padding(.leading, 22).help("Change this under “As text”") }
+            if !more.isEmpty { Text(more).font(.system(size: 11)).foregroundStyle(ink(0.55)).padding(.leading, 22).help("Change this under “As text”") }
         }
     }
     private func hint(_ act: Skill.Act) -> String {

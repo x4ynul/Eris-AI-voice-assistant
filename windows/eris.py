@@ -2056,6 +2056,8 @@ if __name__ == "__main__":
             pronunciation.check_shared(shared / "presence.json")
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
+            import style
+            style.check()
             for part in (overview, projects, wave):
                 part.check_shared(shared / "interface.json")
             microphonetest.check_shared(shared / "interface.json")
