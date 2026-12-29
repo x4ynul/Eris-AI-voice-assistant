@@ -122,7 +122,7 @@ enum Deadlines {
         let all = all.count > 6 ? all.prefix(5) + ["\(all.count - 5) more"] : all
         return all.count < 2 ? all.first ?? "" : all.dropLast().joined(separator: ", ") + " and " + all.last!
     }
-    private static func spoken(_ day: Date, _ now: Date) -> String {
+    static func spoken(_ day: Date, _ now: Date) -> String {
         let away = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day!, form = DateFormatter()
         if away == 0 { return "today" }
         if away == 1 { return "tomorrow" }

@@ -52,6 +52,11 @@
    "What is due to the landlord this week?", "When is my tax return due?", "What's the due date of the essay?", "Move the deadline to next week", "How was my week?", "Remind me what's due tomorrow at 9", "Summarize the day the war ended", "Report for duty today", "The deadline is due to stress"
   ]
  },
+ "resume": {
+  "yes": ["Where were we?", "Eris, where were we?", "What was I working on?", "what were we doing", "Where did we leave off?", "Remind me where we left off", "Okay, so where was I?", "What was I in the middle of?", "Can you tell me what I was working on"],
+  "go": ["Continue where we left off", "Let's pick up where we left off", "Eris, please carry on where I stopped", "Resume where we were", "Can we continue from where we left off?"],
+  "no": ["Where were we in Italy last summer?", "Where were the keys?", "What was I thinking?", "What was I working on in 2019?", "Where are we?", "What were we talking about with Tom?", "Continue", "Continue the story where the dragon left off", "What was Tom working on?", "Continue where you left off", "Where was I born?", "What was I doing wrong?", "Resume the music", "Where did we stop for petrol?", "Pick up the parcel where I left it"]
+ },
  "workspaces": {
   "names": ["Podcast", "Film editing", "Just chatting"],
   "said": [

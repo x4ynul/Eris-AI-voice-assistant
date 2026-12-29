@@ -576,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -791,7 +791,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Skills
 
     /// What she waits to hear before a skill can go on.
-    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill) }
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item) }
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
@@ -849,8 +849,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let words = WakeWord.words(text)
             if ["no", "nothing", "never mind", "nevermind", "cancel", "forget it", "leave it", "no thanks", "no thank you"].contains(words) { return answer(text, "All right, I left it.") }
             // Another request instead of an answer.
-            let isOther = Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase())
-            if -at.timeIntervalSinceNow < 120, !isOther {
+            let isYes = Resume.yes.contains(WakeWord.remainder(of: text))
+            let isOther = !isYes && (Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase()))
+            let isOffer = switch waiting { case .reopen, .workspace: true; default: false } // only a yes answers it
+            if -at.timeIntervalSinceNow < 120, !isOther, isYes || !isOffer {
                 switch waiting {
                 case .name(var skill):
                     let name = Memory.clean(text)
@@ -858,6 +860,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     skill.phrases = Teach.problem(with: name) == nil ? [name] : []
                     propose(skill, heard: text)
                 case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
+                case .reopen(let id, let workspace): reopen(id, workspace, typed: typed)
+                case .workspace(let item): if !quick("open my \(item.name) setup", typed: typed) { report("I couldn't open “\(item.name)”.") }
                 }
                 return true
             }
@@ -904,9 +908,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     /// "What did I do yesterday?": what the app has kept answers that, without the AI.
-    private func lookBack(_ text: String) -> Bool {
+    private func lookBack(_ text: String, typed: Bool = false) -> Bool {
+        if resume(text, typed: typed) { return true }
         guard let wish = Timeline.wish(in: text) else { return false }
         return replied(text, Timeline.reply(to: wish))
+    }
+    /// "Where were we?"
+    private func resume(_ text: String, typed: Bool) -> Bool {
+        guard Resume.isMeant(by: text) else { return false }
+        let talk = Resume.last(), isHere = talk?.id == Talks.current
+        if isHere, Resume.isToContinue(text) { return false }
+        let topic = talk.flatMap { Resume.topic($0) }, project = Resume.project(Timeline.events(project: nil, from: Date() - 30 * 86400, to: .distantFuture))
+        let tasks = state.tasks.compactMap { job in
+            Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)]))
+        }
+        var said = Resume.text(topic, isHere: isHere, project: project, tasks: tasks, waiting: brain.approvals.count)
+        let workspace = Resume.workspace(for: topic.map { $0.isPrivate ? "" : $0.project }.flatMap { $0.isEmpty ? nil : $0 } ?? project?.project ?? "")
+        var offer: Question?
+        if brain.approvals.isEmpty { // else a yes would be for those
+            if let talk, !isHere {
+                offer = .reopen(talk.id, workspace)
+                said += " Shall I open that conversation again?"
+            } else if let workspace {
+                offer = .workspace(workspace)
+                said += " Shall I open your \(workspace.name) setup?"
+            }
+        }
+        _ = answer(text, said)
+        if let offer { wait(for: offer, typed: typed) }
+        return true
+    }
+    private func wait(for offer: Question, typed: Bool) {
+        question = (offer, Date())
+        keepTalking = !typed && !isSilent
+    }
+    private func reopen(_ id: UUID, _ workspace: Chronos.Item?, typed: Bool) {
+        fallSilent()
+        guard let talk = Talks.all.first(where: { $0.id == id }) else { return report("That conversation is gone.") }
+        open(talk)
+        report("Here it is." + (workspace.map { " Shall I open your \($0.name) setup, too?" } ?? ""))
+        if let workspace { wait(for: .workspace(workspace), typed: typed) }
     }
     private func replied(_ text: String, _ reply: Timeline.Reply) -> Bool {
         fallSilent()
@@ -1340,6 +1381,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try summaryCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try resumeCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")

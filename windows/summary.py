@@ -108,7 +108,7 @@ def due(wanted, notes=None, now=None):
     found = [(note, day) for note, day in _dated(memory.everything() if notes is None else notes) if start <= day < end]
     if not found:
         return f"I know of nothing that is due {title}. I only go by the dates you've told me, not by your calendar."
-    return f"Due {title}: {_some([_name(note) if wanted in ('today', 'tomorrow') else f'{_name(note)} {_spoken(day, today)}' for note, day in found])}."
+    return f"Due {title}: {_some([_name(note) if wanted in ('today', 'tomorrow') else f'{_name(note)} {spoken(day, today)}' for note, day in found])}."
 
 
 def _dated(notes):
@@ -123,7 +123,7 @@ def _some(words):
     return _list(words[:5] + [f"{len(words) - 5} more"] if len(words) > 6 else words)
 
 
-def _spoken(day, today):
+def spoken(day, today):
     away = (day - today).days
     return {0: "today", 1: "tomorrow"}.get(away) or (f"on {day:%A}" if abs(away) < 7 else f"on {day.day} {day:%B}")
 
@@ -161,7 +161,7 @@ def _news(found, today):
         hidden = len(some) - len(known)
         secret = ["something private" if hidden == 1 else f"{hidden} private things"] if hidden else []
         return "" if not some else f"Due {when}: {_some(known + secret)}." if known else f"You have {secret[0]} due {when}."
-    over = [f"{_name(note)} {_spoken(day, today)}" for note, day in found if day < today]
+    over = [f"{_name(note)} {spoken(day, today)}" for note, day in found if day < today]
     return " ".join(filter(None, [part([one for one in found if one[1] == today], "today"), part([one for one in found if one[1] > today], "tomorrow"),
                                   f"While I was away, this was due: {_some(over)}." if over else ""]))
 
