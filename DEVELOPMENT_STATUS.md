@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 December 2026, 1.7.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.8.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -117,10 +117,11 @@ Each gets a full table when it begins. Until then: what is already there.
 - Limits: a window returns only if its app allows it, and on the Mac only with the Accessibility permission. The last 300 actions are kept. An earlier version of a file exists only if Eris changed it or Git has it.
 - Not tried yet: windows on several real screens, reminders over days, and all of it on a personal Windows PC.
 
-**6 Vision.** Priority medium, size L.
-- Implemented: pictures on request, for a local model the text in them (1), active window and app (2, 3), context that expires with the conversation (22).
-- Partial: moving through apps with AppleScript or PowerShell (6, 7), PDFs and documents through the agent (14, 16), exclusions for password managers (19).
-- Missing: accessibility tree and elements (4, 5), text recognition (8), 9 to 13, 15, 17, 18, 20, 21.
+**6 Vision.** Released as 1.8.0. Checked on the Mac, also with test windows of its own through the real Accessibility interface, and with test programs for Windows.
+- Implemented: 1 to 6, 8 to 12, 15 to 22. What the system tells about a window comes before a picture. Presses and typed text wait for an OK, unless you allowed that app for longer.
+- Partial: controlling by sight (7): Eris presses only what a window names, never a place in a picture. Search by meaning (13): by words, their forms, a short list of words for the same thing and the names in your notes, not by a model. PDFs (14): only on the Mac; on Windows the AI opens them itself.
+- Limits: on Windows, the index knows PDFs only by their names. What a browser or a program doesn't tell about its window can't be pressed, only seen as a picture. A name for "send" or "delete" that Eris doesn't know asks once like any other button, but could then be part of a longer permission for that app.
+- Not tried yet: real programs of other makers, and all of it on a personal Windows PC.
 
 **7 Connect.** Priority medium, size L.
 - Implemented, read only: Apple Calendar and Mail, Outlook on Windows.

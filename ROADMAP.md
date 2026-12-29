@@ -116,3 +116,13 @@ The numbers are the tasks in the specification.
 - [x] Undo everything from one request (17, 18)
 - [x] Summaries of a day or a week, also on a schedule, and reminders of dates (12 to 14)
 - [x] The release
+
+## Phase 6, step by step
+
+- [x] The window in front as names and texts, before a picture (1 to 5, 20, 21)
+- [x] Press, type, choose and scroll, each after an OK (6)
+- [x] Selected text and the clipboard, only when asked (10, 11)
+- [x] Text in pictures, errors, and "show me where" (8, 9, 18)
+- [x] An index of folders you choose, and finding files by what they say (12, 13)
+- [x] Reading, summing up and comparing documents (14 to 17)
+- [ ] The release
