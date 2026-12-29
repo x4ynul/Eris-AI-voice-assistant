@@ -46,6 +46,7 @@ final class FileIndex {
 
     /// Why it waits, or nil.
     static var whyPaused: String? {
+        if PrivateSession.isOn { return "this is a private session" }
         if Settings.mode == .eco { return "I'm in Eco mode" }
         let about = IOPSCopyPowerSourcesInfo()?.takeRetainedValue()
         return about.map { IOPSGetProvidingPowerSourceType($0)?.takeUnretainedValue() as String? == kIOPSBatteryPowerValue } == true ? "this Mac runs on battery" : nil
@@ -136,7 +137,7 @@ final class FileIndex {
 
     // MARK: Going through the folders
 
-    private func go() {
+    func go() {
         lock.withLock {
             guard !isGoing, !folders.isEmpty else { return }
             isGoing = true

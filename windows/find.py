@@ -24,7 +24,7 @@ _FILE = "(?:pdf|docx|xlsx|csv|tsv|txt|md|markdown)"
 _NAME = rf"[\"“]?([^\"“”?\n]{{1,160}}?\.{_FILE})[\"”]?"
 # Then it is about the web, a conversation, a program or what is on the screen.
 _ELSEWHERE = re.compile(r"\b(?:online|web|websites?|sites?|internet|google|bing|wikipedia|youtube|e ?mails?|mails?|inbox|gmail|outlook|messages?|conversations?|chats?|notes?|memory|calendar|git|github|commits?|branch|news|articles?"
-                        r"|functions?|class|classes|code|bugs?|methods?|variables?|tests?|login|errors?|imports?|scripts?|repo|repository|modules?|components?|api|config|clipboard|screen|windows?|page|tab|selected|selection|highlighted"
+                        r"|functions?|class|classes|code|bugs?|methods?|variables?|tests?|login|errors?|imports?|scripts?|repo|repository|modules?|components?|api|config|clipboard|screen|windows?|page|tab|selected|selection|highlighted|pictures?|images?|photos?|screenshots?"
                         r"|you|we|us|this|these|those|it|just)\b")
 _THEN = re.compile(r"\band (?:then )?(?:summari[sz]e|send|e ?mail|delete|remove|move|copy|rename|print|read|tell|translate|make|write|put|save|give|check|compare|attach|upload|share|edit|change|sign|explain|convert|add|fill|sum)\b")
 _FOLDERS = "documents|desktop|downloads|pictures|music|movies|videos"
@@ -417,12 +417,19 @@ def delete(index=None):
 
 
 def check_shared(file):
-    import json, resume, timeline, workspaces
-    cases = json.loads(file.read_text(encoding="utf-8"))["files"]
+    import json, look, quick, reading, resume, touch, workspaces
+    whole = json.loads(file.read_text(encoding="utf-8"))
+    cases = whole["files"]
+    # What is meant for the window in front isn't about files.
+    others = [*whole["front"]["yes"], *(text for part in ("front", "elements", "touch") for kind in ("look", "looks", "for the AI") for text in whole[part].get(kind, [])), *(one[0] for one in whole["touch"]["wishes"])]
+    assert len(others) > 30
+    for text in others:
+        assert wish(text) is None, f"two meanings: {text}"
     for text, *wanted in cases["wishes"]:
         found = wish(text)
         assert found and [found.kind, found.about, found.other, found.only, found.is_sure] == [*wanted, *["", "", "", "", True][len(wanted):]], (text, found)
         assert not timeline.wish(text, lambda: [], lambda: [], lambda name: []) and not workspaces.wish(text) and (wakeword.halt(text) or ("cancel",))[0] == "cancel" and not resume.is_meant(text), text
+        assert not (reading.wish(text) or touch.wish(text) or touch.is_asked(text) or look.is_asked(text) or quick.commands_in(text)), f"two meanings: {text}"
     for text in cases["none"]:
         assert wish(text) is None, (text, wish(text))
     for text, at, reads in cases["picks"]:

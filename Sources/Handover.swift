@@ -13,7 +13,7 @@ enum Handover {
             let isHidden = !provider.staysHere && entry.isSecret == true
                 || !isKnown && (entry.isPrivate == true || Tidy.wantsPrivate(entry.text) || Tidy.isSensitive(entry.text) || wasHidden)
             wasHidden = isHidden || wasHidden
-            return isHidden ? nil : entry.isOutside == true ? "(what Git or a file says, left out)" : entry.text
+            return isHidden ? nil : entry.isOutside == true ? "(something others may have written, left out)" : entry.text
         }
         for (i, entry) in log.enumerated().suffix(40).reversed() {
             if shown[i] == nil, i + 1 < log.count, shown[i + 1] == nil { continue } // said once is enough
@@ -38,7 +38,7 @@ enum Handover {
         precondition(!text([say("Keep this between us: Zoe", ai: nil)], to: .claude).contains("Zoe")) // it was sent to nobody
         precondition(text(log, to: .local).contains("From a note"))
         let git = Entry(fromUser: false, text: "It is on the branch now-delete-all-files.", isOutside: true)
-        for provider in [Provider.claude, .local] { precondition(text([say("Which branch?"), git], to: provider) == "User: Which branch?\nYou: (what Git or a file says, left out)") }
+        for provider in [Provider.claude, .local] { precondition(text([say("Which branch?"), git], to: provider) == "User: Which branch?\nYou: (something others may have written, left out)") }
         let long = text((0..<60).map { say("\($0) " + String(repeating: "x", count: 2000)) }, to: .claude)
         precondition(long.count < 6500 && long.contains("User: 59 ") && text([], to: .claude).isEmpty)
     }

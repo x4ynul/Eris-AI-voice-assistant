@@ -39,6 +39,8 @@ def title(folder):
 
 def why_paused():
     """Why it waits, or None."""
+    if privacy.is_on:
+        return "this is a private session"
     if settings.get("mode") == "eco":
         return "I'm in Eco mode"
     if sys.platform == "win32":
@@ -524,6 +526,8 @@ def check():
             assert said("Delete the file index") == "There is no file index."
             with mock.patch.object(privacy, "is_on", True):
                 assert said("Index the papers folder").startswith("Not in a private session")
+            with mock.patch.object(privacy, "is_on", True):
+                assert why_paused() == "this is a private session"
             assert said("Index the papers folder").startswith("index the folder “Papers”|I'm indexing “Papers”") and chosen() == [root]
             time.sleep(0.1)
             assert index.state()[0] == 0  # it is paused

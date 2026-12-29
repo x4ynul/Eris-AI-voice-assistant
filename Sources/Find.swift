@@ -22,7 +22,7 @@ enum Find {
     private static let name = #"["“]?([^"“”?\n]{1,160}?\."# + file + #")["”]?"#
     // Then it is about the web, a conversation, a program or what is on the screen.
     private static let elsewhere = #"\b(?:online|web|websites?|sites?|internet|google|bing|wikipedia|youtube|e ?mails?|mails?|inbox|gmail|outlook|messages?|conversations?|chats?|notes?|memory|calendar|git|github|commits?|branch|news|articles?"#
-        + #"|functions?|class|classes|code|bugs?|methods?|variables?|tests?|login|errors?|imports?|scripts?|repo|repository|modules?|components?|api|config|clipboard|screen|windows?|page|tab|selected|selection|highlighted"#
+        + #"|functions?|class|classes|code|bugs?|methods?|variables?|tests?|login|errors?|imports?|scripts?|repo|repository|modules?|components?|api|config|clipboard|screen|windows?|page|tab|selected|selection|highlighted|pictures?|images?|photos?|screenshots?"#
         + #"|you|we|us|this|these|those|it|just)\b"#
     private static let then = #"\band (?:then )?(?:summari[sz]e|send|e ?mail|delete|remove|move|copy|rename|print|read|tell|translate|make|write|put|save|give|check|compare|attach|upload|share|edit|change|sign|explain|convert|add|fill|sum)\b"#
     private static let folders = "documents|desktop|downloads|pictures|music|movies|videos"

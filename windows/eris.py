@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, fileindex, files, find, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, reader, recall, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, fileindex):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, reading, selected, fault, infront, elements, fileindex):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -267,6 +267,7 @@ def main():
             later = lambda seconds, action: QTimer.singleShot(int(seconds * 1000), action) if seconds else self.post(action)  # without a delay it may come from another thread
             self.worker, self.triggers = worker.Worker(self.brain, self.timers, later), triggers.Triggers(later)
             self.folders = QFileSystemWatcher(self.state)
+            self.front = infront.InFront(self)
 
             once = lambda action: QTimer(self.state, singleShot=True, timeout=action)
             self.hide_timer, self.close_timer = once(self.hide), once(lambda: self.popup.hide())
@@ -652,12 +653,12 @@ def main():
             kind, *given = outcome
             self.to_read = ""
             if kind == "ai":
-                self._quick(words, typed) or self._look(words, typed) or self.ask(words, typed)
+                self._quick(words, typed) or self.front.asked(words, typed=typed) or self._touch(words, typed=typed) or self._look(words, typed) or self.ask(words, typed)
             elif kind == "read":
                 data, path = given
                 activity.add(words, "Read a file", path)
                 # "The second one" alone doesn't say what was wanted.
-                self.ask(words, typed, data=f"The user was asked which file they mean by “{request}”. Answer that. {data}" if request else data)
+                self.ask(words, typed, read=f"The user was asked which file they mean by “{request}”. Answer that. {data}" if request else data)
             elif kind == "compared":
                 self._fall_silent()
                 self._enter(words, timeline.Reply(given[0], is_private=True, is_outside=True))  # what the files say isn't kept
@@ -1100,6 +1101,7 @@ def main():
             self.is_teaching = False
             self.was_interrupted = self.speaker.is_speaking
             self.looking += 1
+            self.brain.stop_touching()
             self._cut_short()
             self.was_called = False
             self.is_listening, self.hands_free = True, hands_free
@@ -1204,14 +1206,14 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._look_back(words) or self._files(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._look_back(words) or self._files(words) or self._quick(words) or self.front.asked(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
                 self.settle(0)  # "Stop it, Tom" silences it, but was meant for someone else
             elif self.was_called and not wakeword.is_in(words) and len(wakeword.words(words).split()) <= 2 and not self.brain.asking and not self.is_silent:
                 self._answer_call()  # it woke her, so it was the name, only spelled differently in the end
-            elif self._look(words):
+            elif self._touch(words) or self._look(words):
                 return
             elif thinking.is_only_deep_dive(words):
                 self.state.deep_next = True
@@ -1234,7 +1236,7 @@ def main():
             if wakeword.halt(words):
                 self.speaker.stop()
             return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
-                    or self._look(words, typed=True) or self.ask(words, typed=True))
+                    or self.front.asked(words, typed=True) or self._touch(words, typed=True) or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
             """A simple command that needs no AI. If any part of it doesn't work out before something is done, the AI gets it."""
@@ -1278,9 +1280,51 @@ def main():
             QTimer.singleShot(1200, leave)
             return True
 
-        def _look(self, words, typed=False):
+        def _touch(self, words, typed=False):
+            """"Press Send in this window". If it names one thing there, no AI is needed; otherwise the AI gets the window and asks for each step."""
+            deed = touch.wish(words)
+            if not deed and not touch.is_asked(words):
+                return False
+            self._fall_silent()
+            wanted = self.looking
+            self.show("thinking", words, replacing=typed)
+
+            def came(outcome):
+                said = touch.words(outcome)
+                self._add(Entry(False, said))
+                self.brain.tell(f"Meanwhile the app itself handled “{words}”: {'done' if outcome == touch.DONE else 'it didn’t work, or the user didn’t allow it'}")
+                if self.is_listening or self.speaker.is_speaking or self.brain.foreground or self.state.phase == "asking":
+                    if outcome not in (touch.DONE, touch.REFUSED):
+                        self.announcements.append(said)
+                elif outcome == touch.REFUSED:
+                    self.settle(0)
+                elif outcome != touch.DONE:
+                    self.report(said)
+                else:
+                    self.keep_talking = self._goes_on(typed)
+                    self.show("idle", "Done")
+                    self.settle(1200)
+
+            def seen(window, problem):
+                if self.looking != wanted:
+                    return  # stopped, or something else was asked
+                if not window:
+                    return self._refuse_to_look(words, (problem or "I can't see an open window for that.").replace("I don't look at", "I don't touch"))
+                if deed and (item := touch.find(deed, window.items)):
+                    self._add(Entry(True, words))
+                    return self.brain.touch(deed, item, window, words, came)
+                # Nothing to go by, such as a page that a browser keeps to itself. Then the AI tries it its own way, as for any app.
+                if not any(item.is_web for item in window.items) and (elements.is_browser(window.app) or not window.items):
+                    return self.ask(words, typed)
+                activity.add(words, "Read a window", window.app)
+                window.may_touch = True
+                self.ask(words, typed, (window, window.app, window.text))
+            elements.read_soon(seen, self.post)
+            return True
+
+        def _look(self, words, typed=False, is_sure=False):
             """"Look at this": sends one picture of the front window along with the request."""
-            if not look.is_asked(words):
+            if not (is_sure or look.is_asked(words)):
                 return False
             self._fall_silent()
             wanted = self.looking
@@ -1299,12 +1343,30 @@ def main():
                     text = look.text(picture)
                     self.post(lambda: self.looking == wanted and self.ask(words, typed, (picture, app, text)))
                 threading.Thread(target=read, daemon=True).start()
-            try:
-                look.take([int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()], taken)
-            except OSError as problem:
-                activity.error("a window was not looked at", f"Looking at a window: {problem}")
-                taken(None, "I couldn't look at that window.")
+
+            def shoot():
+                try:
+                    look.take(self.own_windows(), taken)
+                except OSError as problem:
+                    activity.error("a window was not looked at", f"Looking at a window: {problem}")
+                    taken(None, "I couldn't look at that window.")
+
+            def seen(window, problem):
+                if self.looking != wanted:
+                    return
+                if problem:
+                    return self._refuse_to_look(words, problem)
+                if not window or not window.is_enough:
+                    return shoot()
+                activity.add(words, "Read a window", window.app)
+                self.ask(words, typed, (window, window.app, window.text))
+            shoot() if elements.is_about_looks(words) else elements.read_soon(seen, self.post)
             return True
+
+        def own_windows(self):
+            """Those that must not be in a picture."""
+            mark.hide()
+            return [int(w.winId()) for w in (self.window, self.orb_popup, self.pane, self.button) if w.isVisible()]
 
         def _refuse_to_look(self, words, reason):
             self.state.deep_next = False
@@ -1403,6 +1465,7 @@ def main():
         def _fall_silent(self):
             """Stops speaking and listening, because something was typed."""
             self.looking += 1
+            self.brain.stop_touching()
             self.dictated = self.state.timeline = None
             self.state.hits = ()
             self._cut_short()
@@ -1411,12 +1474,13 @@ def main():
                 self.listener.stop()
             self.keep_talking = False
 
-        def ask(self, words, typed=False, picture=None, advice=None, data=None):
+        def ask(self, words, typed=False, picture=None, advice=None, read=None):
             """Returns False if the request was turned down."""
             self._fall_silent()
+            self.front.found = None
             if self.brain.is_full:
                 return self._refuse(words, typed, settings.mode()["refusal"])
-            if ai.needs_internet(self.brain.provider_for(words)) and is_offline() and not self.brain.can_stay_here():
+            if ai.needs_internet(self.brain.provider_for(words, read)) and is_offline() and not self.brain.can_stay_here():
                 return self._refuse(words, typed, "I can't reach the internet right now.")
             if not self.is_silent:
                 self.speaker.warm()
@@ -1424,13 +1488,14 @@ def main():
                 self._clear_log()  # the old conversation stays in the list
             log = list(self.state.log)
             is_private = any(entry.is_private for entry in self.state.log)
-            self._add(Entry(True, words, ai=ai.company(self.brain.provider_for(words))))
+            self._add(Entry(True, words, ai=ai.company(self.brain.provider_for(words, read))))
             deep = self.state.deep_next or thinking.asks_for_deep_dive(words)
             self.state.deep_next, self.state.is_deep = False, deep
             self.show("thinking", words, replacing=typed)  # spoken words are already on screen
             job = self.brain.ask(words, lambda provider: talks.handover(log, provider), lambda *event: self._handle(*event, typed=typed), deep, is_private, picture, advice,
-                                 data or summary.data(when) if data or not (advice or picture) and (when := summary.wanted(words)) else None)
-            if not advice and not picture:
+                                 summary.data(when) if not (advice or picture or read) and (when := summary.wanted(words)) else None, read)
+            job.is_about_outside = bool(read)
+            if not (advice or picture or read):
                 self._offer_skill(words)
             job.screen, job.talk = talks.screen, talks.current if privacy.keeps_talks() else None
             self._step_aside(job, 15000)
@@ -1449,7 +1514,7 @@ def main():
 
         def _note(self, words, job):
             """Adds an answer. Another conversation may be on screen by the time it arrives."""
-            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, ai=job.link.company)
+            entry = Entry(False, words, job.has_read_private, is_secret=job.has_read_secret, is_outside=job.is_about_outside or job.saw_window, ai=job.link.company)
             if job.screen == talks.screen or job.talk == talks.current:
                 if job.talk != talks.current:
                     talks.leave_out(entry)  # its question was deleted, or never saved
@@ -1560,9 +1625,10 @@ def main():
             else:
                 self.settle()
 
-        def tell(self, news):
+        def tell(self, news, is_logged=True):
             """News that nobody asked for. It waits until nothing else is being said."""
-            self._add(Entry(False, news))
+            if is_logged:
+                self._add(Entry(False, news))
             self.announcements.append(news)
             if not (self.is_listening or self.is_teaching or self.speaker.is_speaking or self.brain.foreground):
                 self.settle()
@@ -1645,8 +1711,8 @@ def main():
             self._stop_confirming()
             if self.state.phase == "asking":
                 self.answer(False)
-            if self.brain.foreground:
-                self.brain.cancel(self.brain.foreground)
+            for job in filter(None, (self.brain.foreground, self.front.rewriting)):
+                self.brain.cancel(job)
             self.speaker.stop()
             self.hide(at_once=True)
             self.is_stopping = False
@@ -1745,6 +1811,9 @@ if __name__ == "__main__":
             resume.check_shared(shared / "chronos.json")
             places.check_shared(shared / "chronos.json")
             workspaces.check_shared(shared / "chronos.json")
+            reading.check_shared(shared / "vision.json")
+            elements.check_shared(shared / "vision.json")
+            touch.check_shared(shared / "vision.json")
             reader.check_shared(shared / "vision.json")
             find.check_shared(shared / "vision.json")
             if sys.platform == "win32":  # its rules know only Windows paths

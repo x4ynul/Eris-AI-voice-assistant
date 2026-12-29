@@ -133,7 +133,10 @@ final class OrbRenderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         guard view.window?.occlusionState.contains(.visible) == true else { return }
         // The command centre can stay open for hours, so idle at half the frame rate.
-        view.preferredFramesPerSecond = (alwaysShown && state.phase == .idle ? 30 : 60) / (Settings.mode == .eco ? 2 : 1)
+        let isCalm = alwaysShown && state.phase == .idle
+        // Nobody is there to see it after two minutes without mouse and keys.
+        let isAway = isCalm && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
+        view.preferredFramesPerSecond = isAway ? 5 : (isCalm ? 30 : 60) / (Settings.mode == .eco ? 2 : 1)
         let now = CACurrentMediaTime()
         advance(min(now - last, 0.05))
         last = now

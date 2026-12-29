@@ -18,7 +18,13 @@ func filesCheck(_ file: String) throws {
         precondition(wish.map { [$0.kind.rawValue, $0.about, $0.other, $0.only] } == Array(wanted) && wish?.isSure == (one.count < 6), "\(text): \(String(describing: wish))")
         let halt = Halt(text)
         precondition(Timeline.wish(in: text) == nil && Workspaces.wish(in: text) == nil && !Resume.isMeant(by: text) && halt != .everything && halt != .quiet, "something else takes “\(text)”")
+        precondition(Reading.wish(in: text) == nil && Touch.wish(text) == nil && !Touch.isAsked(text) && !Look.isAsked(text) && Quick.all(in: text) == nil, "two meanings: \(text)")
     }
+    // And what is meant for the window in front isn't about files.
+    let whole = try JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] ?? [:]
+    let others = Array((whole["front"]?["yes"] as? [String: Any] ?? [:]).keys) + ["front", "elements", "touch"].flatMap { part in ["look", "looks", "for the AI"].flatMap { whole[part]?[$0] as? [String] ?? [] } } + (whole["touch"]?["wishes"] as? [[String]] ?? []).map { $0[0] }
+    precondition(others.count > 30)
+    for text in others { precondition(Find.wish(in: text) == nil, "two meanings: \(text)") }
     for text in cases.none { precondition(Find.wish(in: text) == nil, "\(text): \(String(describing: Find.wish(in: text)))") }
     for one in all["picks"] as? [[Any]] ?? [] {
         let text = one[0] as? String ?? "", found = Find.picked(by: text, of: 3)
@@ -130,7 +136,7 @@ func filesCheck(_ file: String) throws {
     }
     precondition(!index.exists && names("Lisbon").isEmpty && said("Index the outside folder").hasPrefix("I can't index") && said("Index the holiday folder").hasPrefix("I don't see") && said("Delete the file index") == "There is no file index.")
     PrivateSession.isOn = true
-    precondition(said("Index the papers folder").hasPrefix("Not in a private session"))
+    precondition(said("Index the papers folder").hasPrefix("Not in a private session") && FileIndex.whyPaused == "this is a private session")
     PrivateSession.isOn = false
     precondition(said("Index the papers folder").hasPrefix("index the folder “Papers”|I'm indexing “Papers”") && FileIndex.chosen == [root])
     usleep(100_000)

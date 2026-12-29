@@ -25,8 +25,12 @@ def process_of(window):
 
 
 def program_of(window):
+    return program(process_of(window))
+
+
+def program(process):
     """Such as "chrome"."""
-    handle = kernel32.OpenProcess(0x1000, False, process_of(window))  # PROCESS_QUERY_LIMITED_INFORMATION
+    handle = kernel32.OpenProcess(0x1000, False, process)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
         return ""
     path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
@@ -244,7 +248,7 @@ class Speakers:
 def check():
     """On a real Windows PC. Changes nothing, and makes no sound."""
     assert isinstance(program_of(front_window()), str) and isinstance(windows(), list) and len(windows(with_minimised=True)) >= 0
-    assert any(name.startswith("python") for name in programs())
+    assert any(name.startswith("python") for name in programs()) and untouched() >= 0
     assert screens() and all(area[2] <= full[2] for full, area in screens()) and all(len(box_of(window)[0]) == 4 and is_ordinary(window) in (True, False) for window, *_ in windows())
     pixels, width, height = picture(0, 0, 40, 30)
     assert (len(pixels), width, height) == (4800, 40, 30)
@@ -253,3 +257,15 @@ def check():
             print("volume:", speakers.level(), "playing:", speakers.is_playing())
     except OSError as problem:
         print("no speakers here:", problem)
+
+
+class _LastInput(ctypes.Structure):
+    _fields_ = [("size", c_uint), ("at", c_uint)]
+
+
+def untouched():
+    """Seconds since the last key or movement of the mouse."""
+    last = _LastInput(ctypes.sizeof(_LastInput))
+    if not ctypes.windll.user32.GetLastInputInfo(byref(last)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - last.at) & 0xFFFFFFFF) / 1000

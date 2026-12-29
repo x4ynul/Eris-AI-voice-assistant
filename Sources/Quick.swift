@@ -69,7 +69,7 @@ enum Quick: Equatable {
             self = .brighter
         } else if said.wholeMatch(of: #/(?:turn )?(?:the )?(?:screen )?brightness down|turn down the brightness|(?:decrease|lower) the brightness|(?:make it |make the screen )?dimmer|dim the screen/#) != nil {
             self = .dimmer
-        } else if let match = said.wholeMatch(of: #/scroll (up|down)(?: a (?:bit|little|page))?/#) {
+        } else if let match = said.wholeMatch(of: #/scroll (up|down)(?: a (?:bit|little|page))?(?: (?:in|on) (?:this|the) (?:window|page))?/#) {
             self = .scroll(down: match.1 == "down")
         } else if said.wholeMatch(of: #/what time is it|(?:what|what is|tell me) the time|(?:do you know|tell me) what time it is/#) != nil {
             self = .time
@@ -175,7 +175,7 @@ enum Quick: Equatable {
         case .previous: return Self.press(media: 18)
         case .brighter: return Self.press(key: 144, times: 3)
         case .dimmer: return Self.press(key: 145, times: 3)
-        case .scroll(let down): return NSApp.isActive ? nil : Self.press(key: down ? 121 : 116)
+        case .scroll(let down): return NSApp.isActive || NSWorkspace.shared.frontmostApplication.map { (try? Look.allow($0.localizedName ?? "", "", id: $0.bundleIdentifier ?? "")) == nil } ?? true ? nil : Self.press(key: down ? 121 : 116)
         case .open(let app):
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in if let error { Diagnostics.add("an app did not open", "Opening an app: \(error.localizedDescription)") } }
             return Outcome()

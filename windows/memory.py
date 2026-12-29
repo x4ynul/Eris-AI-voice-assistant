@@ -776,7 +776,8 @@ SKILL = re.compile(r"<skill(\s+once)?\s*>(.*?)</skill\s*>", re.I | re.S)  # what
 
 def visible(reply, is_complete=False):
     """A reply without its memory tags, or the one that says there is nothing to say. While it is still arriving, it ends where an unfinished tag starts."""
-    reply = re.split(r"<skill\b", SKILL.sub("", reply), maxsplit=1, flags=re.IGNORECASE)[0]
+    import touch
+    reply = re.split(r"<skill\b", SKILL.sub("", touch.visible(reply)), maxsplit=1, flags=re.IGNORECASE)[0]
     if is_complete and re.search(r"<quiet", reply, re.IGNORECASE):  # some models put quotes or a full stop around it
         rest = visible(re.sub(r"<quiet>[^<]*</quiet>|<quiet[^>\n]*>?", "", reply, flags=re.IGNORECASE), True)
         return rest if any(c.isalnum() for c in rest) else ""
@@ -787,7 +788,7 @@ def visible(reply, is_complete=False):
         words = words[:start.start()]
     # It may have stopped in the middle of the tag's name.
     start = words.rfind("<")
-    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill>")):
+    if start >= 0 and any(tag.startswith(words[start:].lower()) for tag in ("<remember", "<forget", "</remember>", "</forget>", "<quiet/>", "<skill>", "<act>")):
         words = words[:start]
     return words
 

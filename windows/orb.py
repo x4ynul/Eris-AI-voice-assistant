@@ -15,6 +15,13 @@ TINTS = {"thinking": (1, 0.46, 0.10), "speaking": (0.12, 0.70, 1), "listening": 
 PRESETS = [("Violet", "8A5CFF"), ("Rose", "FF4F8B"), ("Crimson", "FF3040"), ("Emerald", "20E08A"), ("White", "FFFFFF")]
 
 
+def _is_alone():
+    if sys.platform != "win32":  # only when it is tested on a Mac
+        return False
+    import win
+    return win.untouched() > 120
+
+
 def tint(hex):
     """Light for the shader, or None for the original colours. Only hue and saturation count: a dark choice would make
     the orb invisible."""
@@ -118,7 +125,9 @@ class Orb(QOpenGLWidget):
         if self.window().isMinimized():
             return
         # The main window can stay open for hours, so idle at half the frame rate.
-        self._timer.setInterval((33 if self.always_shown and self.state.phase == "idle" else 16) * (2 if settings.get("mode") == "eco" else 1))
+        is_calm = self.always_shown and self.state.phase == "idle"
+        # Nobody is there to see it after two minutes without mouse and keys.
+        self._timer.setInterval(200 if is_calm and _is_alone() else (33 if is_calm else 16) * (2 if settings.get("mode") == "eco" else 1))
         self._advance(min(self._clock.restart() / 1000, 0.05))
         self.update()
 
