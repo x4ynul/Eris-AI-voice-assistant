@@ -1,7 +1,7 @@
 """What the user says about skills. Simple ones are understood here, without the AI; for the rest the AI writes a draft in the fixed form.
 Whoever wrote it, nothing is saved before the user has seen the steps and allowed them. The same as in Sources/Teach.swift."""
 import re, time
-import activity, forge, memory, privacy, quick, skill, wakeword
+import activity, forge, memory, privacy, quick, skill, wakeword, workspaces
 from skill import Schedule, Skill, Step
 
 _MEANT = {"yes please", "yes do it", "yes go ahead", "go ahead", "do it", "no thanks", "no thank you", "leave it", "not now", "deny", "allow", "allow it", "sure", "okay", "yeah", "nope", "of course", "thanks",
@@ -23,7 +23,7 @@ def problem(phrase):
 
 def is_taken(words):
     """Whether it means something without any skill."""
-    return bool(wakeword.halt(words) or wakeword.wants_silence(words) is not None or privacy.wants_session(words) is not None or quick.commands_in(words) or wakeword.is_all(words))
+    return bool(wakeword.halt(words) or wakeword.wants_silence(words) is not None or privacy.wants_session(words) is not None or quick.commands_in(words) or workspaces.wish(words) or wakeword.is_all(words))
 
 
 def clash(one, replacing=None):
@@ -210,7 +210,7 @@ A skill is JSON in <skill>…</skill>, which the app takes out of your reply, ch
 {"name": "Movie time", "description": "…", "phrases": ["movie time"], "steps": [{"do": "turn on silent mode"}, …]}
 Optional: "inputs": [{"name": "city", "question": "Which city?", "value": "a default"}], used as {{city}}, also in phrases; "schedule": {"time": "08:00", "days": [1,2,3,4,5]} (1 is Monday), {"time": …, "date": "2027-03-01"} \
 or {"every": 30} minutes; "event": {"file": "~/Downloads", "ending": "pdf"}, {"opens": "Zoom"} or {"quits": "Zoom"}.
-Each step does exactly one thing: "do": only one of the everyday commands the app knows by itself (volume, mute, play, pause, next song, brighter, dim the screen, open or quit an app that is installed, set a timer, turn on or off silent mode); "say": text; \
+Each step does exactly one thing: "do": only one of the everyday commands the app knows by itself (volume, mute, play, pause, next song, brighter, dim the screen, open or quit an app that is installed, open one of the user's saved workspaces, set a timer, turn on or off silent mode); "say": text; \
 "wait": seconds; "move" or "copy": a path, with "to": a folder; "run": one plain PowerShell command, such as Start-Process 'https://…'; "ai": a request to you at that time, only if it takes judgement, because it costs tokens; \
 "ask": a question that waits for the user's OK; "use": another skill's name, with "with": {"city": "…"}.
 A step may also have "if" and "check" (whether it worked): one of {"exists": path}, {"runs": app}, {"between": ["18:00", "23:00"]}, {"days": [6, 7]}, {"contains": [text, words]}, each with "not": true if wanted; "each": "~/Downloads/*.png" or \

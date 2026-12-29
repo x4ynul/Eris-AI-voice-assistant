@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos):
+    for part in (skill, forge, triggers, chronos, workspaces):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -444,7 +444,7 @@ def main():
                     return True
             wish = teach.wish(words)
             if not wish:
-                return False
+                return self._workspace(words)
             kind, *given = wish
             kept = forge.by_id(given[0]) if kind in ("run", "delete", "turn", "rehearse") else None
             if kind == "run":
@@ -480,6 +480,24 @@ def main():
                 self._fall_silent()
                 self.report("Nothing was done. What it would do now is in the conversation.")
             return True
+
+        def _workspace(self, words):
+            """"Save this as my podcast setup". To open one is an everyday command."""
+            kind, *given = workspaces.reply(words) or [None]
+            if kind == "say":
+                return self._reply(words, given[0])
+            if kind == "show":
+                self._fall_silent()
+                self.stop()
+                self.open_window()
+                self._set("shows_skills", True)
+            elif kind == "ask":
+                concern, detail, then = given
+                self._fall_silent()
+                self._add(Entry(True, words))
+                self._put(thinking.Job(words, False), concern, detail, lambda is_allowed, span: (news := then(is_allowed)) and self.tell(news))
+                self.ask_for_consent()
+            return bool(kind)
 
         def _reply(self, words, reply):
             self._fall_silent()
@@ -1493,6 +1511,7 @@ if __name__ == "__main__":
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
+            workspaces.check_shared(shared / "chronos.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

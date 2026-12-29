@@ -147,7 +147,7 @@ class Worker:
         """Doing it once more changes nothing."""
         step = run.skill.steps[i]
         if step.act == "do":
-            return all(kind in ("volume", "mute", "open", "centre", "time", "date", "time left") for kind, *_ in quick.commands_in(step.text) or [])
+            return all(kind in ("volume", "mute", "open", "workspace", "centre", "time", "date", "time left") for kind, *_ in quick.commands_in(step.text) or [])
         return step.act in ("say", "ask", "wait") or step.act == "ai" and run.marks[i].is_untouched
 
     # Going on

@@ -26,6 +26,7 @@ struct SkillsView: View {
                 list
                 if let kept { card(kept).transition(.opacity.combined(with: .offset(y: 14))) }
             }
+            if draft == nil { WorkspaceList() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 14)

@@ -50,7 +50,7 @@ def bounds_of(window):
     return (max(r.left, left), max(r.top, top), min(r.right, left + user32.GetSystemMetrics(78)), min(r.bottom, top + user32.GetSystemMetrics(79)))
 
 
-def windows():
+def windows(with_minimised=False):
     """Those the user can see, from front to back: (window, process, title, width, height)."""
     found, seen, window = [], set(), user32.GetTopWindow(None)
     while window and window not in seen:  # it could go round when windows change places meanwhile
@@ -58,7 +58,7 @@ def windows():
         hidden = c_int(0)
         dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 14, byref(hidden), 4)  # DWMWA_CLOAKED: on another desktop, or asleep
         is_tool = user32.GetWindowLongW(wintypes.HWND(window), -20) & 0x80  # WS_EX_TOOLWINDOW
-        if user32.IsWindowVisible(wintypes.HWND(window)) and not user32.IsIconic(wintypes.HWND(window)) and not hidden.value and not is_tool:
+        if user32.IsWindowVisible(wintypes.HWND(window)) and (with_minimised or not user32.IsIconic(wintypes.HWND(window))) and not hidden.value and not is_tool:
             left, top, right, bottom = bounds_of(window)
             name = ctypes.create_unicode_buffer(64)
             user32.GetClassNameW(wintypes.HWND(window), name, 64)
@@ -88,6 +88,13 @@ def programs():
 def close(window):
     """Asks it to close, so it can still ask about unsaved work."""
     return bool(user32.PostMessageW(wintypes.HWND(window), 0x10, 0, 0))  # WM_CLOSE
+
+
+def raise_window(window):
+    """Brings it to the front, also when it is minimised. Windows may only let it blink instead."""
+    if user32.IsIconic(wintypes.HWND(window)):
+        user32.ShowWindowAsync(wintypes.HWND(window), 9)  # SW_RESTORE
+    user32.SetForegroundWindow(wintypes.HWND(window))
 
 
 def hide_from_pictures(window, on):
@@ -190,7 +197,7 @@ class Speakers:
 
 def check():
     """On a real Windows PC. Changes nothing, and makes no sound."""
-    assert isinstance(program_of(front_window()), str) and isinstance(windows(), list)
+    assert isinstance(program_of(front_window()), str) and isinstance(windows(), list) and len(windows(with_minimised=True)) >= 0
     assert any(name.startswith("python") for name in programs())
     pixels, width, height = picture(0, 0, 40, 30)
     assert (len(pixels), width, height) == (4800, 40, 30)

@@ -1,0 +1,18 @@
+{
+ "workspaces": {
+  "names": ["Podcast", "Film editing", "Just chatting"],
+  "said": [
+   ["Eris, open my podcast setup.", "open Podcast"], ["Podcast setup please", "open Podcast"], ["Can you open up the podcast workspace?", "open Podcast"], ["Open my pod cast set up", "open Podcast"],
+   ["Switch to my film editing setup", "open Film editing"], ["Open my just chatting setup", "open Just chatting"], ["Open my podcast setup and turn the volume down", "open Podcast", "other"],
+   ["Save this as my studio setup", "save", "Studio"], ["Eris, save my workspace as iOS work.", "save", "IOS work"], ["Please save this workspace as “Late shift”", "save", "Late shift"], ["Save what's open as my music and video setup", "save", "Music and video"],
+   ["Remember this as my podcast setup", "save", "Podcast"], ["Keep these apps as my writing workspace", "save", "Writing"], ["Save my workspace", "save", ""], ["Save this as my new workspace", "save", ""], ["Update my podcast setup", "save", "Podcast"],
+   ["Rename my podcast setup to Radio", "rename", "Podcast", "Radio"], ["Delete the film editing setup", "delete", "Film editing"], ["Go back to the old podcast setup", "back", "Podcast"], ["Undo the last change to my podcast setup", "back", "Podcast"],
+   ["What workspaces do I have?", "list"], ["List my setups", "list"], ["Show me my workspaces", "show"]
+  ],
+  "none": [
+   "Save this as my podcast recording", "Save the workspace settings", "Open the setup file", "Open my Slack workspace", "How do I save my workspace in VS Code?", "What is a workspace?", "Set up my podcast", "Delete the setup wizard", "Rename the workspace folder to studio",
+   "What's the best podcast setup?", "Tell me about my podcast setup", "Save this as a setup guide", "Remember that my podcast setup uses two microphones", "Open the podcast setup guide", "Is my podcast setup good?", "Keep my workspace clean", "Close my podcast setup",
+   "Save this file as my podcast setup", "Save this as my podcast setup and open Mail", "Forget what I said about my podcast setup", "Delete my work setup", "Clean up my workspace", "Save my workspace as a file that I can send", "Order the podcast setup from last week"
+  ]
+ }
+}
