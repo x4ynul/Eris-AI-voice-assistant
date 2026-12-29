@@ -41,7 +41,7 @@ enum Settings {
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
         "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
-        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false, "showChat": true, "showSettings": false,
+        "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false, "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
     ]
     static let store: UserDefaults = {

@@ -177,6 +177,7 @@ struct PrivacyPage: View {
             note("\(Settings.assistantName) doesn't look at these apps, read them or press anything in them, even if you ask. Opening and quitting them still works. Password managers are never looked at.")
             Chip(title: "Add…", action: add)
         }
+        card { IndexList() }
         card { GrantList(state: state) }
     }
 

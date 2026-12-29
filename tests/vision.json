@@ -1,2 +1,69 @@
 {
+  "files": {
+    "wishes": [
+      ["Find the contract with the landlord", "find", "contract with the landlord"],
+      ["Eris, where is my file about the tea trip?", "find", "the tea trip"],
+      ["Where's my rental contract?", "find", "rental contract"],
+      ["Which document mentions Lisbon?", "find", "lisbon"],
+      ["What files do I have about the garden?", "find", "the garden"],
+      ["Can you find the invoice from Ikea and open it?", "find", "invoice from ikea"],
+      ["Find the PDF about solar panels", "find", "solar panels", "", "pdf"],
+      ["Find my spreadsheet with the wedding guests", "find", "with the wedding guests", "", "sheet"],
+      ["Where did I save the letter to the bank?", "find", "letter to the bank"],
+      ["Search my files for the boiler", "find", "the boiler"],
+      ["Find anything about Lisbon in my documents", "find", "lisbon"],
+      ["Find the manual for the dishwasher", "find", "manual for the dishwasher", "", "", false],
+      ["Find a document about bees", "find", "bees", "", "", false],
+      ["Where is report.pdf?", "named", "report.pdf"],
+      ["Summarise report.pdf", "named read", "report.pdf"],
+      ["Summarize report dot pdf for me", "named read", "report.pdf"],
+      ["How much did I spend in the sheet expenses.xlsx?", "named read", "How much did I spend in the sheet expenses.xlsx"],
+      ["What does Annual plan.docx say about costs?", "named read", "Annual plan.docx"],
+      ["What does the contract say about notice?", "read", "contract"],
+      ["Summarise my rental contract", "read", "rental contract"],
+      ["What is the notice period in my rental contract?", "read", "rental contract"],
+      ["How much did I spend according to the sheet expenses?", "read", "expenses", "", "sheet"],
+      ["Compare a.docx with b.docx", "compare", "a.docx", "b.docx"],
+      ["What are the differences between old plan.txt and new plan.txt?", "compare", "old plan.txt", "new plan.txt"],
+      ["Index my Documents folder", "index", "documents"],
+      ["Start indexing downloads", "index", "downloads"],
+      ["Make an index of the tax folder", "index", "tax"],
+      ["Index my files", "index"],
+      ["Index ~/Work/Plans", "index", "~/Work/Plans"],
+      ["Stop indexing my Documents folder", "stop", "documents"],
+      ["Stop indexing", "stop"],
+      ["Delete the file index", "delete"],
+      ["Which folders do you index?", "status"]
+    ],
+    "none": [
+      "Find a good restaurant near me", "Find the cheapest flight to Lisbon", "Find the email about the contract", "Find the contract online", "Find a contract lawyer", "Which document do I need for a visa?",
+      "What did we say about the contract in our conversation?", "Find the note about the tea trip", "What do you know about Lisbon?", "Where is Lisbon?", "Where is my phone?", "Find the file where the login code is",
+      "Which file has the bug?", "Summarise this document", "Summarise the document", "Summarise the report you just wrote", "Summarise the news", "Summarise my week", "Explain the contract law of France", "Open the letter",
+      "Find the contract and send it to Anna", "Delete notes.txt", "Rename report.pdf to plan.pdf", "Open report.pdf", "Write a letter to the landlord as a document", "Compare the iPhone with the Pixel", "Compare a.docx with Claude",
+      "What is an index?", "Index funds or single stocks?", "What is the index of my database?", "Delete the index", "Stop", "Find my documents", "What does the fox say?", "How much sugar is in the tea?", "Find the invoice number",
+      "Read my email", "Remember that the contract ends in May", "Is there a letter K in Greek?", "What changed in report.docx since yesterday?", "Show me how to write a letter"
+    ],
+    "picks": [["Yes", 0, false], ["Eris, open it please", 0, false], ["The second one", 1, false], ["Open the third", 2, false], ["number two", 1, false], ["the last one", 2, false], ["Summarise it", 0, true], ["Summarise the second one", 1, true],
+      ["What does it say about notice?", 0, true], ["the fourth one", null, false], ["the second world war", null, false], ["one", null, false], ["Read my email", null, false]],
+    "read": [
+      {"name": "letter.docx", "text": "Dear landlord,\nthe notice & the rent.\nMonth \tRent \t\nMay \t900 \t\nBye\n", "sums": [], "parts": {
+        "word/document.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:body><w:p><w:r><w:t>Dear </w:t></w:r><w:r><w:t>landlord,</w:t><w:br/><w:t>the notice &amp; the rent.</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Month</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Rent</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>May</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>900</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><mc:AlternateContent><mc:Choice><w:r><w:t>Bye</w:t></w:r></mc:Choice><mc:Fallback><w:r><w:t>Bye</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p></w:body></w:document>"}},
+      {"name": "expenses.xlsx", "text": "Sheet: May\nWhat\tDay\tCost\nTea\t2026-05-03\t4.5\nTrain\t2026-05-04\t\t12\nyes\t\t0.1\n", "sums": ["May, column C “Cost”: 4.6 from 2 numbers"], "parts": {
+        "xl/workbook.xml": "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><workbookPr/><sheets><sheet name=\"May\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+        "xl/_rels/workbook.xml.rels": "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+        "xl/sharedStrings.xml": "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>What</t></si><si><r><t>T</t></r><r><t>ea</t></r><rPh><t>no</t></rPh></si></sst>",
+        "xl/styles.xml": "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><numFmts><numFmt numFmtId=\"164\" formatCode=\"&quot;day&quot; 0.00\"/><numFmt numFmtId=\"165\" formatCode=\"[$-409]d/mmm/yy\"/></numFmts><cellStyleXfs><xf numFmtId=\"14\"/></cellStyleXfs><cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/><xf numFmtId=\"164\"/><xf numFmtId=\"165\"/></cellXfs></styleSheet>",
+        "xl/worksheets/sheet1.xml": "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"inlineStr\"><is><t>Day</t></is></c><c r=\"C1\" t=\"str\"><v>Cost</v></c></row><row><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"B2\" s=\"1\"><v>46145</v></c><c r=\"C2\" s=\"2\"><f>2+2.5</f><v>4.5</v></c></row><row><c t=\"inlineStr\"><is><t>Train</t></is></c><c s=\"3\"><v>46146</v></c><c r=\"D3\"><v>12</v></c></row><row><c t=\"b\"><v>1</v></c><c r=\"C4\"><v>0.1</v></c></row></sheetData></worksheet>"}}
+    ],
+    "refused": [
+      {"name": "nothing.docx", "why": "it is damaged", "parts": {"readme.txt": "Hello"}},
+      {"name": "half.docx", "why": "it is damaged", "parts": {"word/document.xml": "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p>"}},
+      {"name": "outside.docx", "why": "it is damaged", "parts": {"word/document.xml": "<?xml version=\"1.0\"?><!DOCTYPE d [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>"}},
+      {"name": "laughs.docx", "why": "it is damaged", "parts": {"word/document.xml": "<?xml version=\"1.0\"?><!DOCTYPE d [<!ENTITY a \"ha\"><!ENTITY b \"&a;&a;&a;&a;\">]><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>"}}
+    ],
+    "compared": [
+      {"old": "Rent: 900 euros a month\nNo pets\nNotice: three months\nThe end", "new": "Rent: 950 euros a month\nNotice: three months\nThe garden may be used\nThe  end",
+       "added": ["The garden may be used"], "removed": ["No pets"], "changed": [["Rent: 900 euros a month", "Rent: 950 euros a month"]]}
+    ]
+  }
 }

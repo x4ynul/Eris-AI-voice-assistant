@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, diary, fileindex, files, find, forge, guard, health, holdkey, kept, log, look, memory, permissions, places, portable, privacy, quick, reader, resume, routing, service, settings, skill, summary, takeback, talks, teach, timeline, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume):
+    for part in (skill, forge, triggers, chronos, places, workspaces, takeback, timeline, kept, versions, summary, resume, fileindex):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -343,6 +343,7 @@ def main():
             self._check_ai()
             if self.is_skilled:
                 self.triggers.tick()
+            fileindex.index.look_again()
 
         def _check_ai(self):
             """Finds out whether the AI can answer before the user needs it."""
@@ -430,6 +431,8 @@ def main():
                 self.worker.resume()
                 self.triggers.refresh()
                 self.triggers.resume()
+                if folders := fileindex.chosen():
+                    fileindex.index.begin(folders)
             if "--ask" not in sys.argv:
                 QTimer.singleShot(3000, begin)
 
@@ -604,7 +607,15 @@ def main():
 
         def _workspace(self, words):
             """"Save this as my podcast setup". To open one is an everyday command."""
-            kind, *given = workspaces.reply(words) or [None]
+            return self._carry_out(workspaces.reply(words), words)
+
+        def _files(self, words, typed=False):
+            """"Index my Documents folder", "find the contract with the landlord"."""
+            wish = find.wish(words)
+            return bool(wish) and self._carry_out(find.reply(wish), words)
+
+        def _carry_out(self, reply, words):
+            kind, *given = reply or [None]
             if kind == "say":
                 return self._reply(words, given[0])
             if kind == "show":
@@ -1106,7 +1117,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._look_back(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words) or self._look_back(words) or self._files(words) or self._quick(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -1135,7 +1146,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._look_back(words, typed=True) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._take_back(words) or self._skill(words, typed=True) or self._look_back(words, typed=True) or self._files(words, typed=True) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1646,6 +1657,8 @@ if __name__ == "__main__":
             resume.check_shared(shared / "chronos.json")
             places.check_shared(shared / "chronos.json")
             workspaces.check_shared(shared / "chronos.json")
+            reader.check_shared(shared / "vision.json")
+            find.check_shared(shared / "vision.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

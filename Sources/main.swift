@@ -543,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || files(text) || quick(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -577,7 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -822,6 +822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.timers.load().forEach(self.tell)
             self.worker.resume()
             self.triggers.begin()
+            if !FileIndex.chosen.isEmpty { FileIndex.shared.begin(FileIndex.chosen) }
             self.isReady = true
         }
     }
@@ -998,8 +999,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     /// "Save this as my podcast setup". To open one is an everyday command.
-    private func workspace(_ text: String) -> Bool {
-        switch Workspaces.reply(to: text) {
+    private func workspace(_ text: String) -> Bool { carryOut(Workspaces.reply(to: text), text) }
+    private func carryOut(_ reply: Workspaces.Reply?, _ text: String) -> Bool {
+        switch reply {
         case nil: return false
         case .say(let words): return answer(text, words)
         case .show:
@@ -1016,6 +1018,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             askForConsent()
         }
         return true
+    }
+    /// "Index my Documents folder", "find the contract with the landlord".
+    private func files(_ text: String, typed: Bool = false) -> Bool {
+        guard let wish = Find.wish(in: text) else { return false }
+        return carryOut(Find.reply(to: wish), text)
     }
     private func answer(_ text: String, _ reply: String) -> Bool {
         fallSilent()
@@ -1425,6 +1432,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
+        try filesCheck(CommandLine.arguments[i + 1] + "/vision.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

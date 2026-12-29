@@ -35,7 +35,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Forge | `Skill` (the form), `Forge` (the library and what an approval covers), `Teach`, `Worker` (the runner), `Triggers`, `SkillsView`, `SkillCheck` | `skill.py`, `forge.py`, `teach.py`, `worker.py`, `triggers.py`, `skillsview.py` |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
-| Vision | `Look` | `look.py` |
+| Vision | `Look`, `FileIndex`, `Find`, `Reader`, `FilesCheck` | `look.py`, `fileindex.py`, `find.py`, `reader.py` |
 | Connect | `Diary` (calendar and email, read only) | `diary.py` (Outlook) |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
 | Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
@@ -50,6 +50,7 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Memory (SQLite) | `~/Library/Application Support/Eris/memory.db` | `%LOCALAPPDATA%\Eris\memory.db` |
 | Skills with their last 20 versions, and work that is not finished (SQLite) | `~/Library/Application Support/Eris/forge.db` | `%LOCALAPPDATA%\Eris\forge.db` |
 | Workspaces (50), decisions and bookmarks (500 each) (SQLite) | `~/Library/Application Support/Eris/chronos.db` | `%LOCALAPPDATA%\Eris\chronos.db` |
+| Names, dates and words of the files in folders the user chose (SQLite, 20,000 files), off until then | `~/Library/Application Support/Eris/files.db` | `%LOCALAPPDATA%\Eris\files.db` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |

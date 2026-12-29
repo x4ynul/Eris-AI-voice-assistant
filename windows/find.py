@@ -1,0 +1,247 @@
+"""Understands what the user wants with their files: find one, read one, compare two, or the index for all of that. The same as Sources/Find.swift;
+both have to pass "files" in tests/vision.json."""
+import os, re
+from dataclasses import dataclass
+import activity, fileindex, guard, privacy, recall, settings, teach, wakeword
+
+
+@dataclass(frozen=True)
+class Wish:
+    kind: str  # find, named, read, named read, compare, index, stop, delete, status
+    about: str = ""  # what the file is about, its name, or the folder
+    other: str = ""  # the second one to compare
+    only: str = ""  # the kind of file: pdf, sheet or word
+    is_sure: bool = True  # otherwise it could mean the web, and only counts if something fits
+
+
+# What people call a file, what papers of their own are called, and what could as well be on the web.
+_ANY = "pdf files?|pdfs?|excel (?:files?|sheets?)|csv files?|csvs?|spreadsheets?|sheets?|word (?:files?|documents?)|text files?|files?|documents?|docs?"
+_OWN = "contracts?|agreements?|leases?|invoices?|receipts?|letters?|cvs?|resumes?|certificates?|warranty|payslips?|essays?|thesis"
+_WEAK = "reports?|manuals?|presentations?|slides|statements?|policy|policies|forms?|budgets?|bills?|drafts?"
+_SAYS = "mentions?|says?|contains?|is about|are about|talks? about"
+_LINK = f"about|with|from|for|of|on|to|by|called|named|titled|mentioning|containing|regarding|concerning|(?:that|which) (?:{_SAYS})"
+_FILE = "(?:pdf|docx|xlsx|csv|tsv|txt|md|markdown)"
+_NAME = rf"[\"“]?([^\"“”?\n]{{1,160}}?\.{_FILE})[\"”]?"
+# Then it is about the web, a conversation, a program or what is on the screen.
+_ELSEWHERE = re.compile(r"\b(?:online|web|websites?|sites?|internet|google|bing|wikipedia|youtube|e ?mails?|mails?|inbox|gmail|outlook|messages?|conversations?|chats?|notes?|memory|calendar|git|github|commits?|branch|news|articles?"
+                        r"|functions?|class|classes|code|bugs?|methods?|variables?|tests?|login|errors?|imports?|scripts?|repo|repository|modules?|components?|api|config|clipboard|screen|windows?|page|tab|selected|selection|highlighted"
+                        r"|you|we|us|this|these|those|it|just)\b")
+_THEN = re.compile(r"\band (?:then )?(?:summari[sz]e|send|e ?mail|delete|remove|move|copy|rename|print|read|tell|translate|make|write|put|save|give|check|compare|attach|upload|share|edit|change|sign|explain|convert|add|fill|sum)\b")
+_FOLDERS = "documents|desktop|downloads|pictures|music|movies|videos"
+
+
+def wish(words):
+    said = re.sub(r"^(?:(?:please|hey|ok|okay|now|so) )+|(?: (?:please|now|for me))+$", "", wakeword.remainder(words))
+    said = re.sub(r"^(?:can|could|would|will) you (?:please )?", "", said)
+    if not said or len(said) > 200:
+        return None
+    raw = re.sub(r"(?:,? (?:please|now|for me))+$", "", teach.plain(words), flags=re.I)
+    return _index(said, raw) or _by_name(raw) or _by_words(said)
+
+
+def _index(said, raw):
+    match = lambda pattern: re.fullmatch(pattern, said)
+    if "index" not in said:
+        return None
+    if match("(?:delete|remove|erase|clear|wipe|forget|throw away|get rid of) (?:the |my |your )?(?:whole |entire )?(?:files? index|index of (?:all )?(?:my |the )?(?:files|folders|documents))"):
+        return Wish("delete")
+    if found := match("stop indexing(?: (?:all )?(?:of )?(?:my |the |our )?(.+?)(?: folder)?)?") or match("(?:remove|take) (?:my |the |our )?(.+?)(?: folder)? (?:from|out of) the files? index"):
+        return Wish("stop", "" if (found[1] or "files") in ("files", "everything") else found[1])
+    if match("(?:what|which)(?: (?:folders?|files?))?(?: (?:is|are|do you|have you|did you))?(?: in (?:the|your|my) files?)? index(?:ed|ing)?|(?:how is|show(?: me)?|what is in|what in|is) (?:the|your|my) files? index(?: doing| going| ready| done| finished| on| off)?"):
+        return Wish("status")
+    if found := re.fullmatch(r"(?:index|start indexing) (?:the folder |my folder )?[\"“]?((?:~|/|[a-z]:\\).+?)[\"”]?", raw, re.I):
+        return Wish("index", found[1])
+    whose = "(?:all )?(?:of )?(?:the files in |everything in )?(?:(?:my|the|our) )?(.+?)( folder| directory)?"
+    found = match(f"(?:index|start indexing|(?:make|build|create|start)(?: me)? (?:an? |the )?(?:files? )?index (?:of|for)) {whose}") or match(f"(?:add|put) {whose} (?:to|in|into) the files? index")
+    if found and (found[2] or re.fullmatch(_FOLDERS, found[1])):
+        return Wish("index", found[1])
+    return Wish("index") if found and found[1] in ("files", "computer", "mac", "pc") else None
+
+
+def _by_name(raw):
+    """With the ending of the file in it. In speech the dot can be a word."""
+    raw = re.sub(rf" (?:dot|point) ({_FILE})\b", r".\1", raw, flags=re.I)
+    match = lambda pattern: re.fullmatch(pattern, raw, re.I)
+    count = len(re.findall(rf"\.{_FILE}\b", raw, re.I))
+    if count == 2:
+        found = (match(rf"(?:compare|diff) {_NAME} (?:with|and|to|against) {_NAME}")
+                 or match(rf"(?:(?:what(?: is| are|['’]s)|show me|tell me|find|list) )?(?:the )?(?:differences?|changes) between {_NAME} and {_NAME}")
+                 or match(rf"(?:what (?:has )?changed|what is (?:new|different)) (?:between|from) {_NAME} (?:and|to) {_NAME}")
+                 or match(rf"how (?:does|do|is|are) {_NAME} (?:differ|different) from {_NAME}"))
+        return found and Wish("compare", found[1], found[2])
+    if count != 1:
+        return None
+    if found := match(rf"(?:find|locate|look for|search for|where is|where['’]s|where did i (?:put|save)|show me where) {_NAME}(?: is)?"):
+        return Wish("named", found[1])
+    if re.search(r"\b(?:changed|versions?|history|commit(?:s|ted)?|git|delete|remove|rename|move|send|e-?mail|convert|edit|rewrite|open|print|save|create)\b", raw, re.I):
+        return None  # something is to be done with it
+    if not re.match(r"(?:summari[sz]e|sum up|recap|explain|analy[sz]e|describe|read|what|how|who|when|which|where|why|does|do|did|is|are|was|were|tell me|give me|list|show me)\b", raw, re.I):
+        return None
+    found = re.search(_NAME, raw, re.I)
+    return found and Wish("named read", re.sub(r"^(?:summari[sz]e|sum up|recap|explain|analy[sz]e|describe|read(?: me)?|what does|what is in|what['’]s in) ", "", found[1], flags=re.I))
+
+
+def _part(text, nouns, may_be_named=False):
+    """What "my rental contract from May" is about, the word for the file in it, and whose it is. may_be_named: "the sheet expenses", with no word in between."""
+    tail = f"(?:{_LINK}) .+" + (r"|(?!and\b|or\b)\w+(?: \w+){0,4}" if may_be_named else "")
+    found = re.fullmatch(rf"(the|my|our|that|a|an|any|all(?: the| my| our)?|some) ((?:\w+ ){{0,4}}?)({nouns})(?: ({tail}))?", text)
+    if not found or may_be_named and found[4] and not re.fullmatch(_ANY, found[3]) and not re.match(f"(?:{_LINK}) ", found[4]):
+        return None
+    tail = re.sub(rf"^(?:called|named|titled|about|mentioning|containing|regarding|concerning|(?:that|which) (?:{_SAYS})) ", "", found[4] or "")
+    about = " ".join(filter(None, [found[2].strip(), "" if re.fullmatch(_ANY, found[3]) else found[3], tail]))
+    return (about, found[3], found[1]) if recall.terms(about) else None
+
+
+def _only(noun):
+    return "pdf" if noun.startswith("pdf") else "sheet" if re.match("excel|csv|spreadsheet|sheet", noun) else "word" if noun.startswith("word") else ""
+
+
+def _by_words(said):
+    said = re.sub(r" and (?:then )?(?:open|show)(?: it| me| it to me)*$", "", said)
+    if _ELSEWHERE.search(said) or _THEN.search(said):
+        return None
+    everything, own = f"{_ANY}|{_OWN}|{_WEAK}", ("my", "our", "all my", "all our")
+    match = lambda pattern: re.fullmatch(pattern, said)
+    if (found := match("(find|search for|look for|locate|show me|get(?: me)?|open|i need|i am looking for|i m looking for|where did i (?:put|save|store|leave|keep)|where do i (?:have|keep)|where(?: is| are)?|do i have|have i got) (.+)")) and (part := _part(found[2], everything)):
+        about, noun, owner = part
+        return None if found[1] == "open" and about == noun else Wish("find", about, only=_only(noun), is_sure=owner in own or owner in ("the", "that") and not re.fullmatch(_WEAK, noun))
+    if found := match(f"(?:which|what)(?: of (?:my|the|our))? ({everything}) (?:mentions?|mentioned|contains?|talks? about|says?(?: something)?(?: about)?|is about|are about|refers? to|do i have (?:about|on|with|from|for)) (.+)"):
+        return Wish("find", found[2], only=_only(found[1])) if recall.terms(found[2]) else None
+    if found := match("(?:search|look|check)(?: in| through)? (?:my|the|our) (?:files|documents) for (.+)") or match("(?:find|is there|are there|do i have) (?:(?:anything|something|everything) )?(?:(?:about|on) )?(.+) in my (?:files|documents)"):
+        return Wish("find", found[1]) if recall.terms(found[1]) else None
+    found = (match("what (?:does|do|did) (.+?) say(?: (?:about|on) .+)?") or match("(?:summari[sz]e|sum up|give me a summary of|explain) (.+)") or match("what(?: is| are)?(?: written)? in (.+)")
+             or match("(?:what|when|who|how|does|is|are|which|did) .+? (?:in|according to) ((?:my|our|the) .+)"))
+    if found and (part := _part(found[1], f"{_ANY}|{_OWN}", True)) and part[2] in ("the", *own):
+        return Wish("read", part[0], only=_only(part[1]))
+    return None
+
+
+_ORDER, _NUMBERS = ["first", "second", "third", "fourth", "fifth"], ["one", "two", "three", "four", "five"]
+
+
+def picked(words, count, yes):
+    """Which one of a list "yes" or "the second one" means, and whether it is to be read and not opened: "summarise it". Or None."""
+    said = re.sub(r"(?: (?:please|for me))+$", "", wakeword.remainder(words))
+    if said in yes:
+        return 0, False
+    said = re.sub(r"^(?:(?:please|ok|okay|yes) )+", "", said)
+    if re.fullmatch("(?:summari[sz]e|sum up|explain|read) (?:it|that|this)|what (?:does|is) (?:it|that) (?:say|about)(?: about .+)?", said):
+        return 0, True
+    found = re.fullmatch(rf"(?:(open|show me|show|take|i mean|summari[sz]e|sum up|explain|read) )?(?:the )?(?:({'|'.join(_ORDER)}|last|1st|2nd|3rd|4th|5th)(?: (?:one|file|document))?|(?:number|file) ({'|'.join(_NUMBERS)}|[1-5]))", said)
+    if not found:
+        return None
+    word = found[2] or found[3]
+    at = count - 1 if word == "last" else int(word[0]) - 1 if word[0].isdigit() else (_ORDER if word in _ORDER else _NUMBERS).index(word)
+    return (at, bool(re.match("su|ex|re", found[1] or ""))) if at < count else None
+
+
+# The index
+
+WHAT_IT_IS = "Names, dates and words of its files, kept only on this PC, until you say “delete the file index”."
+_NOT_NOW = "Not in a private session, because an index stays on this PC."
+NOT_THIS = "I can't index that one. It is private, belongs to the system, or holds everything you have."
+
+
+def reply(wish, index=None, places=None):
+    """As workspaces.reply. places: where a folder is looked for by its name."""
+    index, chosen = index or fileindex.index, fileindex.chosen()
+    if wish.kind == "index":
+        if not wish.about:
+            return "say", "I index folders that you choose, so that I can find your files. Say, for example: index my Documents folder."
+        if privacy.is_on:
+            return "say", _NOT_NOW
+        folder = _folder(wish.about, places)
+        if not folder:
+            return "say", f"I don't see a folder called “{wish.about}”. You can choose it under Privacy in the settings."
+        folder = index.real(folder)
+        if not folder:
+            return "say", NOT_THIS
+        if known := next((one for one in chosen if folder == one or folder.startswith(one + os.sep)), None):
+            return "say", f"I already index “{fileindex.title(known)}”. {status(index)}"
+        return "ask", f"index the folder “{fileindex.title(folder)}”", WHAT_IT_IS, lambda is_allowed: add(folder, index) if is_allowed else None
+    if wish.kind == "stop":
+        if not chosen:
+            return "say", "I don't index any folder."
+        if not wish.about:
+            return "say", delete(index)
+        path = _folder(wish.about, places)
+        path = path and index.real(path)
+        folder = next((one for one in chosen if one == path or wakeword.words(fileindex.title(one)) == wakeword.words(wish.about)), None)
+        return "say", remove(folder, index) if folder else f"I don't index a folder called “{wish.about}”."
+    if wish.kind == "delete":
+        return "say", delete(index) if chosen or index.exists else "There is no file index."
+    if wish.kind == "status":
+        names = [f"“{fileindex.title(one)}”" for one in chosen]
+        listed = ", ".join(names[:-1]) + ("," if len(names) > 2 else "") + " and " + names[-1] if len(names) > 1 else "".join(names)
+        return "say", f"I index {listed}. {status(index)}" if names else "I don't index any folder. Say, for example: index my Documents folder."
+    return None
+
+
+def _folder(name, places):
+    if re.match(r"[~/\\]|[a-z]:\\", name, re.I):
+        return guard.full(name)
+    home = guard.HOME
+    wanted = "videos" if name == "movies" else name
+    # Windows may keep them in OneDrive.
+    near = [os.path.join(start, *part) for start in filter(None, [home, os.environ.get("OneDrive")]) for part in ((), ("Documents",), ("Desktop",), ("Downloads",))]
+    for place in places or [*near, str(guard.WORKSPACE)]:
+        try:
+            found = next((one for one in sorted(os.listdir(place)) if not one.startswith(".") and wakeword.words(one) == wanted and os.path.isdir(os.path.join(place, one))), None)
+        except OSError:
+            continue
+        if found:
+            return os.path.join(place, found)
+    return None
+
+
+def status(index=None):
+    files, waiting, is_full = (index or fileindex.index).state()
+    known = f"I know {files} file{'' if files == 1 else 's'}"
+    if waiting:
+        why = fileindex.why_paused()
+        return f"{known}, and go on later, because {why}." if why else f"{known} so far, and I'm still reading."
+    return f"{known}, and no more fit." if is_full else f"{known}."
+
+
+def add(folder, index=None):
+    if privacy.is_on:
+        return _NOT_NOW
+    index = index or fileindex.index
+    settings.put("indexedFolders", [one for one in fileindex.chosen() if one != folder and not one.startswith(folder + os.sep)] + [folder])
+    index.begin(fileindex.chosen())
+    activity.add("You asked for it", "Started to index a folder", folder)
+    why = fileindex.why_paused()
+    return f"I'm indexing “{fileindex.title(folder)}”" + (f" as soon as I can: right now {why}." if why else " now. You can already ask me to find something.")
+
+
+def remove(folder, index=None):
+    index = index or fileindex.index
+    if fileindex.chosen() == [folder]:
+        return delete(index)
+    settings.put("indexedFolders", [one for one in fileindex.chosen() if one != folder])
+    index.remove(folder)
+    activity.add("You asked for it", "Stopped indexing a folder", folder)
+    return f"I no longer index “{fileindex.title(folder)}”, and what I knew of it is deleted."
+
+
+def delete(index=None):
+    index = index or fileindex.index
+    settings.put("indexedFolders", [])
+    index.delete()
+    if index.exists:
+        return "I couldn't delete the file index. I no longer use it."
+    activity.add("You asked for it", "Deleted the file index")
+    return "The file index is deleted, and I no longer look at those folders. Your files are untouched."
+
+
+def check_shared(file):
+    import json, resume, timeline, workspaces
+    cases = json.loads(file.read_text(encoding="utf-8"))["files"]
+    for text, *wanted in cases["wishes"]:
+        found = wish(text)
+        assert found and [found.kind, found.about, found.other, found.only, found.is_sure] == [*wanted, *["", "", "", "", True][len(wanted):]], (text, found)
+        assert not timeline.wish(text, lambda: [], lambda: [], lambda name: []) and not workspaces.wish(text) and (wakeword.halt(text) or ("cancel",))[0] == "cancel" and not resume.is_meant(text), text
+    for text in cases["none"]:
+        assert wish(text) is None, (text, wish(text))
+    for text, at, reads in cases["picks"]:
+        assert picked(text, 3, resume.YES) == (None if at is None else (at, reads)), text

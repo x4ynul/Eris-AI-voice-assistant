@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, health, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -304,6 +304,46 @@ class ExcludedApps(Card):
         if menu.isEmpty():
             menu.addAction("No other app is open").setEnabled(False)
         menu.exec(self.add.mapToGlobal(self.add.rect().bottomLeft()))
+
+
+class IndexedFolders(Card):
+    """The folders in which files can be found by their name and words."""
+    def __init__(self, app):
+        super().__init__()
+        self._seen = None
+        self.column.addWidget(text("File index"))
+        self.lines = column(spacing=9)
+        self.column.addLayout(self.lines)
+        self.note(f"In the folders you choose here, {settings.name()} finds files by their name and by what they say. Names, dates and words of these files are kept in one file on this PC. "
+                  "A file with a password or key in it is kept by its name only, and so is a PDF. It waits in Eco mode and on battery.")
+        self.news = self.note("")
+        self.delete = Button("Delete index", lambda: self._refresh(find.delete()), "Delete index")
+        buttons = QHBoxLayout()
+        buttons.addWidget(Button("Add a folder", self._choose, "Add…"))
+        buttons.addWidget(self.delete)
+        buttons.addStretch()
+        self.column.addLayout(buttons)
+        app.state.changed.connect(self._refresh)
+        self._refresh()
+
+    def _refresh(self, news=""):
+        folders = fileindex.chosen()
+        if news or folders != self._seen:
+            self.news.setText(news or (find.status() if folders else ""))
+        if folders == self._seen:
+            return
+        self._seen = folders
+        empty(self.lines)
+        self.delete.setVisible(bool(folders))
+        for folder in folders:
+            holder = QWidget()
+            holder.setLayout(row(fileindex.title(folder), Button(f"Remove {fileindex.title(folder)}", lambda folder=folder: self._refresh(find.remove(folder)), "Remove")))
+            self.lines.addWidget(holder)
+
+    def _choose(self):
+        if folder := QFileDialog.getExistingDirectory(self, "Index a folder"):
+            folder = fileindex.index.real(folder)
+            self._refresh(find.add(folder) if folder else find.NOT_THIS)
 
 
 class VoicePicker(QWidget):
@@ -644,7 +684,7 @@ class SettingsPanel(Glass):
         show()
         saved.note("Deleting a conversation also deletes the copy that Claude Code keeps. For conversations from before version 1.2.3 Eris doesn't know which one that is; "
                    "Claude Code removes those itself, normally after 30 days.")
-        return self._page(session, saved, ExcludedApps(), GrantList(app))
+        return self._page(session, saved, ExcludedApps(), IndexedFolders(app), GrantList(app))
 
     def _show_files(self):
         if sys.platform == "win32":
