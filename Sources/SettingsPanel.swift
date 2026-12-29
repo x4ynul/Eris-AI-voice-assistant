@@ -193,6 +193,7 @@ struct SettingsPanel: View {
                 }
             }
         }
+        card { MicrophonePicker() }
         card {
             row("Silent mode") { Toggle("Silent mode", isOn: $silentMode) }
             row("Say") { SoftField("Phrase for silent mode", "silent mode", $silentPhrase, alignment: .trailing).frame(width: 190) }

@@ -732,7 +732,8 @@ class SettingsPanel(Glass):
         stop.row("Stop everything", text("Ctrl+Alt+Esc"))
         stop.note(f"Works in every app. It ends what {settings.name()} is doing, also in the background, and says no to anything that waits for your OK." if app.stop_key.is_on else
                   "Another app uses these keys. “Stop everything”, by voice or in the menu by the clock, still works.")
-        return self._page(wake, quiet, talk, stop)
+        from microphonecard import MicrophoneCard  # it needs this module
+        return self._page(wake, MicrophoneCard(app), quiet, talk, stop)
 
     def _phrase_changed(self):
         own, wakes = settings.get("silentPhrase"), settings.get("wakeWord")

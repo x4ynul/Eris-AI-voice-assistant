@@ -190,6 +190,7 @@ final class Listener {
         .compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }.first { $0.supportsOnDeviceRecognition } ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var mode = Mode.off
     private var hasTap = false
+    private var microphone: AudioDeviceID? // the one that is open, if it isn't the one macOS uses
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var recognitionEnded = false
@@ -216,18 +217,25 @@ final class Listener {
         // The input changes when headphones connect, which stops the engine.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
             guard let self, self.hasTap, note.object as? AVAudioEngine === self.engine, !self.engine.isRunning else { return }
-            if self.mode == .active { // keep what was said, and go on with the new microphone
-                self.closeMicrophone()
-                let current = self.generation
-                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    guard self.mode == .active, self.completion == nil, self.generation == current, self.openMicrophone() == nil else { return }
-                    self.recent = []
-                    self.recognise(keeping: self.transcript)
-                }
-            }
-            self.stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self.mode == .off { self.onReady() } }
+            self.changeMicrophone()
         }
+        // The chosen one came, went or is another now.
+        Microphones.onChange = { [weak self] in if let self, self.hasTap, self.microphone != Microphones.current() { self.changeMicrophone() } }
+        Microphones.watch()
+    }
+
+    private func changeMicrophone() {
+        if mode == .active { // keep what was said, and go on with the new microphone
+            closeMicrophone()
+            let current = generation
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                guard let self, self.mode == .active, self.completion == nil, self.generation == current, self.openMicrophone() == nil else { return }
+                self.recent = []
+                self.recognise(keeping: self.transcript)
+            }
+        }
+        stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if let self, self.mode == .off { self.onReady() } }
     }
 
     static var mayListen: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized && SFSpeechRecognizer.authorizationStatus() == .authorized }
@@ -275,13 +283,13 @@ final class Listener {
               SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
         mode = .interrupting
         attempt += 1
-        let current = attempt, new = AVAudioEngine()
+        let current = attempt, new = AVAudioEngine(), device = Microphones.current()
         preparing.async { [weak self] in
-            let problem = self?.open(new, isCancelling: true)
+            let problem = self?.open(new, device, isCancelling: true)
             DispatchQueue.main.async {
                 guard let self else { return }
                 if problem == nil, self.attempt == current, self.mode == .interrupting { // still wanted
-                    (self.engine, self.isCancelling, self.hasTap) = (new, true, true)
+                    (self.engine, self.isCancelling, self.hasTap, self.microphone) = (new, true, true, device)
                     return
                 }
                 if let problem { Diagnostics.add("listening while talking failed", "Listening while talking: \(problem)") }
@@ -349,9 +357,16 @@ final class Listener {
 
     private func openMicrophone() -> String? {
         // An engine that was open before another one cancelled echo may never deliver sound again. So start with a new one.
-        if isCancelling { engine = AVAudioEngine() }
+        // One that was given a microphone keeps it.
+        if isCancelling || microphone != nil { engine = AVAudioEngine() }
         isCancelling = false
-        let problem = open(engine, isCancelling: false)
+        microphone = Microphones.current()
+        var problem = open(engine, microphone, isCancelling: false)
+        if microphone != nil, let trouble = problem { // the one macOS uses may still work
+            Diagnostics.add("the chosen microphone failed", "The chosen microphone: \(trouble)")
+            (engine, microphone) = (AVAudioEngine(), nil)
+            problem = open(engine, nil, isCancelling: false)
+        }
         hasTap = problem == nil
         return problem
     }
@@ -363,12 +378,18 @@ final class Listener {
     }
 
     /// Returns what went wrong, in words for the user.
-    private func open(_ engine: AVAudioEngine, isCancelling: Bool) -> String? {
+    private func open(_ engine: AVAudioEngine, _ device: AudioDeviceID?, isCancelling: Bool) -> String? {
         if isCancelling {
             guard (try? engine.inputNode.setVoiceProcessingEnabled(true)) != nil else { return "I can't cancel my own voice." }
             engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
         }
-        let format = engine.inputNode.outputFormat(forBus: 0)
+        if var device {
+            // Echo cancelling has a place of its own for the microphone; the other one is for the speakers.
+            let status = engine.inputNode.audioUnit.map { AudioUnitSetProperty($0, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, isCancelling ? 1 : 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)) }
+            guard status == noErr else { return "I can't use this microphone." }
+        }
+        // The engine may still name the rate of the microphone it had before, and a tap with the wrong one ends the app.
+        let format = device == nil || isCancelling ? engine.inputNode.outputFormat(forBus: 0) : engine.inputNode.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return "I can't find a microphone." }
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak engine] buffer, _ in
             guard let buffer = mono(buffer) else { return }

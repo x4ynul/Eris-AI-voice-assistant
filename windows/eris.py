@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, microphones, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -155,7 +155,7 @@ def self_check():
         win.check()
         worker.check()  # its rules know only Windows paths
     import listener, speaker
-    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation):
+    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation, microphones):
         part.check()
     print("self-check passed")
 

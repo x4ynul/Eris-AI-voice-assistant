@@ -30,7 +30,7 @@ DEFAULTS = {
     "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
     # heardAs: other spellings the recogniser gives for the name, learned from "Teach".
     # interrupt: calling the name, or "stop", also works while it is talking. Off, because without headphones it hears itself.
-    "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
+    "microphone": "", "wakeWord": False, "interrupt": False, "heardAs": [], "heardFor": "",
     # The pop-up: a colour as six hex digits, or empty for the original ones, and a place from the bottom left (0, 0)
     # to the top right (1, 1) of the screen.
     "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
