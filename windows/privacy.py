@@ -57,13 +57,32 @@ def hide(text):
     return re.sub(r"\b\d(?:[ -]?\d){12,18}\b", lambda number: MARK if _is_card(number[0]) else number[0], text)
 
 
-# A table with a column for passwords, or a line with only that word: what stands beside it can be one.
-_IN_FILE = re.compile(r"""(?im)(?:^|[\t,;|])[ "]*(?:[\w-]+[ ]){0,2}(?:passwords?|passwort|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|pins?|(?:seed|recovery) phrase|wiederherstellungsphrase)[ "]*(?:[\t,;|:=]|$)""")
+_WORD = r'''(?:(?<![^\W_])(?:passwords?|passwort|passwörter|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|pin|(?:seed|recovery) phrase|wiederherstellungsphrase)(?![^\W\d_])|密码|密碼|パスワード)'''
+_NAMED = re.compile(_WORD, re.I)
+# "Passwort ist zebra77", "PIN 4711"
+_SAID = re.compile(r'''(?:WORD[ ]?\d?[ ]*(?:[:=][ ]*|[ ](?:lautet|ist|is|es|est|was|war)[ ]*:?[ ]+|[ ]+)["\'„“]?(?=\S*\d)(?=\S*[^\W\d_])\S{5,}|WORD[ ]+lautet[ ]+\S|WORD[ ]*：[ ]*\S|(?<!\w)pin\W{1,3}\d{4,8}(?!\w)|(?<!\w)(?:zugangsdaten|anmeldedaten|credentials)[ ]*[:：][ ]*\S)'''.replace("WORD", _WORD), re.I)
+_ALONE = re.compile(r'''(?:(?!(?:a|an|the|and|or|with|by|to|of|no|ein|das)[ ])[\w-]+[ ]){0,3}WORD[ ]*[:：]?'''.replace("WORD", _WORD), re.I)
 
 
 def is_in_file(text):
-    """Whether a file seems to hold a secret."""
-    return hide(text) != text or bool(_IN_FILE.search(text))
+    """Whether a file seems to hold a secret. Also a table with a column or a row for passwords, or a line with only that word before one: what stands there can be one."""
+    if hide(text) != text or _SAID.search(text):
+        return True
+    if not _NAMED.search(text):
+        return False
+    lines = [line for line in (line.strip(" \r") for line in text.splitlines()) if line]
+    for i, line in enumerate(lines):
+        if not _NAMED.search(line):
+            continue
+        beside = lines[max(i - 1, 0):i] + lines[i + 1:i + 2]
+        for sign in "\t,;|":  # a sentence has commas, too, but not as many as the line beside it
+            count = line.count(sign)
+            if count and (sign == "\t" or any(other.count(sign) >= count for other in beside)) and any(
+                    len(cell) <= 40 and len(cell.split()) <= 4 and _NAMED.search(cell) and not re.match(r" *(?:a|an|the|and|or|your|my|no) ", cell, re.I) for cell in line.split(sign)):
+                return True
+        if i + 1 < len(lines) and _ALONE.fullmatch(line) and (line[-1] in ":：" or " " not in lines[i + 1]):
+            return True
+    return False
 
 
 def _is_card(number):

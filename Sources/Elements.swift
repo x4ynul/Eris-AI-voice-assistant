@@ -18,6 +18,7 @@ enum Elements {
     struct Window {
         let id: CGWindowID, pid: pid_t, app: String, title: String, items: [Item], isCut: Bool
         var parts: [AXUIElement] = [] // by `from`
+        var print = Print()
 
         var text: String { items.map(\.line).joined(separator: "\n") + (isCut ? "\nThere is more in it than fits here." : "") }
         func part(_ item: Item) -> AXUIElement? { parts.indices.contains(item.from) ? parts[item.from] : nil }
@@ -33,7 +34,7 @@ enum Elements {
     // MARK: Working it out
 
     static let most = 200, room = 6000 // elements, and characters: about 1500 tokens
-    private static let secret = #"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号"#
+    private static let secret = #"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola(?! (?:da|di|chiave)\b)|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号"#
 
     /// On one line, and without signs that hide or turn words around, or that could pass for a note of the app.
     static func clean(_ text: String, _ most: Int) -> String {
@@ -48,26 +49,44 @@ enum Elements {
         plain = plain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return plain.count > most ? plain.prefix(most) + "…" : plain
     }
+    /// Where money goes. The AI is not told, but it must not change between the question and the press.
+    static func isAccount(_ name: String) -> Bool { WakeWord.words(name).contains(#/\b(?:iban|account number|card number|kartennummer|kreditkartennummer)\b/#) }
+    /// All that was said, seen or left out, as two numbers: only what was typed, ticked or chosen, and everything. Nothing can be read back from them.
+    struct Print: Equatable { var marked = 0, whole = 0 }
+    static func print(_ all: [Item]) -> Print {
+        let all = all.map { one in (one, one.state.filter { !["off", "in use"].contains($0) }) }
+        func number(_ some: [(Item, [String])]) -> Int { some.map { [$0.0.role, $0.0.name, $0.0.value] + $0.1 }.hashValue }
+        return Print(marked: number(all.filter { !["slider", "text", "heading", "image"].contains($0.0.role) && !(($0.0.value + $0.1.joined()).isEmpty || $0.0.value.contains(#/^\W?\d{1,3}(?::\d\d){1,2}$/#)) }), whole: number(all)) // a player goes on by itself
+    }
     static func isSecret(_ name: String) -> Bool { WakeWord.words(name).range(of: secret, options: .regularExpression) != nil }
 
     /// What is kept of the tree, in its order and with numbers. Passwords, and what stands beside a word for one, are left out.
     static func tidy(_ all: [Item]) -> (items: [Item], isCut: Bool) {
-        var items: [Item] = [], left = room, isBesideSecret = false, near = 0
+        var items: [Item] = [], left = room
+        var near = 0 // so many more may stand between a word for a password and its field
+        var isValue = false // the next text is the password itself
         for (from, one) in all.enumerated() {
             var item = one
             let isText = ["text", "heading", "image"].contains(item.role)
             (item.from, item.name) = (from, clean(item.name, isText ? 600 : 80))
-            if item.role == "secret" || item.role == "field" && isSecret(item.name) { near = 0; continue }
-            // A field without a name of its own belongs to the word before it, also with "(required)" or "Show" in between.
-            if item.role == "field" { defer { near = 0 }; if near > 0, item.name.isEmpty { continue } }
-            near = item.name.count < 40 && isSecret(item.name) ? 4 : near - 1
-            if isText {
+            let words = WakeWord.words(item.name), isFiller = item.name.count < 40 && words.range(of: #"^(?:required|optional|show|hide|enter|type|repeat|again|confirm|copy|at least|min\w*|max\w*|pflichtfeld|erforderlich|eingeben|anzeigen|obligatoire|obligatorio)\b"#, options: .regularExpression) != nil // "(required)", "Show"
+            if item.role == "secret" || item.role == "field" && isSecret(item.name) { (near, isValue) = (0, false); continue }
+            if item.role == "field" {
+                isValue = false
+                if near > 0, item.name.isEmpty || isFiller { near = 1; continue } // the next one can be to repeat it
+                near = 0
+            } else if isText {
                 if item.name.isEmpty { continue }
-                if isBesideSecret { isBesideSecret = false; continue }
-                isBesideSecret = item.name.count < 40 && WakeWord.words(item.name).range(of: "^(?:(?:your|new|old|current|my|the) )*(?:\(secret))$", options: .regularExpression) != nil
+                let isLabel = item.name.count <= 160 && isSecret(item.name)
+                if isValue, !isFiller, !isLabel { isValue = false; continue }
+                if isLabel { (near, isValue) = (5, item.name.count < 60 && words.range(of: "^(?!(?:forgot|change|reset|choose|how|set|no|without|enter|save|show|hide)\\b)(?:\\S+ ){0,3}(?:\(secret))(?: (?:is|ist|lautet|es|est|\\d+))?$", options: .regularExpression) != nil) } else if !isFiller { near -= 1 }
                 if let last = items.last, last.role == "row", last.name.isEmpty { items[items.count - 1].name = Redact.hide(clean(item.name, 80)); continue }
                 if let last = items.last, last.name == item.name { continue } // a button holds its name as a text, too
-            } else { isBesideSecret = false }
+            } else {
+                if !isFiller { near -= 1 }
+                if isValue, !item.name.contains(" "), item.name.contains(where: \.isNumber), item.name.contains(where: \.isLetter) { isValue = false; continue } // a button that shows it
+                isValue = isValue && (isFiller || item.name.isEmpty)
+            }
             (item.name, item.value) = (Redact.hide(item.name), Redact.hide(clean(item.value, item.isLong ? 3000 : 300)))
             item.number = items.count + 1
             left -= item.line.count + 1
@@ -138,7 +157,7 @@ enum Elements {
         }
         let (items, isCut) = tidy(all)
         if isIncognito(front.app, title, items) { throw Refusal(words: "I don't look at private windows of a browser.") }
-        return Window(id: front.id, pid: front.owner, app: front.app, title: title, items: items, isCut: isCut, parts: parts)
+        return Window(id: front.id, pid: front.owner, app: front.app, title: title, items: items, isCut: isCut, parts: parts, print: Self.print(all))
     }
 
     static func get(_ one: AXUIElement, _ name: String) -> AnyObject? {
@@ -176,7 +195,12 @@ enum Elements {
             var list: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(one, asked as CFArray, [], &list) == .success, let found = list as? [AnyObject], found.count == asked.count else { continue }
             let role = found[0] as? String ?? "", kind = found[1] as? String ?? ""
-            if kind == kAXSecureTextFieldSubrole || [kAXScrollBarRole, kAXMenuBarRole].contains(role) || [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole, kAXFullScreenButtonSubrole].contains(kind) { continue }
+            if kind == kAXSecureTextFieldSubrole { // so that what follows isn't taken for it
+                items.append(Item(role: "secret"))
+                parts.append(one)
+                continue
+            }
+            if [kAXScrollBarRole, kAXMenuBarRole].contains(role) || [kAXCloseButtonSubrole, kAXMinimizeButtonSubrole, kAXZoomButtonSubrole, kAXFullScreenButtonSubrole].contains(kind) { continue }
             var inside = clip
             if let place = box(found[4], found[5]), place.width > 0, place.height > 0 {
                 guard place.intersects(clip) else { continue }
@@ -190,7 +214,7 @@ enum Elements {
                 if found[7] as? Bool == true { item.state.append("in use") }
                 if plain == "row", found[8] as? Bool == true { item.state.append("chosen") }
                 if ["text", "heading"].contains(plain), item.name.isEmpty { item.name = get(one, kAXValueAttribute) as? String ?? "" }
-                if plain == "field", !isSecret(item.name) { item.value = value(of: one, isLong: item.isLong) }
+                if plain == "field", !isSecret(item.name) || isAccount(item.name) { item.value = value(of: one, isLong: item.isLong) }
                 if ["menu", "slider"].contains(plain) { item.value = get(one, kAXValueAttribute).map { "\($0)" } ?? "" }
                 if ["checkbox", "option"].contains(plain), let now = get(one, kAXValueAttribute) as? Int { item.state.append(plain == "checkbox" ? now == 1 ? "ticked" : "not ticked" : now == 1 ? "chosen" : "not chosen") }
                 items.append(item)

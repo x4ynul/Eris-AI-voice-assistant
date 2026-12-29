@@ -227,12 +227,12 @@ def _xlsx(zip, most):
             break
         lines.append(("\n" if lines else "") + f"Sheet: {name}\n")
         row, at, kind, shape, value, is_value, titles, totals = [], 0, "", "", [], False, {}, {}
-        numbers, label, has_row = [], "", False
+        numbers, label, count, has_numbers, has_titles, unclear = [], "", 0, False, False, set()
 
         def start(tag, about):
-            nonlocal row, at, kind, shape, value, is_value, numbers, label
+            nonlocal row, at, kind, shape, value, is_value, numbers, label, count
             if tag == "row":
-                row, numbers, label = [], [], ""
+                row, numbers, label, count = [], [], "", 0
             elif tag == "c":
                 at = min(column(about["r"]) if "r" in about else len(row), len(row) + 50)  # one far to the right must not cost much
                 kind, value, style = about.get("t", "n"), [], about.get("s", "")
@@ -243,7 +243,7 @@ def _xlsx(zip, most):
                 raise _Enough
 
         def end(tag):
-            nonlocal is_value, size, label, has_row
+            nonlocal is_value, size, label, count, has_numbers, has_titles
             if tag in ("v", "t"):
                 is_value = False
             elif tag == "c":
@@ -263,18 +263,21 @@ def _xlsx(zip, most):
                             numbers.append((at, number))
                 if kind != "n" and words:
                     titles.setdefault(at, words)
-                    label = label or words
+                    label, count = label or words, count + 1
                 size += at - len(row) + len(words) + 1  # already here, because one row alone can be without end
                 row.extend([""] * (at - len(row)))
                 row.append(" ".join(words.splitlines()))
             elif tag == "row":
                 # Years above the columns are their names, and a row with a total is not counted again.
-                if not has_row and numbers and all(1900 <= number <= 2100 and number == int(number) for _, number in numbers):
-                    titles.update((at, str(int(number))) for at, number in numbers)
+                if not has_numbers and not has_titles and numbers and all(1900 <= number <= 2100 and number == int(number) for _, number in numbers):
+                    if len(numbers) > 1 and all(abs(numbers[i + 1][1] - numbers[i][1]) == 1 for i in range(len(numbers) - 1)):
+                        titles.update((at, str(int(number))) for at, number in numbers)
+                    else:
+                        unclear.update(at for at, _ in numbers)  # a year, or an amount?
                 elif not is_total(label):
                     for place, number in numbers:
                         totals.setdefault(place, []).append(number)
-                has_row = has_row or bool(label or numbers)
+                has_numbers, has_titles = has_numbers or bool(numbers), has_titles or count > 1
                 lines.append("\t".join(row) + "\n")
                 size += 1
         was_cut = _parse(zip.part(targets[id]), start, lambda words: value.append(words) if is_value else None, end)
@@ -282,7 +285,7 @@ def _xlsx(zip, most):
             lines.append("\t".join(row))
             is_cut = True
         else:  # of a part, a sum would be wrong
-            many = sorted((at, numbers) for at, numbers in totals.items() if len(numbers) > 1 and abs(sum(numbers)) < float("inf"))[:30]
+            many = sorted((at, numbers) for at, numbers in totals.items() if at not in unclear and len(numbers) > 1 and abs(sum(numbers)) < float("inf"))[:30]
             sums += [f"{name}, column {letters(at)}" + (f" “{titles[at][:60]}”" if at in titles else "") + f": {round(sum(numbers), 6):.15g} from {len(numbers)} numbers" for at, numbers in many]
     return Found("".join(lines), is_cut, sums)
 
@@ -306,11 +309,11 @@ def look(id, formats):
     if re.search(r"\[(?:h+|m+|s+)\]", formats[id], re.I):
         return "span"
     signs = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", formats[id].lower())
-    return "day" if re.search("[dmyhs]", signs) and not re.search(r"[^\Wdmyhsapgeb]", signs) else ""  # "Standard" is not a date
+    return "day" if re.search("[dmyhs]", signs) and not re.search(r"[cfi-lnoqrt-xz]", signs) else ""  # "Standard" is not a date
 
 
 def is_total(label):
-    return bool(re.match(r"(?:(?:grand|sub|net) ?)?(?:totals?|sum|gesamt\w*|summe|zwischensumme|somme|suma|totale|totaal)\b", wakeword.words(label)))
+    return bool(re.match(r"^(?:(?:grand|sub|net|overall|running|final|total) ?)*(?:totals?|subtotals?|sum|gesamt|gesamtsumme|gesamtbetrag|summe|zwischensumme|somme|suma|totale|totaal|balance|saldo)(?: (?:\d+|(?:of|for|per) .*|eur|euros?|usd|gbp|costs?|amount|expenses|income|spent|price|due))*$", wakeword.words(label)))
 
 
 def span(days):

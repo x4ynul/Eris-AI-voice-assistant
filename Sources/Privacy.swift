@@ -43,9 +43,27 @@ enum Redact {
         for number in text.ranges(of: #/\b\d(?:[ \-]?\d){12,18}\b/#).reversed() where isCard(text[number]) { text.replaceSubrange(number, with: mark) }
         return text
     }
-    /// For a whole file. Also a table with a column for passwords, or a line with only that word: what stands beside it can be one.
+    private static let word = #"(?:(?<![^\W_])(?:passwords?|passwort|passwörter|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|pin|(?:seed|recovery) phrase|wiederherstellungsphrase)(?![^\W\d_])|密码|密碼|パスワード)"#
+    /// "Passwort ist zebra77", "PIN 4711".
+    private static let said = #"(?i)(?:WORD[ ]?\d?[ ]*(?:[:=][ ]*|[ ](?:lautet|ist|is|es|est|was|war)[ ]*:?[ ]+|[ ]+)["\'„“]?(?=\S*\d)(?=\S*[^\W\d_])\S{5,}|WORD[ ]+lautet[ ]+\S|WORD[ ]*：[ ]*\S|(?<!\w)pin\W{1,3}\d{4,8}(?!\w)|(?<!\w)(?:zugangsdaten|anmeldedaten|credentials)[ ]*[:：][ ]*\S)"#.replacingOccurrences(of: "WORD", with: word)
+    private static let alone = #"(?i)^(?:(?!(?:a|an|the|and|or|with|by|to|of|no|ein|das)[ ])[\w-]+[ ]){0,3}WORD[ ]*[:：]?$"#.replacingOccurrences(of: "WORD", with: word)
+    /// For a whole file. Also a table with a column or a row for passwords, or a line with only that word before one: what stands there can be one.
     static func isKept(inFile text: String) -> Bool {
-        hide(text) != text || text.range(of: #"(?im)(?:^|[\t,;|])[ "]*(?:[\w-]+[ ]){0,2}(?:passwords?|passwort|kennwort|passwd|pwd|pw|passcode|passphrase|mot de passe|contrase[nñ]a|senha|wachtwoord|l[oö]senord|has[lł]o|пароль|密码|密碼|パスワード|pins?|(?:seed|recovery) phrase|wiederherstellungsphrase)[ "]*(?:[\t,;|:=]|$)"#, options: .regularExpression) != nil
+        func has(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        if hide(text) != text || has(text, said) { return true }
+        guard has(text, "(?i)" + word) else { return false }
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \r")) }.filter { !$0.isEmpty }
+        return lines.indices.contains { i in
+            let line = lines[i], beside = [i - 1, i + 1].filter(lines.indices.contains).map { lines[$0] }
+            guard has(line, "(?i)" + word) else { return false }
+            for sign in "\t,;|" { // a sentence has commas, too, but not as many as the line beside it
+                let cells = line.split(separator: sign, omittingEmptySubsequences: false)
+                guard cells.count > 1, sign == "\t" || beside.contains(where: { $0.count { $0 == sign } >= cells.count - 1 }) else { continue }
+                if cells.contains(where: { $0.count <= 40 && $0.split(separator: " ").count <= 4 && has(String($0), "(?i)" + word) && !has(String($0), "(?i)^ *(?:a|an|the|and|or|your|my|no) ") }) { return true }
+            }
+            guard i + 1 < lines.count, has(line, alone) else { return false }
+            return [":", "："].contains(line.last) || !lines[i + 1].contains(" ")
+        }
     }
     /// The check digit that every card number has.
     private static func isCard(_ number: Substring) -> Bool {

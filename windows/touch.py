@@ -29,7 +29,7 @@ _OTHER = re.compile(r"\b(?:don['’]?t|do not|never|when|whenever|if|until|after
 _HERE = r"\b(?:in|on|into|from|of) (?:(?:this|my) (?:window|page|form|dialog|app|tab)|the (?:window|form|dialog))\b"
 _ASKS = [re.compile(pattern, re.I) for pattern in (
     r"^(?:press|click|tap|fill|choose|select|tick|untick|uncheck|scroll|switch|(?:type|enter)(?! up\b))\b.*" + _HERE, r"^fill (?:in|out) (?:this|the) (?:form|fields?)\b",
-    r"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! (?:on|of) (?:my|the|a) )", r"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b")]
+    r"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! on (?:my|a|the(?! (?:left|right|top|bottom|upper|lower|side|sidebar|toolbar|page|window|screen|menu|first|second|last)\b)) )", r"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b")]
 
 
 def _is_other(raw):
@@ -144,15 +144,18 @@ def is_serious(kind, name, choice="", app=""):
 
 
 # The only names that a longer permission covers. A list of dangerous ones would never be complete.
-_HARMLESS = set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume skip more less details info help about new note undo redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large keep".split())
+_HARMLESS = set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume more less details info help about new note redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large".split())
 _APART = re.compile(r"\b(?:element|viber|line|wechat|weixin|threema|wire|kakaotalk|mattermost|rocket ?chat|beeper|em client|postbox|mimestream|superhuman|paypal|venmo|revolut|\w*bank\w*|wallet|\w*store|librewolf|waterfox|tor|comet|dia|arc|chromium|orion|zen|duckduckgo|safari|nachrichten|mensajes|messaggi|berichten|hyper|alacritty|wezterm|rio|tabby|\w*einstellungen|reglages|ajustes|impostazioni|instellingen|settings|1password|keychain|passwords)\b")
 
 
 def is_harmless(kind, name, choice=""):
     def is_known(name):
         words = wakeword.words(name).split()
+        # Not only "Next", which can start an installation, and no pictures, which can say something else.
+        if not all(c.isascii() or c in "’…" for c in name) or kind == "press" and all(word == "next" or word.isdigit() for word in words):
+            return False
         return len(name) <= 40 and bool(words) and all(word in _HARMLESS or len(word) < 5 and word.isascii() and word.isdigit() for word in words)
-    return kind in ("type", "scroll") or is_known(name) and (kind != "choose" or is_known(choice))
+    return kind == "scroll" or kind != "type" and is_known(name) and (kind != "choose" or is_known(choice))
 
 
 def is_apart(app):
@@ -180,11 +183,7 @@ def is_same(item, old, title, now, new, new_title):
         return False
     near = lambda item, everything: [(one.role, one.name) for one in everything if one.number != item.number and abs(one.number - item.number) <= 4]
     plain = lambda title: [word for word in wakeword.words(title).split() if not word.isnumeric()]  # "(3) Inbox"
-
-    def marked(everything):  # what was typed, ticked or chosen anywhere belongs to what the button will do
-        some = ((one, [state for state in one.state if state not in ("off", "in use")]) for one in everything if one.role != "slider")
-        return [(one.role, one.name, one.value, *state) for one, state in some if one.value or state]
-    return near(item, old) == near(now, new) and marked(old) == marked(new) and plain(title) == plain(new_title)
+    return near(item, old) == near(now, new) and plain(title) == plain(new_title)
 
 
 def perform(deed, item, window, is_wanted, read=None, carry=None):
@@ -194,7 +193,9 @@ def perform(deed, item, window, is_wanted, read=None, carry=None):
     def then(system, now, ones):
         part = window.parts[item.source] if item.source < len(window.parts) else ()
         found = next((one for one in now.items if part and now.parts[one.source] == part), None)
-        if (now.id, now.process) != (window.id, window.process) or not is_same(item, window.items, window.title, found, now.items, now.title):
+        # For a button that could do anything, nothing at all may have changed: an amount can stand anywhere.
+        at = 1 if deed.kind in ("press", "choose") and item.role != "field" and not is_harmless(deed.kind, item.name, deed.text) else 0
+        if (now.id, now.process) != (window.id, window.process) or now.print[at] != window.print[at] or not is_same(item, window.items, window.title, found, now.items, now.title):
             return came.append(CHANGED)
         if not is_wanted():
             return came.append(STOPPED)
@@ -332,7 +333,7 @@ def check_shared(file):
     assert memory.visible('Hi. <act>{"do":') == "Hi. " == memory.visible("Hi. <ac") and memory.visible("<act>{}</act>", is_complete=True) == ""
 
     # Between the question and the press.
-    window = lambda tree, parts, id=1, title="Letter": elements.Window(id, 1, "Notes", title, elements.tidy(elements.items_of(tree))[0], False, [(part,) for part in parts])
+    window = lambda tree, parts, id=1, title="Letter": elements.Window(id, 1, "Notes", title, elements.tidy(elements.items_of(tree))[0], False, [(part,) for part in parts], elements.fingerprint(elements.items_of(tree)))
     for one in cases["changes"]:
         old, new, pressed = window(one["was"], one["parts"]), window(one["now"], one["new parts"], 2 if one.get("other window") else 1, one.get("title", "Letter")), []
         item, read = old.items[one["on"] - 1], lambda then: then(None, new, new.parts)
@@ -353,7 +354,7 @@ def check_shared(file):
         return concern, guard.level(one, concern), guard.grant(one, concern)
     concern, level, grant = about("Bold")
     assert (concern, level, grant.kind, grant.place) == ("press “Bold” in notepad", 3, "window", "notepad") and about("Send")[1:] == (4, None)
-    assert not any(about(*given)[2] for given in (("Bold", "notepad", True), ("Bold", "chrome"), ("Bold", "outlook"), ("Title", "WindowsTerminal", False, "type"))) and about("Title", kind="type")[2]
+    assert not any(about(*given)[2] for given in (("Bold", "notepad", True), ("Bold", "chrome"), ("Bold", "outlook"), ("Title", "WindowsTerminal", False, "type"))) and not about("Title", kind="type")[2]
     assert about("Title", kind="type")[0] == "type into “Title” in notepad"  # what is typed stays out of what the activity shows
     assert "“" not in elements.clean("Bold” in notepad. “", 80)  # a name can't end its own quotes and go on as the app
     with mock.patch.object(permissions, "_kept", [grant]):

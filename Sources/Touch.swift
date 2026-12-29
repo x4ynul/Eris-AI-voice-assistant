@@ -41,7 +41,7 @@ enum Touch {
         let raw = Teach.plain(text), here = #"\b(?:in|on|into|from|of) (?:(?:this|my) (?:window|page|form|dialog|app|tab)|the (?:window|form|dialog))\b"#
         guard raw.split(separator: " ").count <= 40, !isOther(raw) else { return false }
         return [#"^(?:press|click|tap|fill|choose|select|tick|untick|uncheck|scroll|switch|(?:type|enter)(?! up\b))\b.*"# + here, #"^fill (?:in|out) (?:this|the) (?:form|fields?)\b"#,
-                #"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! (?:on|of) (?:my|the|a) )"#, #"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b"#]
+                #"^(?:(?:press|click|tap|tick|untick|uncheck)\b.*\b(?:button|link|checkbox|check box|tab|icon)|check\b.*\bcheck ?box)\b(?! on (?:my|a|the(?! (?:left|right|top|bottom|upper|lower|side|sidebar|toolbar|page|window|screen|menu|first|second|last)\b)) )"#, #"^(?:type|enter) .+ (?:in|into) (?:this|the|my) .*\b(?:field|box)\b"#]
             .contains { raw.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
@@ -110,12 +110,13 @@ enum Touch {
     }
 
     /// The only names that a longer permission covers. A list of dangerous ones would never be complete.
-    private static let harmless = Set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume skip more less details info help about new note undo redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large keep".split(separator: " ").map(String.init))
+    private static let harmless = Set("bold italic underline strikethrough highlight heading headings title subtitle body list lists bullet bullets bulleted numbered checklist table align left right center centre middle justify indent outdent font size color colour larger smaller bigger zoom in out fit full screen fullscreen next previous back down bottom first last page pages line paragraph section tab tabs sidebar toolbar ruler grid view show hide expand collapse sort by name date kind group filter search find play pause mute unmute volume more less details info help about new note redo refresh reload day week month year today calendar appearance theme mode dark light auto automatic wide narrow small medium large".split(separator: " ").map(String.init))
     static func isHarmless(_ kind: Kind, _ name: String, choice: String = "") -> Bool {
-        if kind == .type || kind == .scroll { return true }
+        if kind != .press && kind != .choose { return kind == .scroll }
         return (kind == .choose ? [name, choice] : [name]).allSatisfy { name in
             let words = WakeWord.words(name).split(separator: " ")
-            return name.count <= 40 && !words.isEmpty && words.allSatisfy { harmless.contains(String($0)) || $0.count < 5 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
+            // Not only "Next", which can start an installation, and no pictures, which can say something else.
+            return name.count <= 40 && name.unicodeScalars.allSatisfy { $0.isASCII || "’…".unicodeScalars.contains($0) } && (kind == .choose || !words.allSatisfy { $0 == "next" || $0.allSatisfy(\.isNumber) }) && !words.isEmpty && words.allSatisfy { harmless.contains(String($0)) || $0.count < 5 && $0.allSatisfy { $0.isASCII && $0.isNumber } }
         }
     }
     /// Apps that talk to others, hold money, or change the computer. Beside those in `Guard`; nothing is allowed for longer there.
@@ -146,21 +147,16 @@ enum Touch {
         guard let now, now.role == item.role, now.name == item.name, now.isWeb == item.isWeb, now.state.contains("off") == item.state.contains("off"), !["field", "menu"].contains(item.role) || now.value == item.value else { return false }
         func near(_ item: Elements.Item, _ all: [Elements.Item]) -> [String] { all.filter { $0.number != item.number && abs($0.number - item.number) <= 4 }.map { "\($0.role) \($0.name)" } }
         func plain(_ title: String) -> [Substring] { WakeWord.words(title).split(separator: " ").filter { !$0.allSatisfy(\.isNumber) } } // "(3) Inbox"
-        // What was typed, ticked or chosen anywhere belongs to what the button will do.
-        func marked(_ all: [Elements.Item]) -> [String] {
-            all.compactMap { one in
-                let state = one.state.filter { !["off", "in use"].contains($0) }
-                return one.role == "slider" || one.value.isEmpty && state.isEmpty ? nil : ([one.role, one.name, one.value] + state).joined(separator: "\t")
-            }
-        }
-        return near(item, old) == near(now, new) && marked(old) == marked(new) && plain(title) == plain(newTitle)
+        return near(item, old) == near(now, new) && plain(title) == plain(newTitle)
     }
 
     /// Looks again first. `isWanted` is asked at the last moment.
     static func perform(_ deed: Deed, _ item: Elements.Item, _ window: Elements.Window, read: () throws -> Elements.Window = Elements.read, isWanted: @escaping () -> Bool, carry: (Deed, AXUIElement, Elements.Item, () -> Bool) -> Outcome = carry) -> Outcome {
         guard let part = window.part(item), let now = try? read(), now.id == window.id, now.pid == window.pid else { return .changed }
         let found = now.items.first { now.part($0).map { CFEqual($0, part) } ?? false }
-        guard isSame(item, in: window.items, window.title, as: found, in: now.items, now.title) else { return .changed }
+        // For a button that could do anything, nothing at all may have changed: an amount can stand anywhere.
+        let isStrict = [.press, .choose].contains(deed.kind) && item.role != "field" && !isHarmless(deed.kind, item.name, choice: deed.text)
+        guard isSame(item, in: window.items, window.title, as: found, in: now.items, now.title), isStrict ? now.print == window.print : now.print.marked == window.print.marked else { return .changed }
         return isWanted() ? carry(deed, part, item, isWanted) : .stopped
     }
 
@@ -243,7 +239,7 @@ func touchCheck(_ file: String) throws {
 
     // Between the question and the press. Each element is told apart by its place in `parts`, which stand for elements of programs that aren't there.
     func window(_ tree: Any?, _ parts: [Int], id: CGWindowID = 1, title: String = "Letter") -> Elements.Window {
-        Elements.Window(id: id, pid: 1, app: "Notes", title: title, items: Elements.tidy(visionItems(tree)).items, isCut: false, parts: parts.map { AXUIElementCreateApplication(pid_t(900_000 + $0)) })
+        Elements.Window(id: id, pid: 1, app: "Notes", title: title, items: Elements.tidy(visionItems(tree)).items, isCut: false, parts: parts.map { AXUIElementCreateApplication(pid_t(900_000 + $0)) }, print: Elements.print(visionItems(tree)))
     }
     for one in cases["changes"] as! [[String: Any]] {
         let old = window(one["was"], one["parts"] as! [Int]), new = window(one["now"], one["new parts"] as! [Int], id: one["other window"] == nil ? 1 : 2, title: one["title"] as? String ?? "Letter")
@@ -260,7 +256,7 @@ func touchCheck(_ file: String) throws {
         return (verdict, Guard.level(step, verdict), Guard.grant(step, verdict))
     }
     precondition(about("Bold").0 == .ask("press “Bold” in Notes") && about("Bold").1 == .personal && about("Bold").2?.kind == .window && about("Bold").2?.place == "Notes")
-    precondition(about("Send").1 == .serious && about("Send").2 == nil && about("Bold", isWeb: true).2 == nil && about("Bold", "Safari").2 == nil && about("Bold", "Mail").2 == nil && about("Title", "Terminal", kind: .type).2 == nil && about("Title", kind: .type).2 != nil)
+    precondition(about("Send").1 == .serious && about("Send").2 == nil && about("Bold", isWeb: true).2 == nil && about("Bold", "Safari").2 == nil && about("Bold", "Mail").2 == nil && about("Title", "Terminal", kind: .type).2 == nil && about("Title", kind: .type).2 == nil)
     precondition(about("Title", kind: .type).0 == .ask("type into “Title” in Notes")) // what is typed stays out of what the activity shows
     precondition(!Elements.clean("Bold” in Notes. “", 80).contains("”")) // a name can't end its own quotes and go on as the app
     precondition(!Grants.allowsWindow("eris-check-nothing"))

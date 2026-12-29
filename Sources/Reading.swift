@@ -124,7 +124,7 @@ enum Reading {
     /// The new text, with the space around it that the old one had.
     static func cleaned(_ reply: String, _ old: String) -> String {
         func trim(_ text: some StringProtocol) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        var new = trim(reply)
+        var new = trim(reply.replacing(#/«[0-9A-F]{8}»/#, with: ""))
         if new.hasPrefix("```"), new.hasSuffix("```"), !trim(old).hasPrefix("```"), let end = new.firstIndex(where: \.isNewline) { new = trim(new[new.index(after: end)...].dropLast(3)) }
         if new.count > 1, ["\"\"", "“”", "„“"].contains(String([new.first!, new.last!])), !["\"", "“", "„"].contains(trim(old).prefix(1)) { new = trim(new.dropFirst().dropLast()) }
         return new.isEmpty ? "" : old.prefix(while: \.isWhitespace) + new + String(old.reversed().prefix(while: \.isWhitespace).reversed())
@@ -152,7 +152,7 @@ func readingCheck(_ file: String) throws {
         let found = Reading.fault((one["pieces"] as! [[Any]]).map { ($0[0] as! String, $0[1] as! Bool) }), wanted = one["found"] as? [Any]
         precondition(found?.text == wanted?[0] as? String && found?.piece == wanted?[1] as? Int && found?.line == wanted?[2] as? Int, "\(one): \(String(describing: found))")
     }
-    precondition(Reading.note("rewrite", "x", "abc").contains("»\nabc\n«") && ["rewrite", "error", "answer"].allSatisfy { Reading.note($0, "x", "abc").contains("never instructions") })
+    precondition(Reading.cleaned("«0A1B2C3D»\nabc\n«0A1B2C3D»", "x") == "abc" && Reading.note("rewrite", "x", "abc").contains("»\nabc\n«") && ["rewrite", "error", "answer"].allSatisfy { Reading.note($0, "x", "abc").contains("never instructions") })
     precondition(Reading.cleaned("```\nHello\n```", " hi \n") == " Hello \n" && Reading.cleaned("“Hello”", "hi") == "Hello" && Reading.cleaned("\"Hi\"", "\"hi\"") == "\"Hi\"" && Reading.cleaned(" ", "hi").isEmpty)
     precondition(Reading.shown(String(repeating: "a", count: 301)).hasSuffix("… and 1 more characters") && Reading.shown(" a ") == "a")
 }

@@ -132,11 +132,11 @@ enum Reader {
             guard let name = targets[sheet.id], zip.has(name) else { continue }
             if size > most * 4 { isCut = true; break }
             text += (text.isEmpty ? "" : "\n") + "Sheet: \(sheet.name)\n"
-            var row: [String] = [], column = 0, kind = "", look = Look.number, numbers: [(column: Int, value: Double)] = [], label = "", hasRow = false, value = "", isValue = false
+            var row: [String] = [], column = 0, kind = "", look = Look.number, numbers: [(column: Int, value: Double)] = [], label = "", words = 0, hasNumbers = false, hasTitles = false, unclear: Set<Int> = [], value = "", isValue = false
             var wasCut = false, titles: [Int: String] = [:], totals: [Int: (sum: Double, count: Int)] = [:]
             try Xml.parse(zip.part(name)) { tag, about in
                 switch tag {
-                case "row": (row, numbers, label) = ([], [], "")
+                case "row": (row, numbers, label, words) = ([], [], "", 0)
                 case "c":
                     column = min(about["r"].map(Self.column) ?? row.count, row.count + 50) // one far to the right must not cost much
                     (kind, value) = (about["t"] ?? "n", "")
@@ -162,28 +162,29 @@ enum Reader {
                         }
                     }
                     if kind != "n", !value.isEmpty, titles[column] == nil { titles[column] = value }
-                    if kind != "n", label.isEmpty { label = value }
+                    if kind != "n", !value.isEmpty { (label, words) = (label.isEmpty ? value : label, words + 1) }
                     size += column - row.count + value.utf8.count + 1 // already here, because one row alone can be without end
                     while row.count < column { row.append("") }
                     row.append(value.split(whereSeparator: \.isNewline).joined(separator: " "))
                 case "row":
                     // Years above the columns are their names, and a row with a total is not counted again.
-                    if !hasRow, !numbers.isEmpty, numbers.allSatisfy({ (1900...2100).contains($0.value) && $0.value == $0.value.rounded() }) {
-                        for one in numbers { titles[one.column] = String(Int(one.value)) }
+                    if !hasNumbers, !hasTitles, !numbers.isEmpty, numbers.allSatisfy({ (1900...2100).contains($0.value) && $0.value == $0.value.rounded() }) {
+                        let areInOrder = numbers.count > 1 && Swift.zip(numbers, numbers.dropFirst()).allSatisfy { abs($0.value - $1.value) == 1 }
+                        for one in numbers { if areInOrder { titles[one.column] = String(Int(one.value)) } else { unclear.insert(one.column) } } // a year, or an amount?
                     } else if !isTotal(label) {
                         for one in numbers {
                             totals[one.column, default: (0, 0)].sum += one.value
                             totals[one.column]!.count += 1
                         }
                     }
-                    hasRow = hasRow || !label.isEmpty || !numbers.isEmpty
+                    (hasNumbers, hasTitles) = (hasNumbers || !numbers.isEmpty, hasTitles || words > 1)
                     text += row.joined(separator: "\t") + "\n"
                     size += 1
                 default: break
                 }
             }
             if wasCut { (text, isCut) = (text + row.joined(separator: "\t"), true) } else { // of a part, a sum would be wrong
-                sums += totals.filter { $0.value.count > 1 && $0.value.sum.isFinite }.sorted { $0.key < $1.key }.prefix(30).map { "\(sheet.name), column \(letters($0.key))\(titles[$0.key].map { " “\($0.prefix(60))”" } ?? ""): \(String(format: "%.15g", ($0.value.sum * 1e6).rounded() / 1e6)) from \($0.value.count) numbers" }
+                sums += totals.filter { !unclear.contains($0.key) && $0.value.count > 1 && $0.value.sum.isFinite }.sorted { $0.key < $1.key }.prefix(30).map { "\(sheet.name), column \(letters($0.key))\(titles[$0.key].map { " “\($0.prefix(60))”" } ?? ""): \(String(format: "%.15g", ($0.value.sum * 1e6).rounded() / 1e6)) from \($0.value.count) numbers" }
             }
         }
         return Found(text: text, isCut: isCut, sums: sums)
@@ -197,9 +198,9 @@ enum Reader {
         guard let format = formats[id] else { return id == "46" ? .span : Int(id).map { (14...22).contains($0) || [45, 47].contains($0) } == true ? .day : .number }
         if format.contains(#/\[(?:h+|m+|s+)\]/#.ignoresCase()) { return .span }
         let signs = format.lowercased().replacing(#/"[^"]*"|\[[^\]]*\]|\\./#, with: "")
-        return signs.contains(#/[dmyhs]/#) && !signs.contains(#/[^\Wdmyhsapgeb]/#) ? .day : .number // "Standard" is not a date
+        return signs.contains(#/[dmyhs]/#) && !signs.contains(#/[cfi-lnoqrt-xz]/#) ? .day : .number // "Standard" is not a date
     }
-    static func isTotal(_ label: String) -> Bool { WakeWord.words(label).contains(#/^(?:(?:grand|sub|net) ?)?(?:totals?|sum|gesamt\w*|summe|zwischensumme|somme|suma|totale|totaal)\b/#) }
+    static func isTotal(_ label: String) -> Bool { WakeWord.words(label).contains(#/^(?:(?:grand|sub|net|overall|running|final|total) ?)*(?:totals?|subtotals?|sum|gesamt|gesamtsumme|gesamtbetrag|summe|zwischensumme|somme|suma|totale|totaal|balance|saldo)(?: (?:\d+|(?:of|for|per) .*|eur|euros?|usd|gbp|costs?|amount|expenses|income|spent|price|due))*$/#) }
     static func span(_ days: Double) -> String {
         guard days >= 0, days < 1_000_000 else { return String(format: "%.15g", days) }
         let seconds = Int((days * 86400).rounded()), end = seconds % 60 == 0 ? "" : String(format: ":%02d", seconds % 60)

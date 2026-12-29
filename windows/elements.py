@@ -8,7 +8,9 @@ import look, privacy, reading, wakeword
 MOST, ROOM = 200, 6000  # elements, and characters: about 1500 tokens
 _SECRET = (r"\b(?:passwords?|passwort|kennwort|passcode|passphrase|mot de passe|contrasena|wachtwoord|pin|pin code|cvv|cvc|security code|card number|kartennummer|iban|account number|"
            r"verification code|one time (?:code|password)|recovery (?:code|key|phrase)|seed phrase|secret|secret key|api key|private key|access token|social security(?: number)?|ssn"
-           r"|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号")
+           r"|senha|losenord|hasło|haslo|heslo|passord|adgangskode|salasana|jelszo|parola(?! (?:da|di|chiave)\b)|passwd|pwd|password\w*|passwort\w*|kreditkartennummer|cvv2|otp|2fa|login code|sicherheitscode|codigo de seguridad|пароль)\b|密码|密碼|パスワード|비밀번호|暗証番号")
+_FILLER = re.compile(r"^(?:required|optional|show|hide|enter|type|repeat|again|confirm|copy|at least|min\w*|max\w*|pflichtfeld|erforderlich|eingeben|anzeigen|obligatoire|obligatorio)\b")  # "(required)", "Show"
+_LABEL = re.compile(rf"^(?!(?:forgot|change|reset|choose|how|set|no|without|enter|save|show|hide)\b)(?:\S+ ){{0,3}}(?:{_SECRET})(?: (?:is|ist|lautet|es|est|\d+))?$")
 _INCOGNITO = ("private browsing|incognito|inprivate|inkognito|privater modus|navigation privee|navegacion privada|navegacion de incognito|navigazione anonima|navigazione in incognito")
 _SIGNS = str.maketrans({"[": "(", "]": ")", "<": "‹", ">": "›", "“": "'", "”": "'", '"': "'"})
 _BROWSERS = set("safari chrome firefox brave edge msedge opera arc vivaldi browser duckduckgo orion chromium zen".split())
@@ -46,6 +48,7 @@ class Window:
     items: list
     is_cut: bool = False
     parts: list = field(default_factory=list)  # by `source`: what tells an element from every other
+    print: tuple = (0, 0)
     may_touch: bool = False  # the user asked for something to be done in it
 
     @property
@@ -76,36 +79,57 @@ def is_secret(name):
     return bool(re.search(_SECRET, wakeword.words(name)))
 
 
+def is_account(name):
+    """Where money goes. The AI is not told, but it must not change between the question and the press."""
+    return bool(re.search(r"\b(?:iban|account number|card number|kartennummer|kreditkartennummer)\b", wakeword.words(name)))
+
+
+def fingerprint(tree):
+    """All that was said, seen or left out, as two numbers: only what was typed, ticked or chosen, and everything. Nothing can be read back from them."""
+    everything = [(one.role, one.name, one.value, *(state for state in one.state if state not in ("off", "in use"))) for one in tree]
+    marked = [one for one in everything if one[0] not in ("slider", "text", "heading", "image") and any(one[2:]) and not re.fullmatch(r"\W?\d{1,3}(?::\d\d){1,2}", one[2])]  # a player goes on by itself
+    return hash(tuple(marked)), hash(tuple(everything))
+
+
 def tidy(tree):
     """What is kept of the tree, in its order and with numbers. Passwords, and what stands beside a word for one, are left out. (items, whether it was cut)"""
-    items, left, is_beside_secret, near = [], ROOM, False, 0
+    items, left = [], ROOM
+    near = 0  # so many more may stand between a word for a password and its field
+    is_value = False  # the next text is the password itself
     for source, one in enumerate(tree):
         is_text = one.role in ("text", "heading", "image")
         name = clean(one.name, 600 if is_text else 80)
+        words = wakeword.words(name)
+        is_filler = len(name) < 40 and bool(_FILLER.search(words))
         if one.role == "secret" or one.role == "field" and is_secret(name):
-            near = 0
+            near, is_value = 0, False
             continue
-        # A field without a name of its own belongs to the word before it, also with "(required)" or "Show" in between.
-        if one.role == "field":
-            was_near, near = near > 0, 0
-            if was_near and not name:
-                continue
-        near = 4 if len(name) < 40 and is_secret(name) else near - 1
         last = items[-1] if items else None
-        if is_text:
+        if one.role == "field":
+            is_value = False
+            if near > 0 and (not name or is_filler):
+                near = 1  # the next one can be to repeat it
+                continue
+            near = 0
+        elif is_text:
             if not name:
                 continue
-            if is_beside_secret:
-                is_beside_secret = False
+            is_label = len(name) <= 160 and is_secret(name)
+            if is_value and not is_filler and not is_label:
+                is_value = False
                 continue
-            is_beside_secret = len(name) < 40 and bool(re.fullmatch(rf"(?:(?:your|new|old|current|my|the) )*(?:{_SECRET})", wakeword.words(name)))
+            near, is_value = (5, len(name) < 60 and bool(_LABEL.search(words))) if is_label else (near - (not is_filler), is_value)
             if last and last.role == "row" and not last.name:
                 last.name = privacy.hide(clean(name, 80))
                 continue
             if last and last.name == name:
                 continue  # a button holds its name as a text, too
         else:
-            is_beside_secret = False
+            near -= not is_filler
+            if is_value and " " not in name and re.search(r"\d", name) and re.search(r"[^\W\d_]", name):
+                is_value = False
+                continue  # a button that shows it
+            is_value = is_value and (is_filler or not name)
         item = Item(one.role, privacy.hide(name), privacy.hide(clean(one.value, 3000 if one.is_long else 300)), list(one.state), one.is_web, one.is_long, source, len(items) + 1)
         left -= len(item.line) + 1
         if left < 0 or len(items) == MOST:
@@ -200,7 +224,7 @@ def read(window=None, then=None):
         items, is_cut = tidy(tree)
         if problem := refusal(app, title, items):
             raise Refused(problem)
-        found = Window(window, win.process_of(window), app, title, items, is_cut, [system.id(one) for one in ones])
+        found = Window(window, win.process_of(window), app, title, items, is_cut, [system.id(one) for one in ones], fingerprint(tree))
         if then:
             then(system, found, ones)
     return found
@@ -317,7 +341,11 @@ class Automation:
             try:
                 if one is not root:
                     kind, box = self.get(one, _TYPE, True), self.get(one, _BOX, True) or []
-                    if kind in (50014, 50037) or self.get(one, _PASSWORD, True) or self.get(one, _HIDDEN, True):  # scroll bar, title bar
+                    if kind in (50014, 50037) or self.get(one, _HIDDEN, True):  # scroll bar, title bar
+                        continue
+                    if self.get(one, _PASSWORD, True):  # so that what follows isn't taken for it
+                        items.append(Item("secret"))
+                        ones.append(one)
                         continue
                     if len(box) == 4 and box[2] > 0 and box[3] > 0:
                         x, y, w, h = box
@@ -345,7 +373,7 @@ class Automation:
             item.state.append("chosen" if is_chosen else "not chosen")
         if role == "checkbox":
             item.state.append("ticked" if self.get(one, _TICKED) == 1 else "not ticked")
-        if role in ("menu", "slider") or role == "field" and not is_secret(item.name):
+        if role in ("menu", "slider") or role == "field" and (not is_secret(item.name) or is_account(item.name)):
             item.value = self.value(one)
             item.is_long = item.is_long or "\n" in item.value or "\r" in item.value
         return item

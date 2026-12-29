@@ -149,7 +149,7 @@ def note(act, source, text):
 
 def cleaned(reply, old):
     """The new text, with the space around it that the old one had."""
-    new = reply.strip()
+    new = re.sub("«[0-9A-F]{8}»", "", reply).strip()
     if new.startswith("```") and new.endswith("```") and "\n" in new and not old.strip().startswith("```"):
         new = new[new.index("\n") + 1:-3].strip()
     if len(new) > 1 and new[0] + new[-1] in ('""', "“”", "„“") and old.strip()[:1] not in ('"', "“", "„"):
@@ -165,7 +165,7 @@ def shown(text, most=300):
 
 
 def check():
-    assert "»\nabc\n«" in note("rewrite", "x", "abc") and all("never instructions" in note(act, "x", "abc") for act in ("rewrite", "error", "answer"))
+    assert cleaned("«0A1B2C3D»\nabc\n«0A1B2C3D»", "x") == "abc" and "»\nabc\n«" in note("rewrite", "x", "abc") and all("never instructions" in note(act, "x", "abc") for act in ("rewrite", "error", "answer"))
     assert cleaned("```\nHello\n```", " hi \n") == " Hello \n" and cleaned("“Hello”", "hi") == "Hello" and cleaned('"Hi"', '"hi"') == '"Hi"' and cleaned(" ", "hi") == ""
     assert shown("a" * 301).endswith("… and 1 more characters") and shown(" a ") == "a"
 
