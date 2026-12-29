@@ -550,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             settle(after: 0) // "Stop it, Tom" silences it, but was meant for someone else
         } else if wasCalled, !WakeWord.isIn(text), WakeWord.words(text).split(separator: " ").count <= 2, brain.asking == nil, !isSilent {
             answerCall() // it woke her, so it was the name, only spelled differently in the end
-        } else if look(text) {
+        } else if touch(text) || look(text) {
             return
         } else if Brain.isOnlyDeepDive(text) {
             state.deepNext = true
@@ -577,7 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -623,6 +623,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
                 guard let self, self.state.phase == .idle, self.state.caption == said else { return }
                 if let job = self.brain.foreground, self.brain.asking == nil { self.show(.thinking, job.prompt) } else { self.settle(after: 0) }
+            }
+        }
+        return true
+    }
+
+    /// "Press Send in this window". If it names one thing there, no AI is needed; otherwise the AI gets the window and asks for each step.
+    private func touch(_ text: String, typed: Bool = false) -> Bool {
+        let deed = Touch.wish(text)
+        guard deed != nil || Touch.isAsked(text) else { return false }
+        fallSilent()
+        let current = looking
+        show(.thinking, text, replacing: typed)
+        Elements.read { [weak self] found in
+            guard let self, self.looking == current else { return } // stopped, or something else was asked
+            switch found {
+            case .success(let window):
+                guard let deed, let item = Touch.find(deed, in: window.items) else {
+                    // Nothing to go by, such as a page that a browser keeps to itself. Then the AI tries it its own way, as for any app.
+                    if !window.items.contains(where: { $0.isWeb }), Elements.isBrowser(window.app) || window.items.isEmpty { self.ask(text, typed: typed); return }
+                    Activity.add(text, "Read a window", window.app)
+                    self.ask(text, typed: typed, picture: Look.Picture(data: Data(), app: window.app, text: window.text, window: window, mayTouch: true))
+                    return
+                }
+                self.state.log.append(Entry(fromUser: true, text: text))
+                self.brain.touch(deed, item, window, heard: text) { [weak self] outcome in
+                    guard let self else { return }
+                    let said = Touch.words(outcome)
+                    self.state.log.append(Entry(fromUser: false, text: said))
+                    self.brain.tell("Meanwhile the app itself handled “\(text)”: \(outcome == .done ? "done" : "it didn't work, or the user didn't allow it")")
+                    if self.isListening || self.speaker.isSpeaking || self.brain.foreground != nil || self.state.phase == .asking { if outcome != .done, outcome != .refused { self.announcements.append(said) }; return }
+                    if outcome == .refused { return self.settle(after: 0) }
+                    guard outcome == .done else { return self.report(said) }
+                    self.keepTalking = !typed && Settings.keepListening && !self.isSilent
+                    self.show(.idle, "Done")
+                    self.settle(after: 1.2)
+                }
+            case .failure(Look.Problem.notAllowed): _ = self.refuseToLook(text, Elements.need)
+            case .failure(Look.Problem.isPrivate(let app)): _ = self.refuseToLook(text, "I don't touch \(app), because it holds passwords.")
+            case .failure(Look.Problem.isExcluded(let app)): _ = self.refuseToLook(text, "I don't touch \(app), because it's on your list of excluded apps.")
+            case .failure(Look.Problem.isIncognito(let app)): _ = self.refuseToLook(text, "I don't touch private windows of \(app).")
+            case .failure: _ = self.refuseToLook(text, "I can't see an open window for that.")
             }
         }
         return true
@@ -1342,6 +1383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         dictated = nil
         state.deepNext = false
         looking += 1
+        brain.stopTouching()
         isListening = false
         keepTalking = false
         announcements = []
@@ -1434,6 +1476,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
         try elementsCheck(CommandLine.arguments[i + 1] + "/vision.json")
+        try touchCheck(CommandLine.arguments[i + 1] + "/vision.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
     // `open -W -o out.txt Eris.app --args --hear speech.wav` shows what the wake word makes of a recording.

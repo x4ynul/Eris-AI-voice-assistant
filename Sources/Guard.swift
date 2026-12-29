@@ -87,6 +87,7 @@ enum Guard {
             return step.tool == "Grep" && places.contains(where: leadsToSecrets) ? .ask("search inside all your files, also private ones") : .free
         case "WebFetch": return carriesData(step.input["url"] ?? "") ? .ask("send data to a web page") : .free
         case "WebSearch", "Task", "Agent", "TodoWrite": return .free
+        case Touch.tool: return .ask(step.input["concern"] ?? "touch a window")
         default: return .ask("use “\(step.tool)”, which I don't know")
         }
     }
@@ -95,6 +96,10 @@ enum Guard {
 
     /// What isn't known counts as serious.
     static func level(_ step: Step, _ verdict: Verdict) -> Level {
+        if step.tool == Touch.tool {
+            guard let kind = step.input["do"].flatMap(Touch.Kind.init) else { return .serious }
+            return Touch.isSerious(kind, step.input["name"] ?? "", choice: step.input["choice"] ?? "", app: step.input["app"] ?? "") ? .serious : kind == .scroll ? .everyday : .personal
+        }
         if case .ask(let concern) = verdict {
             if [replaces, "change a file ", "change your files", "move or copy files"].contains(where: concern.hasPrefix) { return .files }
             return [touchesDiary, "open a web page after ", "open a page made after ", "control an app after ", "take a picture of your screen", "search inside all your files"].contains(where: concern.hasPrefix) ? .personal : .serious
@@ -112,6 +117,9 @@ enum Guard {
     /// What the user may allow for longer than once. Whatever is serious is asked each time.
     static func grant(_ step: Step, _ verdict: Verdict) -> Grant? {
         guard case .ask(let concern) = verdict, level(step, verdict) != .serious else { return nil }
+        if step.tool == Touch.tool { // what stands on a page can have any name, so there nothing is allowed for longer
+            return step.input["page"] == nil ? step.input["app"].flatMap { staysPut($0) ? Grant(kind: .window, place: $0) : nil } : nil
+        }
         if concern == opensSite { return site(step).map { Grant(kind: .site, place: $0) } }
         if step.tool == "Bash" {
             let command = step.input["command"] ?? ""
@@ -128,10 +136,11 @@ enum Guard {
     private static func app(_ command: String) -> String? {
         guard verdict(Step(id: "1", tool: "Bash", input: ["command": command]), frontmost: "") == .free, !command.contains(#/https?:|\burl\b|javascript/#.ignoresCase()) else { return nil }
         let named = Set(command.matches(of: #/\b(?:app|application|process)\s+"([^"]+)"/#.ignoresCase()).map { String($0.1) })
-        guard named.count == 1, let app = named.first, app.count <= 60, app.lowercased() != "system events", reach(app.lowercased()) == nil,
-              !app.contains(#/safari|chrome|firefox|brave|edge|opera|arc|browser|finder|mail|outlook/#.ignoresCase()) else { return nil }
+        guard named.count == 1, let app = named.first, app.lowercased() != "system events", staysPut(app) else { return nil }
         return app
     }
+    /// Not a browser, a chat or a terminal.
+    private static func staysPut(_ app: String) -> Bool { !app.isEmpty && app.count <= 60 && reach(app.lowercased()) == nil && !app.contains(#/safari|chrome|firefox|brave|edge|opera|arc|browser|finder|mail|outlook/#.ignoresCase()) && !Elements.isBrowser(app) }
 
     /// The one that a step writes.
     static func file(_ step: Step) -> String? {

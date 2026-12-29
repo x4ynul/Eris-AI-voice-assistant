@@ -27,6 +27,9 @@ final class Job: Identifiable {
     fileprivate var unsaid: String? // after one of those, only the last words are an answer, not those about trying again
     fileprivate(set) var hasReadPrivate = false // the calendar or email, which must not leak out
     fileprivate(set) var hasReadSecret = false // a private note
+    fileprivate var window: Elements.Window? // where it may ask for a step, because the user did
+    fileprivate var deed: Result<(deed: Touch.Deed, number: Int), Touch.Problem>?, touches = 0
+    fileprivate(set) var isTouch = false // one step that the app understood by itself
     fileprivate(set) var sawWindow = false // its answer may hold what anybody wrote there
     fileprivate var hasReadOthers = false // what was filled in may come from anywhere
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
@@ -404,6 +407,7 @@ final class Brain {
         let running = background.filter { $0 !== job && !$0.isForgotten && !$0.isSkill && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
         if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
         if let picture { context.append(picture.note(for: provider)) }
+        job.window = picture?.mayTouch == true ? picture?.window : nil
         if let data = request.data {
             context.append(data)
             sawFiles = true
@@ -441,6 +445,7 @@ final class Brain {
                     if !job.isBackground { self.teaches = draft == nil && text.contains("?") } // a question back, so the answer is about the skill too
                     if let draft { job.mistake = self.onDraft(draft.json, draft.isOnce, job, !job.sources.isEmpty) }
                 } else if !job.isBackground { self.teaches = false }
+                if job.window != nil { job.deed = Touch.draft(in: text) }
                 job.isQuiet = text.range(of: "<quiet", options: .caseInsensitive) != nil
                 let visible = Memory.visible(text, isComplete: true).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !visible.isEmpty { job.answer = visible }
@@ -469,6 +474,12 @@ final class Brain {
             case .done(let error?) where job.trouble != nil && job.trouble != .unsafe && !job.hasActed && job.streamed.isEmpty && job.answer.isEmpty && !job.isPassedOn:
                 job.isPassedOn = true
                 return self.passOn(job, from: link.provider, error, request)
+            case .done(nil) where job.deed != nil:
+                return self.touch(for: job, onEvent) { note in
+                    guard link.isUsable else { return self.finish(job, Trouble.stopped.words(for: link.provider, until: nil), onEvent) }
+                    listen()
+                    link.send("[\(note)]")
+                }
             case .done(nil) where job.mistake != nil:
                 let problem = job.mistake ?? ""
                 (job.mistake, job.wasCorrected) = (nil, true)
@@ -497,6 +508,7 @@ final class Brain {
 
     private func finish(_ job: Job, _ error: String?, _ onEvent: (Job, BrainEvent) -> Void) {
         guard let link = job.link else { return }
+        job.window = nil // what was read for one request is forgotten after it
         Activity.noteLooks(of: job.group)
         if let answer = job.unsaid { onEvent(job, .text(answer)) }
         approvals.filter { $0.job === job && !$0.isAboutNote }.forEach { reply(false, to: $0) }
@@ -696,6 +708,75 @@ final class Brain {
             self.reply(false, to: approval)
         }
         if approval.job.parent != nil { onAsk() } // nobody else tells the app
+    }
+
+    // MARK: Windows
+
+    private func isAtWork(_ job: Job) -> Bool { foreground === job || background.contains { $0 === job } }
+
+    /// One step in a window. It always goes through `Guard`; without a permission for the app it waits for the user. Returns what it waits with.
+    @discardableResult
+    private func touch(_ deed: Touch.Deed, _ item: Elements.Item, _ window: Elements.Window, for job: Job, done: @escaping (Touch.Outcome) -> Void) -> UUID? {
+        let step = Touch.step(deed, item, window), verdict = Guard.verdict(step, afterPrivate: true), level = Guard.level(step, verdict), grant = Guard.grant(step, verdict)
+        guard case .ask(let concern) = verdict else { return nil }
+        let act = { [weak self] (how: String) in
+            Elements.queue.async {
+                let outcome = Touch.perform(deed, item, window, isWanted: { DispatchQueue.main.sync { self?.isAtWork(job) == true } })
+                DispatchQueue.main.async {
+                    let isDone = [.done, .unsure].contains(outcome)
+                    Activity.add(job.prompt, isDone ? Touch.title(deed.kind) + how : "Held back: \(concern)", isDone ? concern : Touch.words(outcome), isHeld: !isDone, level: level, isPrivate: job.inPrivate, group: job.group)
+                    if self?.isAtWork(job) == true { done(outcome) }
+                }
+            }
+        }
+        (job.hasActed, _) = (true, job.onAct?())
+        if let grant, Grants.allowsWindow(grant.place, isForgotten: job.isForgotten) { act(", as you allowed for \(grant.place)"); return nil }
+        let approval = Approval(job: job, concern: concern, detail: step.detail, level: level, grant: grant) { [weak self] isAllowed, span in
+            guard isAllowed else {
+                Activity.add(job.prompt, "Held back: \(concern)", "You didn't allow it", isHeld: true, level: level, isPrivate: job.inPrivate, group: job.group)
+                return DispatchQueue.main.async { if self?.isAtWork(job) == true { done(.refused) } }
+            }
+            if let grant, let span, !(span == .conversation && job.isForgotten) { Grants.add(grant, for: span) }
+            act(", which you allowed")
+        }
+        wait(for: approval)
+        return approval.id
+    }
+
+    /// For a step that the app understood by itself. It stands among the tasks, so that it can be stopped.
+    func touch(_ deed: Touch.Deed, _ item: Elements.Item, _ window: Elements.Window, heard: String, done: @escaping (Touch.Outcome) -> Void) {
+        let job = Job(prompt: heard, isDeep: false)
+        (job.isSkill, job.isBackground, job.isTouch) = (true, true, true)
+        background.append(job)
+        if touch(deed, item, window, for: job, done: { [weak self] in self?.background.removeAll { $0 === job }; done($0) }) != nil { onAsk() }
+    }
+    /// Its window may be gone by the next request.
+    func stopTouching() { background.filter(\.isTouch).forEach(cancel) }
+
+    /// The step the AI asks for. `send` tells it what came of it, with the window as it is then.
+    private func touch(for job: Job, _ onEvent: (Job, BrainEvent) -> Void, send: @escaping (String) -> Void) {
+        guard let window = job.window, let draft = job.deed else { return }
+        (job.deed, job.touches) = (nil, job.touches + 1)
+        let isLast = job.touches >= Touch.most
+        func end(_ text: String) { job.window = nil; send(text + " Do nothing more in the window, and tell the user in a sentence how far it got.") }
+        func again(_ problem: String) { if isLast { end(problem) } else { send("The app didn't take that step: \(problem) Try once more, or say what's wrong.") } }
+        guard case .success(let (deed, number)) = draft else { if case .failure(let problem) = draft { again(problem.text) }; return }
+        guard let item = window.items.first(where: { $0.number == number }) else { return again("There is no element \(number).") }
+        guard Touch.fits(deed.kind, item) else { return again("Element \(number) is a \(item.role)\(item.state.contains("off") ? " that is off" : ""), so it can't take “\(deed.kind.rawValue)”.") }
+        let asked = touch(deed, item, window, for: job) { [weak self] outcome in
+            if outcome == .refused || outcome == .stopped { return end("The user didn't allow that step.") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { // until the window shows what came of it
+                Elements.read { found in
+                    guard self?.isAtWork(job) == true else { return }
+                    let told = outcome == .done ? "The step is done." : "About that step: \(Touch.words(outcome))"
+                    guard case .success(let now) = found, now.pid == window.pid else { return end("\(told) Another window is in front now, or it can't be read.") }
+                    if isLast { return end("\(told) That was the last of \(Touch.most) steps. \(now.note(""))\n") }
+                    job.window = now
+                    send("\(told) \(now.note("Give the next block, or finish as you were told."))")
+                }
+            }
+        }
+        if let asked { onEvent(job, .ask(asked)) }
     }
 
     // MARK: Skills
