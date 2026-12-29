@@ -12,6 +12,7 @@ from paletteview import PaletteView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
 from skillsview import SkillsView
 from orb import PRESETS, Caption, Orb, phase_color, tint
+import style
 from style import (WARNING, Backdrop, Button, Drawer, Elided, Glass, Segments, Slider, Spinner, Switch, Words, accent, column, empty, faded, field, heading,
                    painter_for, row, scrolling, sheet, text, white)
 
@@ -800,8 +801,9 @@ class SettingsPanel(Glass):
         stop.row("Stop everything", text("Ctrl+Alt+Esc"))
         stop.note(f"Works in every app. It ends what {settings.name()} is doing, also in the background, and says no to anything that waits for your OK." if app.stop_key.is_on else
                   "Another app uses these keys. “Stop everything”, by voice or in the menu by the clock, still works.")
-        from microphonecard import MicrophoneCard  # it needs this module
-        return self._page(wake, MicrophoneCard(app), quiet, by_itself, talk, stop)
+        from microphonecard import MicrophoneCard  # they need this module
+        from reachcard import ReachCard
+        return self._page(wake, MicrophoneCard(app), quiet, by_itself, ReachCard(app), talk, stop)
 
     def _level_changed(self):
         self.brief_row.setVisible(moments.level() != "off")
@@ -1404,6 +1406,10 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if (wanted := style.asks_contrast()) != style.contrast:
+            style.contrast = wanted
+            self.setStyleSheet(sheet())
+            self.rebuild()
         if sys.platform == "win32":  # Windows 11: the title bar takes the window's colour. Older versions ignore this.
             import ctypes
             color = ctypes.c_int(0x070504)

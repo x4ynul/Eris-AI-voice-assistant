@@ -19,7 +19,8 @@ SETTINGS = [
     ("Microphone", "Listening", "input hear"), ("Silent mode", "Listening", "text quiet mute"),
     ("Speak up by itself", "Listening", "proactive suggestions"), ("Quiet hours", "Listening", "night do not disturb"),
     ("Keep talking", "Listening", "conversation follow up"), ("Advanced", "Listening", "silence wait hold key"),
-    ("Stop everything", "Listening", "shortcut cancel"), ("Connections", "Connections", "servers tools extensions mcp"),
+    ("Stop everything", "Listening", "shortcut cancel"), ("Shortcut to find things", "Listening", "hotkey global keyboard"),
+    ("Notifications", "Listening", "alerts banner"), ("Connections", "Connections", "servers tools extensions mcp"),
     ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"),
 ]
 # Sentences that the app understands by itself.

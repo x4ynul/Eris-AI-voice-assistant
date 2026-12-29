@@ -52,7 +52,7 @@ struct SkillsView: View {
     private var empty: some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "wand.and.stars").font(.system(size: 34, weight: .light)).foregroundStyle(accent)
+            Image(systemName: "wand.and.stars").font(.system(size: 34, weight: .light)).foregroundStyle(accent).accessibilityHidden(true)
             Text("No skills yet").font(.system(size: 19, weight: .light, design: .rounded))
             Text("Teach me one, like “when I say movie time, dim the screen and turn on silent mode”. Or do something with me, then say “remember how you did that”.")
                 .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).frame(maxWidth: 340)

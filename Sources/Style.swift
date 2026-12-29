@@ -5,23 +5,34 @@ var accent: Color { OrbColor.tint(Settings.orbColor) == nil ? Color(red: 0.32, g
 let warning = Color(red: 1, green: 0.45, blue: 0.5)
 
 extension Animation {
-    static let glide = Animation.spring(duration: 0.5, bounce: 0.14)
+    static var glide: Animation { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .smooth(duration: 0.2) : .spring(duration: 0.5, bounce: 0.14) }
 }
 
 /// A soft pane of dark glass, lit from above.
 struct Glass<Outline: InsettableShape>: ViewModifier {
     let shape: Outline
     var strength = 1.0
+    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
+        let strength = contrast == .increased ? strength * 1.6 : strength
         content
             .background(LinearGradient(colors: [.white.opacity(0.075 * strength), .white.opacity(0.03 * strength)], startPoint: .top, endPoint: .bottom), in: shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.2 * strength), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            .overlay(shape.strokeBorder(LinearGradient(colors: contrast == .increased ? [.white.opacity(0.65)] : [.white.opacity(0.2 * strength), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
                 .allowsHitTesting(false))
     }
 }
 
 extension View {
     func glass(_ radius: CGFloat = 24) -> some View { modifier(Glass(shape: RoundedRectangle(cornerRadius: radius, style: .continuous))) }
+}
+
+/// An outline only for those who asked macOS for more contrast.
+struct ContrastEdge: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        content.overlay { if contrast == .increased { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.5)).allowsHitTesting(false) } }
+    }
 }
 
 /// Brightens under the pointer and gives a little when pressed.
@@ -60,7 +71,7 @@ struct Chip: View {
             }
                 .font(.system(size: 11.5, weight: .medium)).foregroundStyle(color)
                 .padding(.horizontal, 10).padding(.vertical, 4.5)
-                .background(color.opacity(0.14), in: Capsule())
+                .background(color.opacity(0.14), in: Capsule()).modifier(ContrastEdge(radius: 12))
         }
         .buttonStyle(SoftButton())
     }
@@ -100,7 +111,7 @@ struct Segments<Value: Hashable>: View {
             }
         }
         .padding(3)
-        .background(.black.opacity(0.3), in: Capsule())
+        .background(.black.opacity(0.3), in: Capsule()).modifier(ContrastEdge(radius: 15))
         .animation(.glide, value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
@@ -130,7 +141,7 @@ struct SoftField: View {
             .focused($isFocused)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(.white.opacity(isFocused ? 0.1 : 0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(accent.opacity(isFocused ? 0.6 : 0)).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(accent.opacity(isFocused ? 0.6 : 0)).allowsHitTesting(false)).modifier(ContrastEdge(radius: 9))
             .animation(.smooth(duration: 0.25), value: isFocused)
     }
 }

@@ -23,7 +23,7 @@ enum Palette {
         ("Which AI", "AI", "status claude chatgpt ollama local provider sign in"), ("Thinking", "AI", "effort deep quick"), ("If it can't answer", "AI", "backup other"), ("Compare your AIs", "AI", "test"),
         ("Read my calendar", "AI", "events"), ("Read my email", "AI", "mail inbox"), ("Remember things", "AI", "memory notes"), ("Keep private things here", "AI", "local"), ("Remind me of dates", "AI", "reminders due deadlines"),
         ("Wake word", "Listening", "name call hey"), ("Microphone", "Listening", "input hear"), ("Silent mode", "Listening", "text quiet mute"), ("Speak up by itself", "Listening", "proactive suggestions"),
-        ("Quiet hours", "Listening", "night do not disturb"), ("Keep talking", "Listening", "conversation follow up"), ("Advanced", "Listening", "silence wait hold key"), ("Stop everything", "Listening", "shortcut cancel"),
+        ("Quiet hours", "Listening", "night do not disturb"), ("Keep talking", "Listening", "conversation follow up"), ("Advanced", "Listening", "silence wait hold key"), ("Stop everything", "Listening", "shortcut cancel"), ("Shortcut to find things", "Listening", "hotkey global keyboard"), ("Notifications", "Listening", "alerts banner"),
         ("Connections", "Connections", "servers tools extensions mcp"), ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"),
         ("Listens for", "Listening", "language french german"), ("Permissions", "Listening", "macos allow accessibility screen"),
     ]
@@ -80,19 +80,21 @@ struct PaletteView: View {
     let close: () -> Void
     @State var text = ""
     @State private var place = 0
-    @FocusState private var isTyping: Bool
 
     var body: some View {
         let found = Palette.find(text, in: items)
         ZStack(alignment: .top) {
             Color.black.opacity(0.45).contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                TextField("Find a page, a setting, a skill or a conversation", text: $text)
-                    .textFieldStyle(.plain).font(.system(size: 16)).focused($isTyping).padding(.horizontal, 10).padding(.vertical, 8)
-                    .accessibilityLabel("Find").accessibilityHint("Arrow keys choose, Return opens, Escape closes")
-                    .onSubmit { if found.indices.contains(place) { choose(found[place]) } }
-                    .onKeyPress(.downArrow) { move(1, found) }
-                    .onKeyPress(.upArrow) { move(-1, found) }
+                FindField(text: $text) {
+                    switch $0 {
+                    case .down: move(1, found)
+                    case .up: move(-1, found)
+                    case .open: if found.indices.contains(place) { choose(found[place]) }
+                    case .close: close()
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
                 if found.isEmpty {
                     Text("Nothing found. This only searches; ask me anything in the box below.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).padding(10)
                 } else {
@@ -114,14 +116,12 @@ struct PaletteView: View {
         }
         .background { Button("Close", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         .onChange(of: text) { place = 0 }
-        .onAppear { isTyping = true }
     }
 
-    private func move(_ step: Int, _ found: [Palette.Item]) -> KeyPress.Result {
-        guard !found.isEmpty else { return .handled }
+    private func move(_ step: Int, _ found: [Palette.Item]) {
+        guard !found.isEmpty else { return }
         place = (place + step + found.count) % found.count
         AccessibilityNotification.Announcement("\(found[place].title), \(found[place].place)").post() // VoiceOver stays in the text box
-        return .handled
     }
 
     private func row(_ item: Palette.Item, isChosen: Bool) -> some View {
@@ -137,6 +137,52 @@ struct PaletteView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(item.title), \(item.place)").accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
+/// Has the keyboard as soon as it is there. With SwiftUI's own, the box behind sometimes kept it, and would have sent what is typed here.
+private struct FindField: NSViewRepresentable {
+    enum Key { case down, up, open, close }
+    @Binding var text: String
+    let press: (Key) -> Void
+
+    final class Field: NSTextField {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            take()
+            DispatchQueue.main.async { [weak self] in self?.take() } // the box behind may let go only now
+        }
+        private func take() { if let window, currentEditor() == nil { window.makeFirstResponder(self) } }
+    }
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var owner: FindField
+        init(_ owner: FindField) { self.owner = owner }
+        func controlTextDidChange(_ notification: Notification) { owner.text = (notification.object as? NSTextField)?.stringValue ?? "" }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            switch command {
+            case #selector(NSResponder.moveDown): owner.press(.down)
+            case #selector(NSResponder.moveUp): owner.press(.up)
+            case #selector(NSResponder.insertNewline): owner.press(.open)
+            case #selector(NSResponder.cancelOperation): owner.press(.close)
+            case #selector(NSResponder.insertTab), #selector(NSResponder.insertBacktab): break // the page behind is out of reach
+            default: return false
+            }
+            return true
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
+        (field.isBordered, field.drawsBackground, field.focusRingType, field.font, field.textColor, field.delegate) = (false, false, .none, .systemFont(ofSize: 16), .white, context.coordinator)
+        field.placeholderString = "Find a page, a setting, a skill or a conversation"
+        field.setAccessibilityLabel("Find")
+        field.setAccessibilityHelp("Arrow keys choose, Return opens, Escape closes")
+        field.setContentHuggingPriority(.required, for: .vertical)
+        return field
+    }
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.owner = self
+        if field.stringValue != text { field.stringValue = text }
     }
 }
 

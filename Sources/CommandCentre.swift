@@ -49,8 +49,7 @@ struct CommandCentre: View {
                 .padding(.horizontal, 14).padding(.bottom, 14).padding(.top, 50)
                 .overlay(alignment: .top) { header }
                 .accessibilityHidden(state.showsPalette)
-                .overlay { if state.showsPalette { palette.transition(.opacity) } }
-                .animation(.smooth(duration: 0.15), value: state.showsPalette)
+                .overlay { if state.showsPalette { palette } }
                 .background { Button("Find") { state.showsPalette.toggle() }.keyboardShortcut("k").opacity(0).accessibilityHidden(true) }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
@@ -307,7 +306,9 @@ private struct InputBar: View {
 
             TextField("Ask me anything", text: $draft)
                 .textFieldStyle(.plain).font(.system(size: 14))
-                .focused($typing)
+                .focused($typing).accessibilityLabel("Ask me anything")
+                .disabled(state.showsPalette) // or a search could end up here, and be sent
+                .onChange(of: state.showsPalette) { if !state.showsPalette { DispatchQueue.main.async { typing = true } } } // the keyboard has to be somewhere
                 .onSubmit(send)
 
             Button(action: draft.isEmpty ? (active ? actions.stop : actions.talk) : send) {

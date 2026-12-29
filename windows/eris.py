@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, palette, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, palette, permissions, places, portable, privacy, pronunciation, quick, reach, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -157,7 +157,7 @@ def self_check():
         win.check()
         worker.check()  # its rules know only Windows paths
     import listener, speaker
-    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation, microphones):
+    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation, microphones, reach):
         part.check()
     print("self-check passed")
 
@@ -314,6 +314,8 @@ def main():
             self.button = FloatingButton(self.state, self._button_clicked, [
                 ("Open", self.open_window), ("Leave silent mode", lambda: self.set_silent(False))])
             self.stop_key = StopKey(lambda: self.post(self._stop_pressed))
+            self.reach_key = reach.ReachKey(lambda: self.post(self._reached))
+            self.reach_key.use(settings.get("reachKey"))
             self.window = MainWindow(self)
             self.key = HoldKey(self._armed, self._released)
             self.key_timer = QTimer(self.state, interval=70, timeout=self.key.poll)
@@ -337,6 +339,7 @@ def main():
             self.tray.setToolTip(settings.name())
             self.tray.activated.connect(
                 lambda reason: reason == QSystemTrayIcon.ActivationReason.Trigger and self.open_window())
+            self.tray.messageClicked.connect(self.open_window)
             self.tray.show()
             self.apply_silent(is_starting=True)
             self._begin_skills()
@@ -894,6 +897,17 @@ def main():
             if self.state.phase == "idle":
                 self.ask_for_consent()
 
+        def _reached(self):
+            if settings.get("onboarded"):
+                self.open_window()
+                self.window.find(show=True)
+
+        def notify(self, kind):
+            """kind: of the remark, None for a question. moments has decided before that it is shown."""
+            is_seen = self.window.isVisible() and not self.window.isMinimized() and self.window.windowHandle().isExposed()
+            if words := reach.notice(kind, is_seen):
+                self.tray.showMessage(settings.name(), words, QSystemTrayIcon.MessageIcon.NoIcon)
+
         def _set(self, name, value):
             setattr(self.state, name, value)
             self.state.changed.emit()
@@ -1046,6 +1060,7 @@ def main():
                                                                   if approval.is_long else f"{detail}\nHold Ctrl to allow, or {refuse}."))
             if not approval.was_announced:
                 approval.was_announced = True
+                QTimer.singleShot(reach.PATIENCE * 1000, lambda: approval in self.brain.approvals and self.notify(None))
                 self.speaker.stop()
                 if not self.is_silent and not (approval.job.is_by_itself and moments.is_blocked()):
                     # Without its name, or it could not tell the user's "no" from its own voice.
@@ -1711,6 +1726,8 @@ def main():
                 return
             if one.kind in moments.IDEAS:
                 moments.said_at = time.monotonic()
+            if verdict == "show":
+                self.notify(one.kind)
             shown = one.aloud if "call" in now else one.text  # others may see the screen
             self.announcements.append(shown)
             if one.kind != "timer":  # that always rings
@@ -1997,6 +2014,7 @@ if __name__ == "__main__":
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
             palette.check_shared(shared / "interface.json")
+            reach.check_shared(shared / "interface.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

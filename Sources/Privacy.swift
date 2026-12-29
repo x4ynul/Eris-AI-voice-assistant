@@ -222,7 +222,7 @@ struct PrivacyPage: View {
 
     private func card(@ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 13, content: content).padding(13).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous)).modifier(ContrastEdge(radius: 16))
     }
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
         HStack {
