@@ -23,7 +23,7 @@ final class Speaker {
     private var lastSign = Date() // of life from the voice
     private let writing = DispatchQueue(label: "voice input") // a stuck voice must not freeze the app
     var onFailure: () -> Void = {} // once
-    private var hasFailed = false
+    private(set) var hasFailed = false
     var onStart: () -> Void = {}
     var onIdle: () -> Void = {}
     var onLevel: (Double) -> Void = { _ in }

@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, fileindex, find, health, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, helping, manner, memory, moments, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -547,7 +547,8 @@ class SettingsPanel(Glass):
         voice.column.addWidget(VoicePicker(app))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
         from pronunciationcard import PronunciationCard  # it needs this module
-        return self._page(names, power, sound, voice, PronunciationCard())
+        from helpcard import HelpRows  # it needs this module
+        return self._page(names, power, sound, voice, PronunciationCard(), HelpRows(app))
 
     def _read_login(self):
         self.login.blockSignals(True)
@@ -839,6 +840,9 @@ class ConversationPanel(Glass):
         self.saved.toggled.connect(self._show_saved)
         self.title = heading("Conversation")
         outer.addLayout(row(self.title, self.saved, self.new))
+        from helpcard import HelpCard  # it needs this module
+        self.help = HelpCard(app)
+        outer.addWidget(self.help)
         inside = QWidget()
         inside.setObjectName("clear")
         self.lines = column(inside, 14, (0, 4, 6, 8))
@@ -859,6 +863,7 @@ class ConversationPanel(Glass):
         self.title.setText("Saved conversations" if on else "Conversation")
         self.area.setVisible(not on)
         self.talks.setVisible(on)
+        self.help.setVisible(not on and bool(helping.is_checking or settings.get("tourOpen")))
         self.hint.setVisible(not on and not self._said)
 
     def _refresh(self):
@@ -1329,6 +1334,7 @@ class MainWindow(QMainWindow):
         if self.stage:
             self.private_button.setChecked(privacy.is_on)
             self.settings_panel.show_private()
+            helping.on_change()  # the tour ticks nothing off then
             self.rename()
 
     def _back_to_orb(self):

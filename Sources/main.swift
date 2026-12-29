@@ -174,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         Activity.onChange = { [weak self] in self?.state.acts = Activity.all }
         Activity.onChange()
+        Activity.onChange = { [weak self] in self?.state.acts = Activity.all; Tour.saw(Activity.all.last) }
+        Checkup.shared.own = { [weak self] in (self?.speaker.hasFailed ?? false, self?.brain.isOffline() ?? false) }
         Activity.onTakeBack = { [weak self] in self?.brain.onMemoryChange() }
         Activity.tidy()
         Grants.onChange = { [weak self] in self?.state.grants = Grants.all }
@@ -250,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The first-launch questions have been answered.
     private func begin() {
         Settings.store.set(true, forKey: "onboarded")
+        Settings.store.set(true, forKey: "tourOpen")
         centre.title = Settings.assistantName
         startListening(asks: false) // the page before did
         Updates.look()
@@ -559,7 +562,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
-        if !text.isEmpty { used() }
+        if !text.isEmpty { used(); if !WakeWord.isAll(of: text) { Tour.did(.talk) } }
         Diagnostics.reached("transcript")
         if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.asking == nil, !isSilent {
             answerCall()
@@ -632,6 +635,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             outcomes.append(outcome)
         }
         fallSilent()
+        if commands.contains(where: { if case .timer = $0 { true } else { false } }) { Tour.did(.timer) }
         let isSpoken = outcomes.contains(where: \.isSpoken), said = outcomes.filter { !isSpoken || $0.isSpoken }.map(\.caption).last ?? "Done"
         Diagnostics.reached("done", isEnd: !isSpoken)
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
@@ -997,6 +1001,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func lookBack(_ text: String, typed: Bool = false) -> Bool {
         if resume(text, typed: typed) || branch(text, typed: typed) { return true }
         guard let wish = Timeline.wish(in: text) else { return false }
+        Tour.did(.day)
         if Versions.kinds.contains(wish.kind) {
             fallSilent()
             let turn = looking, notes = Memory.all(), acts = Activity.all
@@ -1350,6 +1355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func handle(_ job: Job, _ event: BrainEvent, typed: Bool) {
+        if event == .done(error: nil) { Tour.did(.ask) }
         switch event {
         case .session, .trouble, .size: break
         case .delta(let words):
@@ -1517,6 +1523,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     /// "Set quiet hours from 10 pm to 7 am", and right after a remark "why do you tell me this?", "not now" or "don't tell me that again".
     private func moments(_ text: String) -> Bool {
+        if let part = Helping.wish(in: text) {
+            Helping.open(part)
+            openCentre()
+            return answer(text, Helping.reply(part))
+        }
         let last = Moments.last.flatMap { $0.entry == state.log.last?.id ? $0.remark : nil }
         guard let wish = Moments.wish(in: text, isAfter: last != nil) else { return false }
         if let last, ["why", "not now", "stop"].contains(wish[0]) {
@@ -1616,6 +1627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Also ends work in the background, and says so.
     @objc private func stopEverything() {
+        Tour.did(.stop)
         let tasks = brain.background
         isStopping = true
         brain.declineNotes()
@@ -1754,6 +1766,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try mannerCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try branchCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try microphoneTestCheck(CommandLine.arguments[i + 1] + "/interface.json")
+        try helpingCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try suitedCheck(CommandLine.arguments[i + 1] + "/interface.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {

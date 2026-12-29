@@ -109,6 +109,7 @@ struct SettingsPanel: View {
             slider("Pace", $pace, 0.8...1.3, 0.05, String(format: "%.2f×", pace), whenDone: actions.preview)
         }
         card { PronunciationList(all: Pronunciation.all) }
+        card { HelpRows() }
     }
 
     @ViewBuilder private var orbPage: some View {

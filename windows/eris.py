@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, helping, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -285,7 +285,8 @@ def main():
             microphonetest.now.may_start, microphonetest.now.on_end = self._may_test, self.update_standby
             self.speaker.on_idle = self._spoken
             self.speaker.on_level = self._voice_level
-            self.speaker.on_failure = lambda: activity.error("the voice failed", "The voice stopped before it was done.")
+            self.has_voice_failed = False
+            self.speaker.on_failure = self._voice_failed
             self.listener.on_level = lambda level: self.is_listening and self._level(level)
             self.listener.on_text = self._hearing
             self.listener.on_wake = self._woke
@@ -299,7 +300,7 @@ def main():
             self._checked_ai, self._checked_at = None, 0.0
             self.brain.is_offline = is_offline
             health.on_change = self._show_health
-            activity.on_change = lambda: self._set("acts", activity.acts)
+            activity.on_change = lambda: (self._set("acts", activity.acts), helping.saw(activity.acts[-1] if activity.acts else None))
             activity.on_take_back = self.refresh_notes
             activity.tidy()
             box.start()
@@ -535,6 +536,8 @@ def main():
             if self._resume(words, typed) or self._branch(words, typed):
                 return True
             wish = timeline.wish(words)
+            if wish:
+                helping.did("day")
             if wish and wish.kind in versions.KINDS:
                 self._fall_silent()
                 turn, notes, acts = self.looking, memory.everything(), activity.acts
@@ -873,6 +876,7 @@ def main():
         def begin(self):
             """The first-launch questions have been answered."""
             settings.put("onboarded", True)
+            settings.put("tourOpen", True)
             self.window.rebuild()
             self.apply_silent(is_starting=True)
             self.tray.setToolTip(settings.name())
@@ -1256,6 +1260,8 @@ def main():
             activity.reached("transcript")
             if words:
                 self._used()
+                if not wakeword.is_all(words):
+                    helping.did("talk")
             if (wakeword.is_all(words) or not words and self.was_called and not self.was_interrupted) and not self.brain.asking and not self.is_silent:
                 self._answer_call()
             elif not words:
@@ -1316,6 +1322,8 @@ def main():
                     break
                 outcomes.append(outcome)
             self._fall_silent()
+            if any(command[0] == "timer" for command in commands):
+                helping.did("timer")
             if len(commands) > 1:
                 self._offer_skill(words)
             is_spoken = any(spoken for _, spoken in outcomes)
@@ -1591,6 +1599,8 @@ def main():
 
         def _handle(self, job, kind, value, typed):
             is_busy = self.is_listening or self.listener.is_finishing
+            if kind == "done" and not value:
+                helping.did("ask")
             if kind == "delta":
                 activity.reached("AI")
                 job.streamed += value
@@ -1755,8 +1765,26 @@ def main():
             elif choice == "stop":
                 moments.turn(one.kind, False)
 
+        def _voice_failed(self):
+            self.has_voice_failed = True
+            activity.error("the voice failed", "The voice stopped before it was done.")
+
+        def open_help(self, part):
+            """The tour or the check-up, on the left of the window."""
+            if part == "tour":
+                settings.put("tourOpen", True)
+                helping.close()
+            else:
+                helping.start(self.post, self.has_voice_failed, is_offline())
+            if self.window.stage:
+                self.window.chat_button.setChecked(True)
+
         def _moments(self, words):
             """"Set quiet hours from 10 pm to 7 am", and right after a remark "why do you tell me this?", "not now" or "don't tell me that again"."""
+            if part := helping.wish(words):
+                self.open_help(part)
+                self.open_window()
+                return self._reply(words, helping.reply(part))
             last = moments.last[0] if moments.last and self.state.log and moments.last[1] == self.state.log[-1].id else None
             wish = moments.wish(words, is_after=last is not None)
             if not wish:
@@ -1865,6 +1893,7 @@ def main():
 
         def stop_everything(self):
             """Also ends work in the background, and says so."""
+            helping.did("stop")
             tasks = list(self.brain.background)
             self.is_stopping = True
             self.brain.decline_notes()
@@ -2010,6 +2039,7 @@ if __name__ == "__main__":
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
             microphonetest.check_shared(shared / "interface.json")
+            helping.check_shared(shared / "interface.json")
             suited.check_shared(shared / "interface.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
