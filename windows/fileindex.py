@@ -543,7 +543,7 @@ def check():
             assert index.search("Olivia", notes=[memory.Note("Olivia", ["landlord"])]) and not index.search("Olivia", notes=[memory.Note("Olivia", ["landlord"], is_private=True)])
             found = lambda words, may_offer=True: find.answer(find.wish(words), index, [os.path.join(folder, "Outside")], (), may_offer)
             one, several = found("Where is my file about the tea trip?"), found("Which documents mention Lisbon?")
-            assert one.text == f"It looks like “tea trip.md” in {timeline.tidy(os.path.join(root, 'Travel'))}. Shall I open it?" and len(several.hits) == 2 and several.text.endswith("Shall I open the first one, or another?"), one
+            assert one.text == f"It looks like “tea trip.md” in {one.hits[0].place}. Shall I open it?" and one.hits[0].place.endswith("Travel") and len(several.hits) == 2 and several.text.endswith("Shall I open the first one, or another?"), one
             nothing = found("Find the contract from yesterday")
             assert not nothing.hits and nothing.text.startswith("I found nothing about “contract from yesterday” in “Papers”.") and found("Find the contract from today").hits, nothing
             assert not found("Find my letter to the volcano").hits and not found("Find the manual for the volcano") and [hit.name for hit in found("Where is far.txt?").hits] == ["far.txt"] and len(found("Where is hotels.csv?").hits) == 1

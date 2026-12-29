@@ -403,8 +403,13 @@ def _check_window():
 
     def work():
         try:
-            found.append(read(made["window"]))
             import touch
+            found.append(read(made["window"]))
+            for _ in range(20):  # until it stands: Windows adds the title bar's buttons a moment later
+                time.sleep(0.1)
+                before, found[0] = found[0], read(made["window"])
+                if before.items == found[0].items:
+                    break
             again = lambda then: read(made["window"], then)
             for deed, role in ((touch.Deed("press"), "button"), (touch.Deed("type", "", "new words"), "field")):
                 item = next((item for item in found[0].items if item.role == role), None)
