@@ -3,7 +3,7 @@ import random, re, sys, tempfile, threading, time
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, triggers, updates, usage, voices, wakeword, worker
+import activity, box, brainview, chronos, codex, compare, diary, files, forge, guard, health, holdkey, log, look, memory, permissions, portable, privacy, quick, routing, service, settings, skill, talks, teach, timeline, triggers, updates, usage, voices, wakeword, worker
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -126,7 +126,7 @@ def self_check():
     memory.check()
     portable.check()
     brainview.check()
-    for part in (skill, forge, triggers, chronos):
+    for part in (skill, forge, triggers, chronos, timeline):
         part.check()
 
     for reply in ("<quiet/>", "`<quiet/>`.", "<quiet>Done</quiet>"):
@@ -220,6 +220,7 @@ def main():
             self.notes = []  # the long-term memory
             self.skills = []  # forge.Kept
             self.shows_skills = False  # the user asked to see them
+            self.timeline = None  # what was asked for, to show in the memory window
             self.acts, self.talks = activity.acts, talks.everything
 
     def is_offline():
@@ -479,6 +480,20 @@ def main():
                 self._add(Entry(True, words), Entry(False, f"This is what “{kept.skill.name}” would do now:\n{worker.rehearsal(kept.skill)}"))
                 self._fall_silent()
                 self.report("Nothing was done. What it would do now is in the conversation.")
+            return True
+
+        def _look_back(self, words):
+            """"What did I do yesterday?": what the app has kept answers that, without the AI."""
+            wish = timeline.wish(words)
+            return bool(wish) and self._replied(words, timeline.reply(wish))
+
+        def _replied(self, words, reply):
+            self._fall_silent()
+            self._add(Entry(True, words, is_secret=reply.is_private), Entry(False, reply.text, is_secret=reply.is_private))
+            self.report(reply.text)
+            if reply.look:
+                self.open_window()
+                self._set("timeline", reply.look)
             return True
 
         def _reply(self, words, reply):
@@ -960,7 +975,7 @@ def main():
                     self.settle(0)
             elif wakeword.is_all(words):
                 self.listen(hands_free=True)  # just the name: wait for the request
-            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words) or self._quick(words):
+            elif self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words) or self._look_back(words) or self._quick(words):
                 return
             elif self.was_called and self.was_interrupted and not wakeword.is_in(words):
                 self.keep_talking = False
@@ -989,7 +1004,7 @@ def main():
             self.was_interrupted = self.speaker.is_speaking
             if wakeword.halt(words):
                 self.speaker.stop()
-            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._quick(words, typed=True)
+            return (self._silence(words) or self._privately(words) or self._halt(words) or self._refused(words) or self._skill(words, typed=True) or self._look_back(words) or self._quick(words, typed=True)
                     or self._look(words, typed=True) or self.ask(words, typed=True))
 
         def _quick(self, words, typed=False):
@@ -1159,7 +1174,7 @@ def main():
         def _fall_silent(self):
             """Stops speaking and listening, because something was typed."""
             self.looking += 1
-            self.dictated = None
+            self.dictated = self.state.timeline = None
             self._cut_short()
             if self.is_listening or self.is_teaching:
                 self.is_listening = self.is_teaching = False
@@ -1493,6 +1508,7 @@ if __name__ == "__main__":
             phrase_check(shared / "phrases.json")
             memory.check_shared(shared / "recall.json")
             forge.check_shared(shared / "skills.json")
+            timeline.check_shared(shared / "chronos.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode
