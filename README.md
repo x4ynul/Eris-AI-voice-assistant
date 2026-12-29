@@ -110,6 +110,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Get the text out of a picture | "Copy the text in this window", "what does receipt.png say?". It is read on your computer |
 | Understand an error | "What does this error mean?" The AI gets only the text of the error. Then say "show me where" |
 | Have it press and type | "Press Save in this window", "type hello into the search field", "choose Dark in the appearance menu", "fill in this form". Each step waits for your OK. You can allow one app for longer; that covers scrolling and buttons that are known to be harmless, such as "Bold" or "Next page". Typing and any other button ask each time, and so does everything in a browser, a chat, a bank or the system settings |
+| Make it light | Choose **Light** or **As the system** under **Orb** in the settings. The orb keeps a dark pane, because it glows |
 | Move the orb | Drag it. Its size, colour and position are also in the settings |
 | Read instead of listen | Say "silent mode", or a phrase you choose in the settings, or switch it on at the top of the command centre. Answers appear as text at the top of the screen, and a small button stays on screen: click it to talk, drag it anywhere, right-click it to leave |
 | Get its best work | Say "deep dive" in the request, or press **Deep dive** beside the text box before you ask. With Claude it uses the strongest model and helpers that work in parallel; with ChatGPT and local models it only thinks harder. It is slower and uses much more of your plan |

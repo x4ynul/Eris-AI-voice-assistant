@@ -117,3 +117,4 @@ All of it is plain text that only the user's account can reach. Only private not
 42. **A notification says what kind, never what** (phase 9). The system keeps notifications and shows them on a locked screen, so the texts are fixed and have no buttons. They are off until the user chooses them.
 43. **Eris measures itself only while somebody looks** (phase 9). The overview and the microphone test end when their page is left, closed or out of sight.
 44. **A recommendation, not an installation** (phase 9). The card for the first start names what is there and what fits. It downloads nothing, and leaves an AI that works as it is.
+45. **Colours have names** (phase 9). `Style.swift` and `style.py` hold them for both themes, and no view uses a colour of its own. Dark stays the default. The orb, the memory map and the pop-up over other apps are dark in both, because light that is added up can't be seen on white.

@@ -138,10 +138,10 @@ Each gets a full table when it begins. Until then: what is already there.
 - Not tried yet: another microphone than the system's, speaking in other languages, real calls, a real locked screen, and all of it on a personal Windows PC.
 
 **9 Interface.** Released as 1.11.0. Checked on the Mac and with test programs for Windows, without a microphone, a real notification or a real shortcut.
-- Implemented: command centre (1), overlay (2), orb (3), waveform (4), palette (5), memory (6, 7, 16), skills (8), tasks (9), activity as security view (10), resource view (12), history (13), previews (14), permissions (15), projects (17), silent mode as mini mode (20), notifications (21), keyboard on Windows (22, 23), less motion and more contrast (25), setup (26), hardware check (27), sign-in guidance (28), microphone test (29), tour (30), troubleshooting (31).
-- Partial: provider and usage (11), appearance (18, 19), accessibility (24): every control has a name, but nobody has tried it with VoiceOver or Narrator. On the Mac, Tab reaches buttons only when "Keyboard navigation" is on in System Settings.
+- Implemented: command centre (1), overlay (2), orb (3), waveform (4), palette (5), memory (6, 7, 16), skills (8), tasks (9), activity as security view (10), resource view (12), history (13), previews (14), permissions (15), projects (17), light theme and looks (18, 19), silent mode as mini mode (20), notifications (21), keyboard on Windows (22, 23), less motion and more contrast (25), setup (26), hardware check (27), sign-in guidance (28), microphone test (29), tour (30), troubleshooting (31).
+- Partial: provider and usage (11), accessibility (24): every control has a name, but nobody has tried it with VoiceOver or Narrator. On the Mac, Tab reaches buttons only when "Keyboard navigation" is on in System Settings.
 - Limits: Windows counts a window behind others as visible. The microphone test hears that there is sound, not that it is a voice.
-- Not tried yet: a real notification, the shortcut for every app, the microphone test with a microphone, and all of it on a personal Windows PC. See decisions 41 to 44 in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Not tried yet: a real notification, the shortcut for every app, the microphone test with a microphone, and all of it on a personal Windows PC. See decisions 41 to 45 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **10 Evolution.** Size L.
 - Partial: Windows on a par (17), looking for updates (24), uninstalling by a described command (25), notes for developers (26).
