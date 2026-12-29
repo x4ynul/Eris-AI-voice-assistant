@@ -156,8 +156,8 @@ def resuming(provider, session):
     return ["--resume", session] if provider in RESUMES and session else []
 
 
-def arguments(provider, persona, deep=False, model=None):
-    """A deep dive uses the strongest model and the most thinking, whatever the settings say."""
+def arguments(provider, persona, deep=False, model=None, tools=None):
+    """A deep dive uses the strongest model and the most thinking, whatever the settings say. tools are all it gets."""
     model, effort = settings.get(provider + "Model") if model is None else model, settings.get("effort")
     if deep:
         model, effort = ("opus", "xhigh") if provider == "claude" else (model, "high")
@@ -168,7 +168,7 @@ def arguments(provider, persona, deep=False, model=None):
             "--model", model, "--effort", effort,
             # Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-            "--tools", "PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep and settings.get("mode") != "eco" else ""),  # Task: helpers that work in parallel
+            "--tools", ",".join(sorted(tools)) if tools is not None else "PowerShell,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (",Task" if deep and settings.get("mode") != "eco" else ""),  # Task: helpers that work in parallel
             # Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
             "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", str(guard.REPORTS),
             # Snapshot off, or a new name would be ignored until the next conversation.
@@ -185,7 +185,7 @@ def arguments(provider, persona, deep=False, model=None):
     origin = {"local": "ollama", "custom": "eris"}.get(provider, "openai")
     return ["codex", "app-server", *(part for setting in [
         *off, "notify=[]", "project_doc_max_bytes=0", "skills.include_instructions=false", "include_permissions_instructions=false", "include_apps_instructions=false",
-        f'model_provider="{origin}"', f'web_search="{"disabled" if provider == "custom" else "live"}"',  # few other services know that tool
+        f'model_provider="{origin}"', f'web_search="{"disabled" if provider == "custom" or tools is not None and "WebSearch" not in tools else "live"}"',  # few other services know that tool
         f"model_reasoning_effort={quoted(effort)}", f"developer_instructions={quoted(persona)}", *([f"model={quoted(model)}"] if model else []),
     ] for part in ("-c", setting))]
 

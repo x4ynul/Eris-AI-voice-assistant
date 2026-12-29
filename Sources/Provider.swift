@@ -153,7 +153,7 @@ enum Provider: String, CaseIterable {
     func resuming(_ session: String?) -> [String] { resumes ? session.map { ["--resume", $0] } ?? [] : [] }
 
     /// A deep dive uses the strongest model and the most thinking, whatever the settings say.
-    func arguments(persona: String, deep: Bool, model given: String? = nil) -> [String] {
+    func arguments(persona: String, deep: Bool, model given: String? = nil, tools: Set<String>? = nil) -> [String] { // `tools` are all it gets
         let chosen = given ?? Settings.model(for: self), model = self == .claude && deep ? "opus" : self == .claude && chosen == "auto" ? Effort.normal.claude : chosen
         let effort = !deep ? Settings.effort : self == .claude ? "xhigh" : "high"
         switch self {
@@ -163,7 +163,7 @@ enum Provider: String, CaseIterable {
                 "--model", model, "--effort", effort,
                 // Skip plugins, hooks, skills and MCP servers: they would add tokens to every request.
                 "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-                "--tools", "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep && Settings.mode != .eco ? ",Task" : ""), // Task: helpers that work in parallel
+                "--tools", tools?.sorted().joined(separator: ",") ?? "Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch" + (deep && Settings.mode != .eco ? ",Task" : ""), // Task: helpers that work in parallel
                 // Claude's safety check vets each action. Nobody is there to click a prompt, so those are denied.
                 "--permission-mode", "auto", "--permission-prompts", "none", "--add-dir", Guard.reports.path,
                 // Snapshot off, or a new name would be ignored until the next conversation.
@@ -181,7 +181,7 @@ enum Provider: String, CaseIterable {
             let from = switch self { case .local: "ollama"; case .custom: "eris"; default: "openai" }
             return ["codex", "app-server"] + off + service + [
                 "-c", "notify=[]", "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false", "-c", "include_permissions_instructions=false", "-c", "include_apps_instructions=false",
-                "-c", "model_provider=\"\(from)\"", "-c", "web_search=\"\(self == .custom ? "disabled" : "live")\"", // few other services know that tool
+                "-c", "model_provider=\"\(from)\"", "-c", "web_search=\"\(self == .custom || tools?.contains("WebSearch") == false ? "disabled" : "live")\"", // few other services know that tool
                 "-c", "model_reasoning_effort=\"\(effort)\"", "-c", "developer_instructions=\(Self.quoted(persona))",
             ] + (model.isEmpty ? [] : ["-c", "model=\(Self.quoted(model))"])
         }

@@ -2,7 +2,7 @@
 import os, queue, re, subprocess, sys, threading, time, uuid
 from datetime import datetime
 from pathlib import Path
-import activity, box, codex, connections, diary, elements, guard, health, liking, log, look, manner, memory, permissions, privacy, recall, routing, service, settings, talks, teach, touch, usage, use, wakeword
+import activity, box, codex, connections, diary, elements, guard, health, liking, log, look, manner, memory, permissions, privacy, reading, recall, routing, service, settings, talks, teach, touch, usage, use, wakeword
 import provider as ai
 
 BREAK = 15 * 60  # an old conversation costs tokens on every turn, so start fresh after a break
@@ -143,6 +143,7 @@ class Job:
         self.mistake, self.was_corrected = None, False  # in a skill it wrote. It gets one chance to put it right by itself
         self.is_skill = False  # it stands for a skill, and has no AI of its own
         self.parent = None  # it works for this one
+        self.part = None  # it is a role of a team, which gets nothing but its request, and has limits
         self.has_read_others = False  # what was filled in may come from anywhere
         self.said = prompt  # what counts as the user's own words when it is checked what a step may do
         self.was_left_alone = False  # nobody answered in time
@@ -585,9 +586,10 @@ class Brain:
             if approval.is_resting:
                 approval.is_resting, approval.was_announced, approval.rests_from = False, False, time.monotonic()
 
-    def work(self, prompt, parent, has_read_others, done, read=None):
+    def work(self, prompt, parent, has_read_others, done, read=None, part=None):
         """A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules. done gets the answer and what went wrong."""
-        job, provider = Job(prompt, False), self.provider_for(prompt, read)
+        job, provider = Job(prompt, False), part.provider if part else self.provider_for(prompt, read)
+        job.part = part
         job.is_background = job.is_forgotten = True
         job.parent, job.in_private, job.is_by_itself = parent, parent.in_private, parent.is_by_itself
         job.on_cancel = lambda: done("", STOPPED)
@@ -609,12 +611,16 @@ class Brain:
     def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None, data=None, read=None):
         """Also for a second try with another AI, perhaps while the user goes on with something else."""
         prompt, deep = job.prompt, job.is_deep
+        if job.part and not job.part.budget.take_request():
+            self.background.remove(job)
+            self.on_background_change()
+            return on_event(job, "done", "it needs more requests than you agreed to")
         if not job.in_private:
             usage.now.add(requests=1, by=ai.company(provider))
         if job.is_background:
             # What was read for one request is not to stay in Claude's own files either.
-            unsaved = [ai.UNSAVED] if read and job.is_forgotten and provider in ai.ACTS_ITSELF and privacy.keeps_talks() else []
-            link, has_session, news, recalled = Link(provider, ai.arguments(provider, persona(provider), deep) + unsaved, None, self._post), False, job.given, set()
+            unsaved = [ai.UNSAVED] if (read or job.part) and job.is_forgotten and provider in ai.ACTS_ITSELF and privacy.keeps_talks() else []
+            link, has_session, news, recalled = Link(provider, ai.arguments(provider, job.part.persona if job.part else persona(provider), deep, tools=job.part and job.part.tools) + unsaved, None, self._post), False, job.given, set()
         else:
             link = self._connect(deep, provider)
             self._last_used = time.monotonic()
@@ -633,7 +639,7 @@ class Brain:
         self._saw_files = self._saw_files or bool(picture)
         self._saw_outside = self._saw_outside or bool(picture)
         self._sources |= {source for source, is_read in (("messages", is_private), ("window", picture)) if is_read}
-        if settings.get("remember") and not privacy.is_on and (known := memory.context(prompt, not has_session, recalled, is_local)):
+        if settings.get("remember") and not privacy.is_on and not job.part and (known := memory.context(prompt, not has_session, recalled, is_local)):
             context.append(known[0])
             if known[1]:
                 self._saw_private = self._saw_secret = True
@@ -645,8 +651,8 @@ class Brain:
                 context.append("Files you wrote or changed in it: " + ", ".join(sorted(set(made[-6:]))))
         if not job.is_background:
             self._spoke = provider
-        if running := [j.prompt for j in self.background if j is not job and not j.is_forgotten and not j.is_skill and
-                       (is_local or j.link.company == ai.company(provider) or not j.is_about_private)]:
+        if not job.part and (running := [j.prompt for j in self.background if j is not job and not j.is_forgotten and not j.is_skill and
+                       (is_local or j.link.company == ai.company(provider) or not j.is_about_private)]):
             context.append("Still running in the background: " + "; ".join(running))
 
         if picture:
@@ -675,7 +681,7 @@ class Brain:
             self._offers = []
         job.may_teach = bool(advice) or not job.is_background and self._teaches and has_session
 
-        if (role := routing.role(prompt)) and not deep:
+        if (role := routing.role(prompt)) and not deep and not job.part:
             context.append(routing.ADVICE[role])
         if not job.is_background:
             self._role = role or (self._role if has_session else None)
@@ -688,13 +694,16 @@ class Brain:
         job.connections = set(self._connections)
         job.has_read_files, job.has_read_outside, job.has_read_secret = self._saw_files, self._saw_outside, self._saw_secret
         job.sources = set(self._sources)
+        if job.part:  # it was told nothing of the conversation
+            job.has_read_web = job.has_read_private = job.has_read_secret = job.has_read_files = job.has_read_outside = False
+            job.connections, job.sources = set(), set()
         if job.has_read_others:
             job.has_read_web = job.has_read_files = job.has_read_outside = True
             job.sources |= {"web", "files"}
         pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice, data, read), on_event, picture, read)
         link.on_event = lambda kind, value: self._receive(job, kind, value, on_event, pass_on)
         model = None
-        if provider == "claude" and not deep and settings.get("claudeModel") == "auto":
+        if provider == "claude" and not deep and not job.part and settings.get("claudeModel") == "auto":
             # Never down within a conversation: the other model would have to read all of it again.
             self._effort = max(routing.effort(prompt), routing.NORMAL if picture else routing.EASY, self._effort if has_session else routing.EASY)
             model = routing.CLAUDE[self._effort]
@@ -734,12 +743,19 @@ class Brain:
             return usage.now.set_plan(value)
         if kind == "step":
             job.unsaid = None
+            if job.part and (reason := job.part.refusal(value)):
+                activity.add(job.prompt, f"Held back: the {job.part.role} of the team wanted more than it may", value.detail, is_held=True, level=guard.level(value, None), is_private=job.in_private, group=job.group)
+                # Without an id it has happened already, so only an end keeps it from the next one.
+                if value.id and not job.part.budget.is_over:
+                    return link.answer(value, False, reason=reason)
+                link.terminate()
+                return self._finish(job, "it wanted more than you agreed to", on_event)
             job.has_acted = job.has_acted or bool(value.id)
             if approval := self._check(value, job, link):
                 on_event(job, "ask", approval)
             return
         if kind == "text":
-            is_kept = self._remember(value, job) if settings.get("remember") and not job.in_private else None
+            is_kept = self._remember(value, job) if settings.get("remember") and not job.in_private and not job.part else None
             if is_kept is False:
                 problem = "\nI couldn't change that note."
                 value += problem
@@ -779,7 +795,7 @@ class Brain:
                 return link.send(f"[The app didn't take the skill you wrote: {problem} Write all of it again correctly, and nothing else.]")
             if not value:
                 health.worked(link.provider)
-            elif pass_on and job.trouble not in (None, "unsafe") and not (job.has_acted or job.streamed or job.answer or job.was_passed_on):
+            elif pass_on and not job.part and job.trouble not in (None, "unsafe") and not (job.has_acted or job.streamed or job.answer or job.was_passed_on):
                 job.was_passed_on = True
                 return pass_on(value)
             return self._finish(job, value, on_event)
@@ -1067,6 +1083,9 @@ class Brain:
             activity.add(job.prompt, title + note, step.detail, level=level, taking_back=self._undoing_edit(step), is_private=job.in_private, group=job.group)
             link.answer(step, None, box.wrap(command) if is_boxed else None)
             return None
+        if job.part:  # the user was asked once, for the whole team, and not for this
+            activity.add(job.prompt, f"Held back: {concern}", step.detail, is_held=True, level=level, is_private=job.in_private, group=job.group)
+            return link.answer(step, False, reason="The app doesn't let a team do this. Go on without it.")
 
         def answered(is_allowed, span):
             if is_allowed and concern == guard.TOUCHES_DIARY:
@@ -1114,6 +1133,12 @@ class Brain:
         self.approvals.append(approval)
         self.on_approvals_change()
         return approval
+
+    def take_in(self, answer, prompt, provider):
+        """What a team found is part of the conversation from now on, which then counts as having read what the team has."""
+        self._saw_window = self._saw_files = self._saw_outside = True
+        self._sources |= {"web", "files"}
+        self._notes.append((reading.note("team", f"what a team of yours found, and you told the user, about “{prompt}”", answer), False, ai.company(provider)))
 
     def _has_read(self, job):
         """Anyone can send a message or an invitation, also one meant to trick the AI."""

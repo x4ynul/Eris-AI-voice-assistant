@@ -583,7 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || moments(text) || connections(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || team(text) || skill(text) || moments(text) || connections(text) || lookBack(text) || files(text) || quick(text) || inFront(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -618,7 +618,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
         used()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || moments(text) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || team(text) || skill(text, typed: true) || moments(text) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -1359,7 +1359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Another conversation may be on screen by the time an answer arrives.
-    private func log(_ text: String, for job: Job) {
+    func log(_ text: String, for job: Job) {
         let entry = Entry(fromUser: false, text: text, isPrivate: job.hasReadPrivate ? true : nil, isSecret: job.hasReadSecret ? true : nil, isOutside: job.isAboutOutside || job.sawWindow ? true : nil, ai: job.company)
         if job.screen == Talks.screen || job.talk == Talks.current {
             if job.talk != Talks.current { Talks.leaveOut(entry) } // its question was deleted, or never saved
@@ -1790,6 +1790,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try reachCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try likingCheck(CommandLine.arguments[i + 1] + "/evolution.json")
         try backupCheck(CommandLine.arguments[i + 1])
+        try teamCheck(CommandLine.arguments[i + 1] + "/evolution.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))
