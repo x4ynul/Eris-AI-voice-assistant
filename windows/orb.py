@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFo
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
-import log, settings, win
+import log, settings
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
@@ -13,6 +13,13 @@ TINTS = {"thinking": (1, 0.46, 0.10), "speaking": (0.12, 0.70, 1), "listening": 
 
 
 PRESETS = [("Violet", "8A5CFF"), ("Rose", "FF4F8B"), ("Crimson", "FF3040"), ("Emerald", "20E08A"), ("White", "FFFFFF")]
+
+
+def _is_alone():
+    if sys.platform != "win32":  # only when it is tested on a Mac
+        return False
+    import win
+    return win.untouched() > 120
 
 
 def tint(hex):
@@ -120,7 +127,7 @@ class Orb(QOpenGLWidget):
         # The main window can stay open for hours, so idle at half the frame rate.
         is_calm = self.always_shown and self.state.phase == "idle"
         # Nobody is there to see it after two minutes without mouse and keys.
-        self._timer.setInterval(200 if is_calm and win.untouched() > 120 else (33 if is_calm else 16) * (2 if settings.get("mode") == "eco" else 1))
+        self._timer.setInterval(200 if is_calm and _is_alone() else (33 if is_calm else 16) * (2 if settings.get("mode") == "eco" else 1))
         self._advance(min(self._clock.restart() / 1000, 0.05))
         self.update()
 
