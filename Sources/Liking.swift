@@ -69,6 +69,9 @@ enum Liking {
         return .keep(String(whole).capitalizedFirst)
     }
 
+    /// From a backup, which anyone may have written: only what the user could have said here, too.
+    static func known(_ list: [String]) -> [String] { kept(list).filter { ["Shorter answers", "Longer answers, with more detail"].contains($0) || wish(in: "From now on, " + $0) == .keep($0) } }
+
     // MARK: Changing
 
     static func with(_ text: String, in list: [String]) -> [String]? {

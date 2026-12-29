@@ -22,7 +22,7 @@ SETTINGS = [
     ("Keep talking", "Listening", "conversation follow up"), ("Advanced", "Listening", "silence wait hold key"),
     ("Stop everything", "Listening", "shortcut cancel"), ("Shortcut to find things", "Listening", "hotkey global keyboard"),
     ("Notifications", "Listening", "alerts banner"), ("Connections", "Connections", "servers tools extensions mcp"),
-    ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"),
+    ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"), ("Back up everything", "Privacy", "backup export"), ("Restore a backup", "Privacy", "import"),
 ]
 # Sentences that the app understands by itself.
 SENTENCES = [("Brief me", "briefing morning day"), ("What did I do today?", "summary recap"), ("What is due soon?", "deadlines dates"),

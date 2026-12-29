@@ -2,6 +2,7 @@
 # Installs Eris, or updates it:
 #   curl -fsSL https://raw.githubusercontent.com/x4ynul/Eris-AI-voice-assistant/main/install.sh | bash
 # To go back to the version before the last update, write "bash -s back" at the end instead of "bash".
+# To uninstall it, write "bash -s remove": it shows what goes to the Trash, asks, and keeps your notes and conversations. "bash -s remove everything" takes those, too.
 # Everything is downloaded and checked first. The old app stays as it is until the new one takes its place in one step.
 set -euo pipefail
 
@@ -82,7 +83,59 @@ if system.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 2):  # 
     sys.exit(os.strerror(ctypes.get_errno()))' "$1" "$2" || fail "$(basename "$2") could not be replaced. The old one is still there."
 }
 
+# remove [everything]: moves Eris to the Trash, after showing exactly what. Nothing is deleted.
+remove() {
+  local all=() found=() one answer= trash prefs="$HOME/Library/Preferences/app.eris.assistant.plist"
+  case "${1:-}" in ''|everything) ;; *) fail "I only know “remove” and “remove everything”. Nothing was changed.";; esac
+  [[ "$HOME" == /?* ]] || fail "I can't tell where your home folder is, so nothing was changed."
+  all=("$HOME/Applications/Eris.app" "$HOME/Applications/.eris-new")
+  if [ "${1:-}" = everything ]; then
+    all+=("$data" "$prefs")
+  else
+    for one in bin previous.zip previous.zip.new voice/.venv voice/.venv-new voice/kokoro-v1.0.onnx voice/kokoro-v1.0.onnx.part voice/voices-v1.0.bin voice/voices-v1.0.bin.part; do all+=("$data/$one"); done
+  fi
+  for one in "${all[@]}"; do if [ -e "$one" ] || [ -L "$one" ]; then found+=("$one"); fi; done
+  [ ${#found[@]} -gt 0 ] || fail "There is nothing of Eris to remove."
+  if [ -d "$data" ]; then
+    exec 9>> "$data/installing"
+    /usr/bin/perl -e 'open(my $file, ">>&=", 9); exit !flock($file, 6)' || fail "The installer is running in another window."
+  fi
+
+  say "This goes to the Trash:"
+  printf '  %s\n' "${found[@]}"
+  if [ "${1:-}" = everything ]; then
+    say "With it go your notes, conversations, skills and settings."
+  else
+    say "This stays: your notes, conversations, skills, voices you added and settings, in $data"
+  fi
+  printf '%s\n' "The folder $HOME/Eris stays, and so do Eris's keys in your keychain: without them, private notes can't be opened again."
+  printf 'Type yes to go on: '
+  read -r answer < /dev/tty || true # piped from curl, this script is what comes in
+  [ "$answer" = yes ] || fail "Nothing was changed."
+
+  pkill -x Eris || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    pgrep -x Eris >/dev/null || break
+    sleep 0.5
+  done
+  mkdir -p "$HOME/.Trash"
+  trash="$(mktemp -d "$HOME/.Trash/Eris $(date +%Y-%m-%d) XXXXXX")" || fail "I can't reach the Trash, so nothing was changed."
+  for one in "${found[@]}"; do
+    if [ "$one" = "$prefs" ]; then # macOS holds the settings itself, and would write a moved file again
+      cp "$one" "$trash/" && defaults delete app.eris.assistant || fail "The settings could not be removed. What is gone already is in the Trash."
+    else
+      mv "$one" "$trash/" || fail "$one could not be moved. What is gone already is in the Trash."
+    fi
+  done
+  say "Done. It is in the Trash, in “$(basename "$trash")”. If Eris still stands in System Settings, General, Login Items, you can remove it there."
+}
+
 main() {
+  if [ "${1:-}" = remove ]; then
+    shift
+    remove "$@"
+    return
+  fi
   [ "$(uname -sm)" = "Darwin arm64" ] || fail "Eris needs a Mac with Apple silicon."
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 15 ] || fail "Eris needs macOS 15 or later."
   local source app tag= sum installed="$HOME/Applications/Eris.app" stage="$HOME/Applications/.eris-new" kept="$data/previous.zip"

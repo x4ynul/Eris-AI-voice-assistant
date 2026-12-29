@@ -1789,6 +1789,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try paletteCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try reachCheck(CommandLine.arguments[i + 1] + "/interface.json")
         try likingCheck(CommandLine.arguments[i + 1] + "/evolution.json")
+        try backupCheck(CommandLine.arguments[i + 1])
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--check-extension"), i + 1 < CommandLine.arguments.count {
     exit(Extension.check(CommandLine.arguments[i + 1]))

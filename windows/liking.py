@@ -94,6 +94,11 @@ def wish(text, is_after_answer=True):
 
 # Changing
 
+def known(items):
+    """From a backup, which anyone may have written: only what the user could have said here, too."""
+    return [one for one in kept(items) if one in ("Shorter answers", "Longer answers, with more detail") or wish("From now on, " + one) == ("keep", one)]
+
+
 def with_(text, items):
     """The list with it, or None if it is full."""
     about = topics(text)

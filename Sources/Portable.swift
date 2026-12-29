@@ -53,12 +53,15 @@ struct Portable: Codable {
     /// Adds the notes to what is known already. Returns how many could not be saved.
     func addNotes() -> Int { Memory.add(notes) }
 
-    func applyIdentity() {
-        let store = Settings.store
-        if let name = identity?.assistantName.map(Memory.shown).map(Memory.clean), !name.isEmpty { store.set(name, forKey: "assistantName") }
-        if let name = identity?.userName.map(Memory.shown).map(Memory.clean), !name.isEmpty { store.set(name, forKey: "userName") }
-        if let phrase = identity?.silentPhrase, Silent.allows(WakeWord.words(phrase)) { store.set(phrase, forKey: "silentPhrase") }
-        if let pace = identity?.pace { store.set(pace, forKey: "pace") }
-        if let manner = identity?.manner.flatMap(Manner.init), manner != .own { store.set(manner.rawValue, forKey: "manner") } // the user's own text stays out: anyone could have written the file
+    /// The identity as settings: what can be used of it.
+    var settings: [String: Any] {
+        var found: [String: Any] = [:]
+        if let name = identity?.assistantName.map(Memory.shown).map(Memory.clean), !name.isEmpty { found["assistantName"] = name }
+        if let name = identity?.userName.map(Memory.shown).map(Memory.clean), !name.isEmpty { found["userName"] = name }
+        if let phrase = identity?.silentPhrase, Silent.allows(WakeWord.words(phrase)) { found["silentPhrase"] = phrase }
+        if let pace = identity?.pace { found["pace"] = pace }
+        if let manner = identity?.manner.flatMap(Manner.init), manner != .own { found["manner"] = manner.rawValue } // the user's own text stays out: anyone could have written the file
+        return found
     }
+    func applyIdentity() { for (key, value) in settings { Settings.store.set(value, forKey: key) } }
 }

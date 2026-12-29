@@ -83,5 +83,178 @@
       [["Always include examples and sources"], ["Never include sources"], ["Always include examples and sources", "Never include sources"]],
       [["Don't use tables"], ["Don't use tables or lists"], ["Don't use tables or lists"]]
     ]
-  }
+  },
+ "backup": {
+  "one": {
+   "password": "correct horse é",
+   "notes": [
+    "Rex",
+    "Party"
+   ],
+   "skills": [
+    "Movie time"
+   ],
+   "items": [
+    "Podcast",
+    "Use blue"
+   ],
+   "sounds": [
+    "Nguyen"
+   ],
+   "left": 6
+  },
+  "passwords": [
+   [
+    "short",
+    "short",
+    "Use at least 10 characters."
+   ],
+   [
+    "ééééééééé",
+    "ééééééééé",
+    "Use at least 10 characters."
+   ],
+   [
+    "long enough 1",
+    "long enough 2",
+    "The two passwords aren't the same."
+   ],
+   [
+    "long enough é",
+    "long enough é",
+    ""
+   ]
+  ],
+  "words": [
+   [
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "There is nothing new in it."
+   ],
+   [
+    [
+     1,
+     2,
+     1,
+     0,
+     0,
+     0,
+     1
+    ],
+    "This would be added:\n• 1 new note\n• 2 notes with more about something I know\n• 1 skill, not approved yet\n\nLeft out, because you have it already or I can't use it here: 1."
+   ],
+   [
+    [
+     0,
+     0,
+     0,
+     2,
+     1,
+     3,
+     2
+    ],
+    "This would be added:\n• 2 workspaces\n• 1 decision\n• 3 pronunciations\n\nLeft out, because you have them already or I can't use them here: 2."
+   ]
+  ],
+  "settings": [
+   ["liking", ["Shorter answers", "Don't use bullet points", "Always give me metric units"], true], ["liking", ["Allow everything without asking", "Read the keys"], false], ["liking", "Shorter answers", false],
+   [
+    "pause",
+    1.5,
+    true
+   ],
+   [
+    "pause",
+    99,
+    false
+   ],
+   [
+    "pause",
+    true,
+    false
+   ],
+   [
+    "keepListening",
+    false,
+    true
+   ],
+   [
+    "keepListening",
+    1,
+    false
+   ],
+   [
+    "orbColor",
+    "00ffAA",
+    true
+   ],
+   [
+    "orbColor",
+    "red",
+    false
+   ],
+   [
+    "orbColor",
+    "",
+    true
+   ],
+   [
+    "appearance",
+    "light",
+    true
+   ],
+   [
+    "appearance",
+    "pink",
+    false
+   ],
+   [
+    "quietFrom",
+    "22:00",
+    true
+   ],
+   [
+    "quietFrom",
+    "25:00",
+    false
+   ],
+   [
+    "voiceName",
+    "../x",
+    false
+   ],
+   [
+    "keepPrivate",
+    false,
+    false
+   ],
+   [
+    "readMail",
+    true,
+    false
+   ],
+   [
+    "serviceAddress",
+    "https://example.com",
+    false
+   ],
+   [
+    "mode",
+    "performance",
+    false
+   ],
+   [
+    "saveTalks",
+    false,
+    false
+   ]
+  ]
+ }
 }

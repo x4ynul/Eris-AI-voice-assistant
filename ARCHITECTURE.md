@@ -30,7 +30,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Module | Today, on the Mac | On Windows |
 |---|---|---|
 | Core | `main.swift`, `Settings`, `Quick`, `Updates`, `Log`, `Checks` | `eris.py`, `settings.py`, `quick.py`, `updates.py`, `files.py`, `log.py`, `win.py` |
-| Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Database`, `MemoryView`, `BrainView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `memorymap.py`, `brainview.py`, `talks.py` |
+| Brain | `Memory`, `Recall`, `Vault`, `Portable`, `Backup`, `Database`, `MemoryView`, `BrainView`, `Talks` | `memory.py`, `recall.py`, `vault.py`, `portable.py`, `backup.py`, `backupcard.py`, `memorymap.py`, `brainview.py`, `talks.py` |
 | Nexus | `Brain`, `Provider`, `Codex`, `Routing`, `Health`, `Handover`, `Service`, `Compare`, `Usage` | `brain.py`, `provider.py`, `codex.py`, `routing.py`, `health.py`, `service.py`, `compare.py`, `usage.py`; the handover is in `talks.py` |
 | Forge | `Skill` (the form), `Forge` (the library and what an approval covers), `Teach`, `Worker` (the runner), `Triggers`, `SkillsView`, `SkillCheck` | `skill.py`, `forge.py`, `teach.py`, `worker.py`, `triggers.py`, `skillsview.py` |
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |

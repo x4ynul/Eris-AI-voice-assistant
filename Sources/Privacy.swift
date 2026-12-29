@@ -201,6 +201,11 @@ struct PrivacyPage: View {
         }
         card { IndexList() }
         card { GrantList(state: state) }
+        card {
+            row("Back up everything") { Chip(title: "Back up…", action: Backup.save) }
+            row("Restore a backup") { Chip(title: "Restore…") { Backup.restore { state.notes = Memory.all() } } }
+            note("One encrypted file with your notes, also the private ones, and your skills, workspaces, decisions, pronunciations and settings. Keys, permissions, your own description of the manner, conversations, bookmarks and the activity are not in it.")
+        }
     }
 
     private var question: String {

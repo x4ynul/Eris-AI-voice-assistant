@@ -24,7 +24,7 @@ enum Palette {
         ("Read my calendar", "AI", "events"), ("Read my email", "AI", "mail inbox"), ("Remember things", "AI", "memory notes"), ("Keep private things here", "AI", "local"), ("Remind me of dates", "AI", "reminders due deadlines"),
         ("Wake word", "Listening", "name call hey"), ("Microphone", "Listening", "input hear"), ("Silent mode", "Listening", "text quiet mute"), ("Speak up by itself", "Listening", "proactive suggestions"),
         ("Quiet hours", "Listening", "night do not disturb"), ("Keep talking", "Listening", "conversation follow up"), ("Advanced", "Listening", "silence wait hold key"), ("Stop everything", "Listening", "shortcut cancel"), ("Shortcut to find things", "Listening", "hotkey global keyboard"), ("Notifications", "Listening", "alerts banner"),
-        ("Connections", "Connections", "servers tools extensions mcp"), ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"),
+        ("Connections", "Connections", "servers tools extensions mcp"), ("Private session", "Privacy", "incognito"), ("Save conversations", "Privacy", "keep history"), ("Excluded apps", "Privacy", "block hide"), ("Back up everything", "Privacy", "backup export"), ("Restore a backup", "Privacy", "import"),
         ("Listens for", "Listening", "language french german"), ("Permissions", "Listening", "macos allow accessibility screen"),
     ]
     /// Sentences that the app understands by itself.
