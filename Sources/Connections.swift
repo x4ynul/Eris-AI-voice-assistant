@@ -250,6 +250,7 @@ enum Connections {
         let name = connection.name
         guard connection.isOn else { throw Problem(words: "\(name) is switched off.") }
         guard isApproved(connection) else { throw Problem(words: "You haven't allowed \(name) yet. Look at it under Connections.") }
+        if let problem = problem(with: connection) { throw Problem(words: problem) } // the folder may lead elsewhere by now
         for isLast in [false, true] {
             do {
                 if lock.withLock({ state.stops }) != before { throw Mcp.Trouble.stopped }
@@ -265,7 +266,9 @@ enum Connections {
                     close(id)
                     continue
                 }
-                let words = words(for: trouble, name, isProgram: { if case .program = connection.kind { true } else { false } }(), hasKey: hasKey(id))
+                let key = keys.get(place(of: connection))
+                var words = words(for: trouble, name, isProgram: { if case .program = connection.kind { true } else { false } }(), hasKey: key != nil)
+                if let key { words = words.replacing(key, with: Redact.mark) }
                 if case .said = trouble { rest(id, state) } else if trouble == .stopped { rest(id, state) } else { // broken, so the next request starts anew
                     Log.add("a connection did not work")
                     close(id)

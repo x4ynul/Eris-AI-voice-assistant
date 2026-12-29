@@ -45,7 +45,7 @@ class Server:
                 with open(given["path"], "w") as file:
                     file.write("x")
             elif name == "reach":
-                socket.create_connection(("127.0.0.1", int(given["port"])), 3).close()
+                socket.create_connection(("localhost", int(given["port"])), 3).close()
         except OSError as problem:
             return text(f"closed: {problem.errno}")
         return text("open")
@@ -63,7 +63,7 @@ class Server:
             return {**reply, "result": {"tools": self.tools()[start:start + 5], **({"nextCursor": str(start + 5)} if start + 5 < len(self.tools()) else {})}}
         if method == "tools/call" and given.get("name") != "refuse":
             return {**reply, "result": self.use(given["name"], given.get("arguments") or {})}
-        return {**reply, "error": {"code": -32601, "message": "Not here [really]"}}
+        return {**reply, "error": {"code": -32601, "message": f"Not here [really] {os.environ.get('THE_KEY', '')}".strip()}}
 
 
 def misbehave(way, message, write):

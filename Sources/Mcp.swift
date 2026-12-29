@@ -28,7 +28,7 @@ final class Mcp {
         let hello = try request("initialize", ["protocolVersion": Self.versions[0], "capabilities": [String: Any](), "clientInfo": ["name": "Eris", "version": version]])
         guard let agreed = hello["protocolVersion"] as? String, Self.versions.contains(agreed) else { throw Trouble.version }
         wire.agreed(on: agreed)
-        send(["method": "notifications/initialized"])
+        send(["method": "notifications/initialized"], waits: true) // some servers refuse everything until it is there
     }
 
     func tools() throws -> [Tool] {
@@ -74,9 +74,9 @@ final class Mcp {
             throw trouble
         }
     }
-    private func send(_ message: [String: Any], isRequest: Bool = false) {
+    private func send(_ message: [String: Any], isRequest: Bool = false, waits: Bool = false) {
         guard let data = try? JSONSerialization.data(withJSONObject: message.merging(["jsonrpc": "2.0"]) { $1 }, options: .withoutEscapingSlashes) else { return }
-        wire.send(data, isRequest: isRequest)
+        wire.send(data, isRequest: isRequest, waits: waits)
     }
 
     // MARK: What a server says
@@ -213,7 +213,7 @@ final class Mcp {
 
     class Wire: NSObject {
         let inbox = Inbox()
-        func send(_ message: Data, isRequest: Bool) {}
+        func send(_ message: Data, isRequest: Bool, waits: Bool) {}
         /// The request is over, so nothing more is wanted.
         func finish() {}
         func agreed(on version: String) {}
@@ -245,7 +245,7 @@ final class Mcp {
                 Hands.end(process)
             }
         }
-        override func send(_ message: Data, isRequest: Bool) {
+        override func send(_ message: Data, isRequest: Bool, waits: Bool) {
             if isRequest { inbox.renew() }
             let into = input.fileHandleForWriting
             writing.async { try? into.write(contentsOf: message + Data("\n".utf8)) } // waits as long as the program doesn't read
@@ -260,7 +260,7 @@ final class Mcp {
     final class AddressWire: Wire, URLSessionDataDelegate {
         private let url: URL, header: (name: String, value: String)?
         private let queue = DispatchQueue(label: "mcp") // everything below belongs to it
-        private var session: URLSession!, current: URLSessionTask?
+        private var session: URLSession!, current: URLSessionTask?, waiting: (task: URLSessionTask, done: DispatchSemaphore)?
         private var name: String?, version: String? // of the conversation with the server
         private var isStream = false, body = Data(), events = Events()
 
@@ -285,7 +285,8 @@ final class Mcp {
             if let header { request.setValue(header.value, forHTTPHeaderField: header.name) }
             return request
         }
-        override func send(_ message: Data, isRequest: Bool) {
+        override func send(_ message: Data, isRequest: Bool, waits: Bool) {
+            let done = DispatchSemaphore(value: 0)
             queue.sync {
                 var request = request("POST")
                 request.httpBody = message
@@ -295,8 +296,10 @@ final class Mcp {
                     (current, isStream, body, events) = (task, false, Data(), Events())
                     inbox.renew()
                 }
+                if waits { waiting = (task, done) }
                 task.resume()
             }
+            if waits { _ = done.wait(timeout: .now() + 10) }
         }
         override func finish() { queue.sync { current?.cancel(); current = nil } }
         override func agreed(on version: String) { queue.sync { self.version = version } }
@@ -340,6 +343,7 @@ final class Mcp {
             dataTask.cancel()
         }
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            if task === waiting?.task { waiting?.done.signal(); waiting = nil }
             guard task === current else { return }
             current = nil
             if error != nil { return inbox.end(body.isEmpty && task.response == nil ? .unreachable : .gone) } // unless it is known better
@@ -447,7 +451,7 @@ func connectionsCheck(_ folder: String) throws {
     precondition(tools.count == 11 && tools[0].title == "Add" && tools[0].readsOnly && !tools.contains(where: \.isApproved) && Connections.call(id, "add", "{}").isError)
     allow(id)
     precondition(says(id, "add", #"{"a": "2", "b": "3"}"#) == "5.0" && Connections.call(id, "add", "[1]").isError && Connections.health(id).isEmpty)
-    precondition(Connections.call(id, "fail", "{}") == .init(text: "No such page", isError: true) && says(id, "refuse") == "Good reported a problem: Not here (really)")
+    precondition(Connections.call(id, "fail", "{}") == .init(text: "No such page", isError: true) && says(id, "refuse") == "Good reported a problem: Not here (really) \(Redact.mark)")
     precondition(says(id, "big").utf8.count < Mcp.most + 100 && says(id, "variable", #"{"name": "THE_KEY"}"#) == Redact.mark && says(id, "variable", #"{"name": "USER"}"#) == "nothing")
     // The box: only its own folder.
     let secret = place.appending(path: "secret").path, own = Connections.folder.path + "/" + id

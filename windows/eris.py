@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, connections, diary, elements, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -450,6 +450,7 @@ def main():
         def quit(self):
             self.worker.is_quitting = True  # what is ended now goes on after the restart
             self.brain.cancel_all()
+            connections.close()
 
         def _skill_finished(self, run, problem):
             if problem:
@@ -944,6 +945,8 @@ def main():
                 self._clear_log()
                 self.brain.disconnect()
                 privacy.is_on = self.state.is_private = on
+                if on:
+                    connections.close()
                 if not on:
                     activity.end_private()
                     activity.forget_errors()
@@ -1692,6 +1695,7 @@ def main():
             self.brain.decline_notes()
             for job in tasks:
                 self.brain.cancel(job)
+            connections.stop()
             self.stop()
             if tasks:
                 self.show("idle", f"Stopped. That includes: {tasks[0].prompt}" if len(tasks) == 1 else
@@ -1816,6 +1820,7 @@ if __name__ == "__main__":
             touch.check_shared(shared / "vision.json")
             reader.check_shared(shared / "vision.json")
             find.check_shared(shared / "vision.json")
+            connections.check_shared(shared)
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

@@ -3,7 +3,7 @@ assistant's own folders and read Windows and installed programs, but not the use
 servers, no clipboard, and no other app's windows.
 
 The app calls wrap(). The command then starts this file as a program of its own, which makes the box and waits for it."""
-import base64, os, re, subprocess, sys, threading
+import base64, contextlib, json, os, re, subprocess, sys, threading
 from pathlib import Path
 
 NAME = "app.eris.assistant.box"
@@ -33,8 +33,36 @@ def prepare(*folders):
     who = _Windows().sid_text()
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
-        subprocess.run([_system("icacls.exe"), str(folder), "/grant", f"*{who}:(OI)(CI)(M)", "/Q"], check=True, timeout=60, stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        _icacls(folder, "/grant", f"*{who}:(OI)(CI)(M)")
+
+
+def program(id, words, folder, may_use_network, keys=()):
+    """The words that start a program of a connection in a box of its own. keys: the variables that go in with it."""
+    given = json.dumps([_name(id), words, str(folder), may_use_network, list(keys)])
+    return [str(Path(sys.executable).with_name("python.exe")), "-I", str(Path(__file__).resolve()), "--program", base64.b64encode(given.encode()).decode()]
+
+
+_name = lambda id: f"{NAME}.{id.replace('-', '')[:32]}"  # Windows takes 64 letters at most
+
+
+def open_to(id, folders=(), files=()):
+    """Lets the box of this connection work in these folders, and read these files or folders. Lasts until close_to()."""
+    who = _Windows(_name(id)).sid_text()
+    for path, right in [*((folder, "(OI)(CI)(M)") for folder in folders), *((file, "(OI)(CI)(RX)" if os.path.isdir(file) else "(RX)") for file in files)]:
+        _icacls(path, "/grant", f"*{who}:{right}")
+
+
+def close_to(id, paths):
+    box = _Windows(_name(id))
+    who = box.sid_text()
+    for path in paths:
+        if os.path.exists(path):
+            _icacls(path, "/remove:g", f"*{who}")
+    box.userenv.DeleteAppContainerProfile(_name(id))
+
+
+def _icacls(path, *what):
+    subprocess.run([_system("icacls.exe"), str(path), *what, "/Q"], check=True, timeout=60, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def _system(name):
@@ -112,7 +140,8 @@ def environment(given, folder):
 
 class _Windows:
     """The calls to Windows. Each one that fails raises OSError, and then nothing runs."""
-    def __init__(self):
+    def __init__(self, name=NAME, may_use_network=False):
+        self.name, self.may_use_network = name, may_use_network
         import ctypes
         from ctypes import wintypes
         self.c, self.w = ctypes, wintypes
@@ -122,6 +151,8 @@ class _Windows:
                 (self.userenv, "CreateAppContainerProfile", ctypes.c_long, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR, P, D, P),
                 (self.userenv, "DeriveAppContainerSidFromAppContainerName", ctypes.c_long, wintypes.LPCWSTR, P),
                 (self.userenv, "GetAppContainerFolderPath", ctypes.c_long, wintypes.LPCWSTR, P),
+                (self.userenv, "DeleteAppContainerProfile", ctypes.c_long, wintypes.LPCWSTR),
+                (self.advapi32, "ConvertStringSidToSidW", B, wintypes.LPCWSTR, P),
                 (self.advapi32, "ConvertSidToStringSidW", B, P, P),
                 (self.ole32, "CoTaskMemFree", None, P),
                 (self.kernel32, "GetStdHandle", H, D),
@@ -147,9 +178,9 @@ class _Windows:
     def sid(self):
         """The box's own identity. Without any capability, it has no network and none of the user's folders."""
         sid = self.c.c_void_p()
-        result = self.userenv.CreateAppContainerProfile(NAME, "Eris box", "Where Eris runs commands it cannot check", None, 0, self.c.byref(sid))
+        result = self.userenv.CreateAppContainerProfile(self.name, "Eris box", "Where Eris runs commands it cannot check", None, 0, self.c.byref(sid))
         if result & 0xFFFFFFFF == 0x800700B7:  # it exists
-            result = self.userenv.DeriveAppContainerSidFromAppContainerName(NAME, self.c.byref(sid))
+            result = self.userenv.DeriveAppContainerSidFromAppContainerName(self.name, self.c.byref(sid))
         if result < 0 or not sid:
             raise OSError(f"no AppContainer: {result & 0xFFFFFFFF:#x}")
         return sid
@@ -168,7 +199,7 @@ class _Windows:
         self.ole32.CoTaskMemFree(place)
         return path
 
-    def run(self, words, workspace):
+    def run(self, words, workspace, more=None):
         c, w = self.c, self.w
 
         class Capabilities(c.Structure):
@@ -191,7 +222,16 @@ class _Windows:
         self.kernel32.InitializeProcThreadAttributeList(None, 2, 0, c.byref(size))
         attributes = c.create_string_buffer(size.value)
         self._good(self.kernel32.InitializeProcThreadAttributeList(attributes, 2, 0, c.byref(size)))
-        rights = Capabilities(self.sid(), None, 0, 0)
+        class Right(c.Structure):
+            _fields_ = [("sid", c.c_void_p), ("attributes", w.DWORD)]
+
+        wanted = ("S-1-15-3-1", "S-1-15-3-3") if self.may_use_network else ()  # the internet, and the network at home
+        granted = (Right * max(1, len(wanted)))()
+        for one, text in zip(granted, wanted):
+            sid = c.c_void_p()
+            self._good(self.advapi32.ConvertStringSidToSidW(text, c.byref(sid)))
+            one.sid, one.attributes = sid.value, 4  # switched on
+        rights = Capabilities(self.sid(), c.cast(granted, c.c_void_p) if wanted else None, len(wanted), 0)
         self._good(self.kernel32.UpdateProcThreadAttribute(attributes, 0, 0x20009, c.byref(rights), c.sizeof(rights), None, None))  # SECURITY_CAPABILITIES
         ends = []
         for number in (-10, -11, -12):
@@ -211,7 +251,7 @@ class _Windows:
         self._good(self.kernel32.SetInformationJobObject(job, 9, c.byref(limits), c.sizeof(limits)))
         self._good(self.kernel32.SetInformationJobObject(job, 4, c.byref(screen), c.sizeof(screen)))
 
-        given = sorted(environment(os.environ, folder).items(), key=lambda pair: pair[0].upper())
+        given = sorted((environment(os.environ, folder) | (more or {})).items(), key=lambda pair: pair[0].upper())
         block = c.create_unicode_buffer("".join(f"{key}={value}\0" for key, value in given) + "\0")
         line, made = c.create_unicode_buffer(subprocess.list2cmdline(words)), Made()
         # Suspended until it is in the job, with a hidden console of its own: from a shared one it could type into the program outside.
@@ -259,6 +299,35 @@ def main(workspace, packed):
         return FAILED
 
 
+def main_program(packed):
+    name, words, folder, may_use_network, keys = json.loads(base64.b64decode(packed))
+    try:  # programs keep their own things in what they take for the home folder
+        return _Windows(name, may_use_network).run(words, folder, {"USERPROFILE": folder, "HOME": folder} | {key: os.environ[key] for key in keys if key in os.environ})
+    except OSError:
+        return FAILED
+
+
+def program_trial(folder):
+    """What a program of a connection must be able to do, and must not, tried on this PC. An empty text if it holds."""
+    id = "trial"
+    inside, outside = Path(folder, "in"), Path(folder, "out")
+    inside.mkdir()
+    outside.write_text("x")
+    quoted = lambda path: "'" + str(path).replace("'", "''") + "'"
+    command = (f"$said = [Console]::In.ReadLine(); $read = try {{ [IO.File]::ReadAllText({quoted(outside)}) }} catch {{ 'closed' }}; "
+               f"try {{ [IO.File]::WriteAllText({quoted(inside / 'a')}, 'x') }} catch {{ $read += ' stuck' }}; [Console]::Out.WriteLine(\"$said $read $env:THE_KEY\")")
+    try:
+        open_to(id, [inside])
+        words = program(id, [_system(r"WindowsPowerShell\v1.0\powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], inside, False, ["THE_KEY"])
+        said = subprocess.run(words, input=b"hello\n", capture_output=True, timeout=60, env=os.environ | {"THE_KEY": "key"}, creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode(errors="replace").strip()
+        return "" if said == "hello closed key" else said or "nothing came back"
+    except (OSError, subprocess.SubprocessError) as problem:
+        return type(problem).__name__
+    finally:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            close_to(id, [inside])
+
+
 def check():
     """Without starting anything, except on Windows."""
     global holds
@@ -271,6 +340,8 @@ def check():
     assert not takes("$x") or holds
     kept = environment({"Path": "p", "OPENAI_API_KEY": "k", "SystemRoot": "s", "TEMP": "t"}, "B")
     assert kept == {"Path": "p", "SystemRoot": "s", "TEMP": "t", "APPDATA": "B", "PSModulePath": _system(r"WindowsPowerShell\v1.0\Modules")}
+    words = program("a-b", ["x", "it's"], "f", True, ["K"])
+    assert json.loads(base64.b64decode(words[-1])) == [NAME + ".ab", ["x", "it's"], "f", True, ["K"]] and len(_name("x" * 90)) <= 64
     line = wrap("it's; Remove-Item 'x'")
     assert "Remove-Item" not in line and line.count("'") == 8
     if sys.platform == "win32":
@@ -280,7 +351,11 @@ def check():
             outside.mkdir()
             prepare(inside)
             print("box:", trial(inside, outside) or "holds")  # where it doesn't, commands wait for the user as before
+        with tempfile.TemporaryDirectory(dir=Path.home()) as place:
+            print("box for connections:", program_trial(place) or "holds")
 
 
 if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--box":
     sys.exit(main(*sys.argv[2:]))
+if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--program":
+    sys.exit(main_program(sys.argv[2]))
