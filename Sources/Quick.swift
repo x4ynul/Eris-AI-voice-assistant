@@ -12,6 +12,7 @@ enum Quick: Equatable {
     static var showCentre: (Bool) -> Void = { _ in }
     case timer(Int, String), cancelTimer(String), timeLeft(String) // seconds, and which one: "pasta", "5 minute", "all" or nothing
     case time, date
+    case summary(String), due(String) // of what time
 
     /// Several commands in one sentence only count if every one of them is known.
     static func all(in text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs, apps: [String: URL] = installed()) -> [Quick]? {
@@ -86,6 +87,10 @@ enum Quick: Equatable {
             self = .timer(seconds, label)
         } else if let match = said.wholeMatch(of: #/(?:(?:set|start|make|create|put on|give me|i need) )?(?:me )?(?:an? |the |my |another )?(.+?) timer/#), let seconds = Self.seconds(in: String(match.1)) {
             self = .timer(seconds, "")
+        } else if let span = Summary.span(in: said) {
+            self = .summary(span)
+        } else if let span = Deadlines.span(in: said) {
+            self = .due(span)
         } else if let match = said.wholeMatch(of: #/(open|launch|show|bring up|pull up|close|hide)(?: up)?(?: me)? (?:the |your |my )?command cent(?:re|er)(?: window)?/#) {
             self = .centre(isOpen: !["close", "hide"].contains(match.1))
         } else if let match = said.wholeMatch(of: #/(?:open|launch)(?: up)? (?:the |my )?(.+?)(?: app| application)?/#), let app = Self.app(String(match.1), in: apps) {
@@ -153,7 +158,7 @@ enum Quick: Equatable {
     // MARK: Doing
 
     /// What to show, and whether to say it too.
-    struct Outcome { var caption = "Done", isSpoken = false }
+    struct Outcome { var caption = "Done", isSpoken = false, told: String? } // `told` is for the AI, if it should not get all of it
 
     /// Nil if it can't be done this way, so that the AI can try.
     func run(_ timers: Timers) -> Outcome? {
@@ -187,6 +192,8 @@ enum Quick: Equatable {
         case .cancelTimer(let which): return timers.cancel(which)
         case .timeLeft(let which): return which.isEmpty && timers.isEmpty ? nil : Outcome(caption: timers.left(which), isSpoken: true)
         case .time: return Outcome(caption: "It's \(Date().formatted(date: .omitted, time: .shortened)).", isSpoken: true)
+        case .summary(let span): return Outcome(caption: Summary.text(span), isSpoken: true, told: "it gave a summary of \(span)")
+        case .due(let span): return Outcome(caption: Deadlines.text(span), isSpoken: true)
         case .date: return Outcome(caption: "It's \(Date().formatted(.dateTime.weekday(.wide).day().month(.wide))).", isSpoken: true)
         }
     }

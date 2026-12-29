@@ -1,5 +1,5 @@
 """Runs the chosen AI agent and continues the same conversation from one request to the next."""
-import os, queue, re, subprocess, sys, threading, time
+import os, queue, re, subprocess, sys, threading, time, uuid
 from datetime import datetime
 from pathlib import Path
 import activity, box, codex, diary, guard, health, log, look, memory, permissions, privacy, recall, routing, service, settings, talks, teach, usage, wakeword
@@ -136,6 +136,16 @@ class Job:
         self.said = prompt  # what counts as the user's own words when it is checked what a step may do
         self.was_left_alone = False  # nobody answered in time
         self.on_cancel = self.on_act = lambda: None  # before it does more than look something up
+        self._group = uuid.uuid4().hex
+
+    @property
+    def group(self):
+        """What it does can be taken back as a whole."""
+        return self.parent.group if self.parent else self._group
+
+    @group.setter
+    def group(self, group):
+        self._group = group
 
 
 class Link:
@@ -512,12 +522,13 @@ class Brain:
         """What the user should see now."""
         return next((a for a in self.approvals if not a.is_resting), None)
 
-    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None):
+    def ask(self, prompt, recent, on_event, deep=False, is_private=False, picture=None, advice=None, data=None):
         """recent gives the conversation so far as that AI may see it, used when there is no session to continue. is_private if it holds something
-        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request."""
+        from the calendar or email. picture is (JPEG, app, its text or None). advice is for the AI, about this request.
+        data comes from what was kept, and others may have written some of it."""
         self.move_to_background()
         job = self.foreground = Job(prompt, deep)
-        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice)
+        self._begin(job, self.provider_for(prompt), recent, on_event, is_private, picture, advice, data)
         return job
 
     # Skills
@@ -578,7 +589,7 @@ class Brain:
         self._begin(job, provider, lambda provider: "", on_event, False, None)
         return job
 
-    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None):
+    def _begin(self, job, provider, recent, on_event, is_private, picture, advice=None, data=None):
         """Also for a second try with another AI, perhaps while the user goes on with something else."""
         prompt, deep = job.prompt, job.is_deep
         if not job.in_private:
@@ -621,6 +632,10 @@ class Brain:
         if picture:
             context.append(look.note(picture, provider))
 
+        if data:
+            context.append(data)
+            self._saw_files = self._saw_outside = True
+            self._sources.add("files")
         if advice:
             context.append(advice)
         job.may_teach = bool(advice) or not job.is_background and self._teaches and has_session
@@ -640,7 +655,7 @@ class Brain:
         if job.has_read_others:
             job.has_read_web = job.has_read_files = job.has_read_outside = True
             job.sources |= {"web", "files"}
-        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice), on_event, picture)
+        pass_on = lambda error: self._pass_on(job, provider, error, lambda other: self._begin(job, other, recent, on_event, is_private, picture, advice, data), on_event, picture)
         link.on_event = lambda kind, value: self._receive(job, kind, value, on_event, pass_on)
         model = None
         if provider == "claude" and not deep and settings.get("claudeModel") == "auto":
@@ -651,6 +666,7 @@ class Brain:
 
     def _receive(self, job, kind, value, on_event, pass_on=None):
         link = job.link
+        activity.note_looks()
         if kind == "session":
             if not job.is_background:
                 self._session = (value, link.provider)
@@ -718,6 +734,7 @@ class Brain:
 
     def _finish(self, job, value, on_event):
         link = job.link
+        activity.note_looks(job.group)
         if job.unsaid:
             on_event(job, "text", job.unsaid)
         for approval in [a for a in self.approvals if a.job is job and not a.is_about_note]:
@@ -772,7 +789,7 @@ class Brain:
         command = str(step.input.get("command") or "")
         is_lookup = step.tool == "PowerShell" and step.id and diary.is_meant(command)
         if step.id and (excluded := privacy.excluded("outlook") if is_lookup else guard.excluded(step, guard.frontmost())):
-            activity.add(job.prompt, f"Held back: {excluded} is on your list of excluded apps", step.detail, is_held=True, level=guard.level(step, None), is_private=job.in_private)
+            activity.add(job.prompt, f"Held back: {excluded} is on your list of excluded apps", step.detail, is_held=True, level=guard.level(step, None), is_private=job.in_private, group=job.group)
             return link.answer(step, False, reason=f"The user put {excluded} on the list of excluded apps: nothing may look at it, read it or control it. Don't try another way. "
                                                    "Say so briefly, and that the list is in the settings under Privacy.")
         if is_lookup:
@@ -780,13 +797,13 @@ class Brain:
             if not what or not diary.is_on(what) or link.provider not in ai.READS_DIARY:
                 return link.answer(step, None, diary.printing(diary.OFF if what else diary.USAGE))
             self._has_read(job)
-            activity.add(job.prompt, diary.TITLES[what[0]], command, level=3, is_private=job.in_private)
+            activity.add(job.prompt, diary.TITLES[what[0]], command, level=3, is_private=job.in_private, group=job.group)
             return diary.run(what, lambda text: link.answer(step, None, diary.printing(text)), self._post)
         if step.tool == "PowerShell" and step.id and memory.is_meant(command):
             self._has_read_files(job)
             if settings.get("remember") and not job.in_private and (note := memory.private_note(command)):
                 return self._ask_for(note, command, step, job, link, already)
-            activity.add(job.prompt, "Read a note", command, level=2, is_private=job.in_private)
+            activity.add(job.prompt, "Read a note", command, level=2, is_private=job.in_private, group=job.group)
             return link.answer(step, None, diary.printing(memory.answer(command, job.in_private)))
         try:
             concern = guard.verdict(step, job.said, job.has_read_web, job.has_read_private, after_files=job.has_read_files, sites=permissions.sites(job.is_forgotten)) if step.id else None
@@ -816,7 +833,7 @@ class Brain:
                 self._has_read_files(job, is_boxed)
             if is_from_file:
                 self._heard_from("files", job)
-            activity.add(job.prompt, title + note, step.detail, level=level, taking_back=self._undoing_edit(step), is_private=job.in_private)
+            activity.add(job.prompt, title + note, step.detail, level=level, taking_back=self._undoing_edit(step), is_private=job.in_private, group=job.group)
             link.answer(step, None, box.wrap(command) if is_boxed else None)
             return None
 
@@ -835,7 +852,7 @@ class Brain:
                 permissions.add(grant, lasting)
             job.has_read_web = job.has_read_web or is_allowed and reads_web
             activity.add(job.prompt, f"{title}, which you allowed{' for longer' if span else ''}" if is_allowed else f"Held back: {concern}", step.detail, is_held=not is_allowed,
-                         level=level, taking_back=self._undoing_edit(step) if is_allowed else None, is_private=job.in_private)
+                         level=level, taking_back=self._undoing_edit(step) if is_allowed else None, is_private=job.in_private, group=job.group)
             link.answer(step, is_allowed)
         approval = guard.Approval(job, concern, step.detail, answered, level, grant)
         approval.patience = min(600, 840 - already)
@@ -854,7 +871,7 @@ class Brain:
             return give()
 
         def answered(is_allowed, span):
-            activity.add("Something private", "Allowed: sending a private note" if is_allowed else "Held back: sending a private note", "A private note", is_held=not is_allowed, level=3, is_private=job.in_private)
+            activity.add("Something private", "Allowed: sending a private note" if is_allowed else "Held back: sending a private note", "A private note", is_held=not is_allowed, level=3, is_private=job.in_private, group=job.group)
             is_same = memory.private_note(command) == note  # otherwise the user has not seen all of it
             if is_allowed and is_same:
                 return give()
@@ -892,16 +909,16 @@ class Brain:
         self._sources.add("talk")
 
     def _undoing_edit(self, step):
-        """Puts back a file outside the assistant's own folder as it was before an edit."""
+        """Puts back a file as it was before an edit, or takes away a new one."""
         if not step.id or not (path := guard.file(step)):
             return None
         file = Path(path)
         try:
-            old = None if guard.is_own(str(file)) else file.read_bytes()
-        except OSError:
+            old = file.read_bytes()
+        except FileNotFoundError:
             old = None
-        if old is None:
-            return None
+        except OSError:
+            return None  # it can't be read, so nobody knows what it was
         return activity.Undo({str(file): old}, is_secret=guard.holds_secrets(str(file)))
 
     def reply(self, is_allowed, approval, span=None):
@@ -917,7 +934,7 @@ class Brain:
         sources = set(job.sources)
 
         def save():
-            is_kept = activity.change_notes(job.prompt, lambda: memory.absorb(text, job.prompt, sources, job.has_read_secret), is_private=job.in_private)
+            is_kept = activity.change_notes(job.prompt, lambda: memory.absorb(text, job.prompt, sources, job.has_read_secret), is_private=job.in_private, group=job.group)
             self.on_memory_change()
             return is_kept
         if not (question := memory.question(text, job.prompt, sources)):
@@ -931,7 +948,7 @@ class Brain:
                 return
             if is_allowed:
                 memory.on_failure("My notes have changed since I asked, so I left them as they are.")
-            activity.add("Something private" if question[2] else job.prompt, f"Held back: {question[0]}", "A private note" if question[2] else question[1], is_held=True, level=2, is_private=job.in_private)
+            activity.add("Something private" if question[2] else job.prompt, f"Held back: {question[0]}", "A private note" if question[2] else question[1], is_held=True, level=2, is_private=job.in_private, group=job.group)
         self.approvals.append(guard.Approval(job, *question[:2], answered, 2, is_about_note=True))  # shown once the answer has been given
         self.on_approvals_change()
         return None
@@ -959,6 +976,7 @@ class Brain:
         job.on_cancel()
         if job.link:
             job.link.terminate()
+        activity.note_looks(job.group)
         self.decline(job)
 
     def new_conversation(self):

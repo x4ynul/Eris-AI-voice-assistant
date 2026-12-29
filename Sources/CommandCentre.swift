@@ -48,7 +48,8 @@ struct CommandCentre: View {
                 .overlay(alignment: .top) { header }
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showChat)
                 .animation(reduceMotion ? .smooth(duration: 0.2) : .glide, value: showSettings)
-                .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote { (showMemory, showActivity, state.showsSkills) = (false, false, false) } } // back to the orb for the answer
+                .onChange(of: state.phase) { if state.phase != .idle, !state.isWritingNote, state.phase != .speaking || state.timeline == nil { (showMemory, showActivity, state.showsSkills) = (false, false, false) } } // back to the orb for the answer
+                .onChange(of: state.timeline) { if state.timeline != nil { showMemory = true } }
                 .onChange(of: showMemory) { if showMemory { (showActivity, state.showsSkills) = (false, false) } }
                 .onChange(of: state.showsSkills) { if state.showsSkills { (showMemory, showActivity) = (false, false) } }
                 .onChange(of: showActivity) { if showActivity { (showMemory, state.showsSkills) = (false, false) } }
@@ -128,7 +129,7 @@ private struct Stage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if showMemory { MemoryView(state: state, dictate: actions.dictate).transition(.opacity) }
+            if showMemory { MemoryView(state: state, dictate: actions.dictate, open: actions.open).transition(.opacity) }
             else if showActivity { ActivityView(state: state).transition(.opacity) }
             else if showSkills { SkillsView(state: state, run: actions.run).transition(.opacity) }
             else { orb.transition(.opacity) }

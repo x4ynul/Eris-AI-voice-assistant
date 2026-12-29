@@ -415,7 +415,7 @@ enum Memory {
     struct Change: Codable { let key: String; let old, now: Note? }
 
     /// Does something to the notes, and puts it in the list of activity with a way back.
-    static func change(for heard: String, isPrivate: Bool, _ work: () -> Void) {
+    static func change(for heard: String, isPrivate: Bool, group: UUID? = nil, _ work: () -> Void) {
         func held() -> [String: Note] { Dictionary(all().map { ($0.key ?? "", $0) }) { first, _ in first } }
         let wasFailing = isFailing, before = held()
         if isFailing { // every note would look new, and an undo would remove them all
@@ -430,7 +430,7 @@ enum Memory {
         if !sealed.isEmpty { Activity.forgetNotes(sealed.map { ($0, before[$0]!.name) }) } // the list still says what it was
         let isHidden = changed.contains { before[$0]?.isPrivate == true || after[$0]?.isPrivate == true }
         Activity.add(isHidden ? "Something private" : heard, after.count < before.count ? "Forgot something" : "Remembered something", isHidden ? "A private note" : changed.compactMap { (after[$0] ?? before[$0])?.name }.sorted().joined(separator: ", "),
-                     isPrivate: isPrivate, undo: Undo(files: [], notes: changed.map { Change(key: $0, old: before[$0], now: after[$0]) }, isSecret: isHidden))
+                     isPrivate: isPrivate, group: group, undo: Undo(files: [], notes: changed.map { Change(key: $0, old: before[$0], now: after[$0]) }, isSecret: isHidden))
     }
 
     /// Why it could not be done, or nil. A note that was changed since stays.

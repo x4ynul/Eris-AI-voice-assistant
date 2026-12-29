@@ -3,6 +3,7 @@ import AppKit
 /// One request being worked on.
 final class Job: Identifiable {
     let id = UUID()
+    lazy var group: UUID = parent?.group ?? id // what it does can be taken back as a whole
     let prompt: String
     let isDeep: Bool
     let started = Date()
@@ -355,16 +356,16 @@ final class Brain {
 
     /// `recent` gives the conversation so far as that AI may see it, used when there is no session to continue. `isPrivate` if it holds something from the calendar or email.
     @discardableResult
-    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
+    func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, data: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
         moveToBackground()
         let job = Job(prompt: prompt, isDeep: deep)
         foreground = job
-        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, onEvent: onEvent))
+        begin(job, with: provider(for: prompt), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, data: data, onEvent: onEvent))
         return job
     }
 
     private struct Request {
-        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, advice: String?, onEvent: (Job, BrainEvent) -> Void
+        let recent: (Provider) -> String, isPrivate: Bool, picture: Look.Picture?, advice: String?, data: String?, onEvent: (Job, BrainEvent) -> Void // `data` comes from what was kept, and others may have written some of it
     }
 
     /// Also for a second try with another AI, perhaps while the user goes on with something else.
@@ -401,6 +402,11 @@ final class Brain {
         let running = background.filter { $0 !== job && !$0.isForgotten && !$0.isSkill && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
         if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
         if let picture { context.append(picture.note(for: provider)) }
+        if let data = request.data {
+            context.append(data)
+            sawFiles = true
+            sources.insert(.files)
+        }
         if let advice = request.advice {
             context.append(advice)
         }
@@ -420,6 +426,7 @@ final class Brain {
         if job.hasReadOthers { (job.hasReadFiles, job.hasReadWeb) = (true, true); job.sources.formUnion([.web, .files]) }
         func listen() { link.onEvent = { [weak self, weak link] event in
             guard let self, let link else { return }
+            Activity.noteLooks()
             switch event {
             case .session(let id):
                 if !job.isBackground { self.session = (id, link.provider) }
@@ -487,6 +494,7 @@ final class Brain {
 
     private func finish(_ job: Job, _ error: String?, _ onEvent: (Job, BrainEvent) -> Void) {
         guard let link = job.link else { return }
+        Activity.noteLooks(of: job.group)
         if let answer = job.unsaid { onEvent(job, .text(answer)) }
         approvals.filter { $0.job === job && !$0.isAboutNote }.forEach { reply(false, to: $0) }
         lastUsed = Date()
@@ -602,7 +610,7 @@ final class Brain {
         let app = NSWorkspace.shared.frontmostApplication, isLookup = step.tool == "Bash" && !step.id.isEmpty && Lookup.isMeant(by: command)
         let lookedIn = isLookup ? Lookup(command)?.isMail == true ? Excluded.name(ofApp: "Mail", id: "com.apple.mail") : Excluded.name(ofApp: "Calendar", id: "com.apple.iCal") : nil
         if !step.id.isEmpty, let excluded = lookedIn ?? Guard.excluded(step, front: app.map { ($0.localizedName ?? "", $0.bundleIdentifier) }) {
-            Activity.add(job.prompt, "Held back: \(excluded) is on your list of excluded apps", step.detail, isHeld: true, level: Guard.level(step, .free), isPrivate: job.inPrivate)
+            Activity.add(job.prompt, "Held back: \(excluded) is on your list of excluded apps", step.detail, isHeld: true, level: Guard.level(step, .free), isPrivate: job.inPrivate, group: job.group)
             link.answer(step, isAllowed: false, reason: "The user put \(excluded) on the list of excluded apps: nothing may look at it, read it or control it. Don't try another way. Say so briefly, and that the list is in the settings under Privacy.")
             return nil
         }
@@ -612,14 +620,14 @@ final class Brain {
                 return nil
             }
             hasRead(job)
-            Activity.add(job.prompt, lookup.title, command, level: .personal, isPrivate: job.inPrivate)
+            Activity.add(job.prompt, lookup.title, command, level: .personal, isPrivate: job.inPrivate, group: job.group)
             lookup.run { [weak link] in link?.answer(step, isAllowed: nil, command: Lookup.printing($0)) }
             return nil
         }
         if step.tool == "Bash", !step.id.isEmpty, Memory.isMeant(by: command) {
             hasReadFiles(job)
             if Settings.remembers, !job.inPrivate, let note = Memory.privateNote(for: command) { return askFor(note, command, step, job, link) }
-            Activity.add(job.prompt, "Read a note", command, level: .files, isPrivate: job.inPrivate)
+            Activity.add(job.prompt, "Read a note", command, level: .files, isPrivate: job.inPrivate, group: job.group)
             link.answer(step, isAllowed: nil, command: Lookup.printing(Memory.answer(to: command, isPrivate: job.inPrivate)))
             return nil
         }
@@ -635,7 +643,7 @@ final class Brain {
             if ["WebSearch", "WebFetch"].contains(step.tool) || command.contains(#/c[\\'"]*u[\\'"]*r[\\'"]*l/#) { job.hasReadWeb = true; hasRead(.web, job) }
             if Guard.readsFiles(step, since: began) { hasReadFiles(job) }
             if Guard.readsFiles(step, since: .distantFuture) { hasRead(.files, job) } // another job may have written what is in its own folder
-            Activity.add(job.prompt, title + note, step.detail, level: level, isPrivate: job.inPrivate, undo: undoingEdit(step))
+            Activity.add(job.prompt, title + note, step.detail, level: level, isPrivate: job.inPrivate, group: job.group, undo: undoingEdit(step))
             link.answer(step, isAllowed: nil, command: verdict == .boxed ? Guard.box(command) : nil)
             return nil
         }
@@ -646,7 +654,7 @@ final class Brain {
             // One page of a site leads to the next, so a site is always allowed for the conversation.
             if isAllowed, let grant, let span = span ?? (grant.kind == .site ? .conversation : nil), !(span == .conversation && job.isForgotten) { Grants.add(grant, for: span) }
             if isAllowed, ["WebSearch", "WebFetch"].contains(step.tool) || command.contains(#/c[\\'"]*u[\\'"]*r[\\'"]*l/#) { job.hasReadWeb = true; self?.hasRead(.web, job) }
-            Activity.add(job.prompt, isAllowed ? "\(title), which you allowed" + (span == nil ? "" : " for longer") : "Held back: \(concern)", step.detail, isHeld: !isAllowed, level: level, isPrivate: job.inPrivate, undo: isAllowed ? self?.undoingEdit(step) : nil)
+            Activity.add(job.prompt, isAllowed ? "\(title), which you allowed" + (span == nil ? "" : " for longer") : "Held back: \(concern)", step.detail, isHeld: !isAllowed, level: level, isPrivate: job.inPrivate, group: job.group, undo: isAllowed ? self?.undoingEdit(step) : nil)
             link?.answer(step, isAllowed: isAllowed)
         }
         wait(for: approval, already: already)
@@ -663,7 +671,7 @@ final class Brain {
         }
         if link.provider.staysHere { give(); return nil }
         let approval = Approval(job: job, concern: "send your private note “\(note.name)” to \(link.provider.title)", detail: note.facts, level: .personal, grant: nil) { [weak link] isAllowed, _ in
-            Activity.add("Something private", isAllowed ? "Allowed: sending a private note" : "Held back: sending a private note", "A private note", isHeld: !isAllowed, level: .personal, isPrivate: job.inPrivate)
+            Activity.add("Something private", isAllowed ? "Allowed: sending a private note" : "Held back: sending a private note", "A private note", isHeld: !isAllowed, level: .personal, isPrivate: job.inPrivate, group: job.group)
             let isSame = Memory.privateNote(for: command) == note // otherwise the user has not seen all of it
             if isAllowed, isSame { return give() }
             if isAllowed { link?.answer(step, isAllowed: false, reason: "The note has changed since the user was asked. Read it again if you still need it."); return }
@@ -727,7 +735,7 @@ final class Brain {
             done("", "I can't reach the internet")
             return job
         }
-        begin(job, with: provider, Request(recent: { _ in "" }, isPrivate: false, picture: nil, advice: nil) { job, event in
+        begin(job, with: provider, Request(recent: { _ in "" }, isPrivate: false, picture: nil, advice: nil, data: nil) { job, event in
             guard case .done(let error) = event else { return }
             done(job.answer, error ?? (job.wasLeftAlone ? Self.away : nil))
         })
@@ -753,10 +761,11 @@ final class Brain {
     /// A saved conversation may hold something from the user's files. Nobody wrote down whether it does.
     func reopened() { sawFiles = true; sources.insert(.talk) }
 
-    /// Puts back a file outside the assistant's own folder as it was before an edit.
+    /// Puts back a file as it was before an edit, or takes away a new one.
     private func undoingEdit(_ step: Step) -> Undo? {
-        guard !step.id.isEmpty, let file = Guard.file(step), case let path = URL(fileURLWithPath: file).resolvingSymlinksInPath().path, !Guard.isOwn(path),
-              let old = FileManager.default.contents(atPath: path) else { return nil }
+        guard !step.id.isEmpty, let file = Guard.file(step), case let path = URL(fileURLWithPath: file).resolvingSymlinksInPath().path else { return nil }
+        let old = FileManager.default.contents(atPath: path)
+        if old == nil, FileManager.default.fileExists(atPath: path) { return nil } // it can't be read, so nobody knows what it was
         let mode = (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? Int
         return Undo(files: [.init(path: path, old: old, mode: mode)], isSecret: Guard.isSecret(path) || Guard.isSecret(file))
     }
@@ -772,7 +781,7 @@ final class Brain {
         guard text.contains(#/<(?:remember|forget)\b/#.ignoresCase()) else { return }
         let sources = job.sources
         let save = { [weak self] in
-            Memory.change(for: job.prompt, isPrivate: job.inPrivate) { _ = Memory.absorb(text, heard: job.prompt, after: sources, hasReadSecret: job.hasReadSecret) }
+            Memory.change(for: job.prompt, isPrivate: job.inPrivate, group: job.group) { _ = Memory.absorb(text, heard: job.prompt, after: sources, hasReadSecret: job.hasReadSecret) }
             self?.onMemoryChange()
         }
         guard let (concern, detail, isPrivate) = Memory.question(about: text, heard: job.prompt, after: sources) else { return save() }
@@ -780,7 +789,7 @@ final class Brain {
             let hasChanged = Memory.question(about: text, heard: job.prompt, after: sources)?.detail != detail // then the user has not seen what would be lost
             if isAllowed, Settings.remembers, !hasChanged { return save() }
             if isAllowed, Settings.remembers { Memory.onFailure("My notes have changed since I asked, so I left them as they are.") }
-            Activity.add(isPrivate ? "Something private" : job.prompt, "Held back: \(concern)", isPrivate ? "A private note" : detail, isHeld: true, level: .files, isPrivate: job.inPrivate)
+            Activity.add(isPrivate ? "Something private" : job.prompt, "Held back: \(concern)", isPrivate ? "A private note" : detail, isHeld: true, level: .files, isPrivate: job.inPrivate, group: job.group)
         }) // shown once the answer has been given
     }
 
@@ -803,6 +812,7 @@ final class Brain {
         background.removeAll { $0 === job }
         job.onCancel?()
         job.link?.terminate()
+        Activity.noteLooks(of: job.group)
         approvals.filter { $0.job === job }.forEach { reply(false, to: $0) }
     }
 

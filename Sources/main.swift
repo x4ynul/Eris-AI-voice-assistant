@@ -1,3 +1,4 @@
+import Combine
 import Network
 import SwiftUI
 
@@ -19,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let timers = Timers()
     private lazy var worker = Worker(brain, timers)
     private let triggers = Triggers()
+    private var reminds = Settings.remindsDeadlines, isReady = false, noted: AnyCancellable?
     private var rings: [String] = [] // timers that went off; unlike other news, "stop" doesn't drop them
     private var looking = 0 // changes when a picture that is still being taken is no longer wanted
     private var wasInterrupted = false // the user started talking over an answer
@@ -169,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in Retention.apply(now: Retention.confirmedDate()) }
         Memory.onFailure = { [weak self] in self?.tell($0) }
         brain.onMemoryChange = { [weak self] in self?.state.notes = Memory.all() }
+        noted = state.$notes.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.deadlinesChanged() } }
         _ = Settings.store // loading it posts the notification below, which would read it again and deadlock
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.state.objectWillChange.send() // the orb's colour is a setting
@@ -176,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self?.applySilent()
             self?.keepReady()
             self?.checkAI(onlyIfChanged: true)
+            if let self, self.reminds != Settings.remindsDeadlines { self.deadlinesChanged() }
         }
         applySilent()
 
@@ -538,7 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || skill(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || quick(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -572,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || skill(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -604,9 +608,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let isSpoken = outcomes.contains(where: \.isSpoken), said = outcomes.filter { !isSpoken || $0.isSpoken }.map(\.caption).last ?? "Done"
         Diagnostics.reached("done", isEnd: !isSpoken)
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
-        Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said)
+        Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said, group: UUID())
         if commands.count > 1 { offerSkill(after: text) }
-        brain.tell("Meanwhile the app itself handled “\(text)”: \(said)")
+        brain.tell("Meanwhile the app itself handled “\(text)”: \(outcomes.last?.told ?? said)")
         // The microphone would take a song for a request.
         let hasSound = commands.contains { [.play, .next, .previous].contains($0) || $0 != .pause && Quick.isPlaying }
         keepTalking = !typed && Settings.keepListening && !isSilent && !hasSound
@@ -763,10 +767,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         teachWork = nil
     }
 
+    /// "Undo all of that": what the last request changed. More than one change, or not the last thing done, is shown first.
+    private func takeBack(_ text: String) -> Bool {
+        guard Whole.isMeant(by: text) else { return false }
+        guard let whole = Whole.latest() else { return answer(text, Whole.nothing()) }
+        if ([brain.foreground].compactMap { $0 } + brain.background).contains(where: { $0.group == whole.group }) { return answer(text, "I'm still at work on that. Say “stop everything” first, then I can take it back.") }
+        let done = { [weak self] in self?.brain.tell("The user took back what an earlier request had changed: the app put the files and notes back, so look again before you rely on them") }
+        guard whole.needsOK() else {
+            done()
+            return answer(text, whole.takeBack())
+        }
+        fallSilent()
+        state.log.append(Entry(fromUser: true, text: text))
+        brain.ask(Approval(job: Job(prompt: text, isDeep: false), concern: whole.concern, detail: whole.detail, level: .files, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+            guard isAllowed else { return }
+            done()
+            self?.tell(whole.takeBack())
+        })
+        askForConsent()
+        return true
+    }
+
     // MARK: Skills
 
     /// What she waits to hear before a skill can go on.
-    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill) }
+    private enum Question { case input(Forge.Kept, [String: String], Skill.Input), name(Skill), reopen(UUID, Chronos.Item?), workspace(Chronos.Item) }
     private var question: (Question, at: Date)?
 
     private func beginSkills() {
@@ -796,7 +821,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.timers.load().forEach(self.tell)
             self.worker.resume()
             self.triggers.begin()
+            self.isReady = true
         }
+    }
+    /// A date in the memory, or the setting, may be new.
+    private func deadlinesChanged() {
+        guard isReady, reminds || Settings.remindsDeadlines else { return }
+        reminds = Settings.remindsDeadlines
+        triggers.plan()
     }
 
     private func finished(_ run: Worker.Run, _ problem: String?) {
@@ -817,8 +849,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let words = WakeWord.words(text)
             if ["no", "nothing", "never mind", "nevermind", "cancel", "forget it", "leave it", "no thanks", "no thank you"].contains(words) { return answer(text, "All right, I left it.") }
             // Another request instead of an answer.
-            let isOther = Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase())
-            if -at.timeIntervalSinceNow < 120, !isOther {
+            let isYes = Resume.yes.contains(WakeWord.remainder(of: text))
+            let isOther = !isYes && (Teach.isTaken(words) || Teach.wish(in: text) != nil || text.contains(#/^(?:what|how|why|who|when|where|which|is|are|can|could|do|does)\b/#.ignoresCase()))
+            let isOffer = switch waiting { case .reopen, .workspace: true; default: false } // only a yes answers it
+            if -at.timeIntervalSinceNow < 120, !isOther, isYes || !isOffer {
                 switch waiting {
                 case .name(var skill):
                     let name = Memory.clean(text)
@@ -826,6 +860,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     skill.phrases = Teach.problem(with: name) == nil ? [name] : []
                     propose(skill, heard: text)
                 case .input(let kept, let values, let input): run(kept, values.merging([input.name: text.trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))]) { $1 }, heard: text, typed: typed)
+                case .reopen(let id, let workspace): reopen(id, workspace, typed: typed)
+                case .workspace(let item): if !quick("open my \(item.name) setup", typed: typed) { report("I couldn't open “\(item.name)”.") }
                 }
                 return true
             }
@@ -868,6 +904,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: "This is what “\(kept.skill.name)” would do now:\n" + Worker.rehearsal(kept.skill))]
             fallSilent()
             report("Nothing was done. What it would do now is in the conversation.")
+        }
+        return true
+    }
+    /// "What did I do yesterday?": what the app has kept answers that, without the AI.
+    private func lookBack(_ text: String, typed: Bool = false) -> Bool {
+        if resume(text, typed: typed) { return true }
+        guard let wish = Timeline.wish(in: text) else { return false }
+        return replied(text, Timeline.reply(to: wish))
+    }
+    /// "Where were we?"
+    private func resume(_ text: String, typed: Bool) -> Bool {
+        guard Resume.isMeant(by: text) else { return false }
+        let talk = Resume.last(), isHere = talk?.id == Talks.current
+        if isHere {
+            Talks.touch() // the next request belongs to it, however long the break was
+            if Resume.isToContinue(text) { return false }
+        }
+        let topic = talk.flatMap { Resume.topic($0) }, project = Resume.project(Timeline.events(project: nil, from: Date() - 30 * 86400, to: .distantFuture))
+        let tasks = state.tasks.compactMap { job in
+            Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)]))
+        }
+        var said = Resume.text(topic, isHere: isHere, project: project, tasks: tasks, waiting: brain.approvals.count)
+        let workspace = Resume.workspace(for: topic.map { $0.isPrivate ? "" : $0.project }.flatMap { $0.isEmpty ? nil : $0 } ?? project?.project ?? "")
+        var offer: Question?
+        if brain.approvals.isEmpty { // else a yes would be for those
+            if let talk, !isHere {
+                offer = .reopen(talk.id, workspace)
+                said += " Shall I open that conversation again?"
+            } else if let workspace {
+                offer = .workspace(workspace)
+                said += " Shall I open your \(workspace.name) setup?"
+            }
+        }
+        _ = answer(text, said)
+        if let offer { wait(for: offer, typed: typed) }
+        return true
+    }
+    private func wait(for offer: Question, typed: Bool) {
+        question = (offer, Date())
+        keepTalking = !typed && !isSilent
+    }
+    private func reopen(_ id: UUID, _ workspace: Chronos.Item?, typed: Bool) {
+        fallSilent()
+        guard let talk = Talks.all.first(where: { $0.id == id }) else { return report("That conversation is gone.") }
+        open(talk)
+        report("Here it is." + (workspace.map { " Shall I open your \($0.name) setup, too?" } ?? ""))
+        if let workspace { wait(for: .workspace(workspace), typed: typed) }
+    }
+    private func replied(_ text: String, _ reply: Timeline.Reply) -> Bool {
+        fallSilent()
+        state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
+        report(reply.text)
+        if let look = reply.look {
+            openCentre()
+            state.timeline = look
         }
         return true
     }
@@ -969,7 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Stops speaking and listening, because something was typed.
     private func fallSilent() {
         looking += 1
-        dictated = nil
+        (dictated, state.timeline) = (nil, nil)
         cutShort()
         if isTeaching {
             stopTeaching()
@@ -1001,7 +1092,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.deepNext = false
         state.isDeep = deep
         show(.thinking, text, replacing: typed) // spoken words are already on screen
-        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice) { [weak self] in self?.handle($0, $1, typed: typed) }
+        let job = brain.ask(text, recent: { Handover.text(log, to: $0) }, isPrivate: state.log.contains { $0.isPrivate == true }, deep: deep, picture: picture, advice: advice, data: advice == nil && picture == nil ? Summary.wanted(in: text).map { Summary.data(for: $0) } : nil) { [weak self] in self?.handle($0, $1, typed: typed) }
         (job.screen, job.talk) = (Talks.screen, Settings.keepsTalks ? Talks.current : nil)
         stepAside(from: job, after: 15)
         if advice == nil, picture == nil { offerSkill(after: text) }
@@ -1290,6 +1381,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try safetyCheck(CommandLine.arguments[i + 1] + "/safety.json")
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
+        try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try summaryCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try resumeCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")

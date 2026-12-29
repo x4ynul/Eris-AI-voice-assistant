@@ -1,5 +1,5 @@
 """What the assistant did, kept on this PC so the user can look it up later, and what to paste into a bug report."""
-import base64, json, os, platform, re, time, uuid
+import base64, hashlib, json, os, platform, re, time, uuid
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 import files, log, memory, privacy, settings
@@ -17,6 +17,8 @@ class Act:
     is_private: bool = False  # from a private session, so it is never saved
     time: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    group: str | None = None  # the request or the skill run it belongs to. Older ones have none
+    look: str | None = None  # of the file, as this left it
 
 
 def _file():
@@ -26,7 +28,7 @@ def _file():
 def _load():
     try:
         saved = [Act(**act) for act in json.loads(_file().read_text("utf-8"))]
-        saved = [act for act in saved if isinstance(act.time, (int, float)) and all(isinstance(text, str) for text in (act.heard, act.what, act.detail, act.id)) and act.level in (None, *range(5))]
+        saved = [act for act in saved if isinstance(act.time, (int, float)) and all(isinstance(text, str) for text in (act.heard, act.what, act.detail, act.id, act.group or "", act.look or "")) and act.level in (None, *range(5))]
         return [replace(act, heard=privacy.hide(act.heard), detail=privacy.hide(act.detail)) for act in saved]  # older versions hid nothing
     except FileNotFoundError:
         return []
@@ -45,16 +47,36 @@ is_checking = False  # then nothing is written down
 
 class Undo:
     """The way files were before the assistant changed them: their paths, and what they held (None if they did not exist).
-    Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns."""
-    def __init__(self, old, now=None, notes=None, is_secret=False):
-        self.old, self.now, self.notes, self.is_secret = old, now, notes, is_secret  # a secret one is never written down, and only works until the app quits
+    Up to 1.2.4 notes were files, too, and only those have a `now`. `notes` is what memory.changes() returns. `moved` is (from, to, whether it is a copy)."""
+    def __init__(self, old, now=None, notes=None, is_secret=False, moved=None):
+        self.old, self.now, self.notes, self.moved = old, now, notes, moved
+        self.is_secret = is_secret  # a secret one is never written down, and only works until the app quits
 
-    def run(self):
-        """Why it could not be done, or None."""
+    CHANGED = "Couldn't undo it, because it has changed since"
+
+    @property
+    def path(self):
+        """The file that this is about."""
+        return next(iter(self.old), None) or self.moved and self.moved[1]
+
+    def run(self, is_mine=lambda path: True):
+        """Why it could not be done, or None. is_mine knows whether a file still looks the way Eris left it: newer work of the user stays."""
         if self.notes:
             return memory.take_back(self.notes)
         if self.now is not None:
             return "Couldn't undo it, because my notes have moved since"
+        if self.moved:
+            source, target, is_copy = self.moved
+            if not look(target):
+                return None if is_copy or look(source) else "Couldn't undo it, because it isn't there any more"  # or it is back already
+            if is_copy and not is_mine(target):
+                return self.CHANGED
+            if not is_copy and look(source):
+                return "Couldn't undo it, because something else is in its old place"
+            import worker
+            return None if worker.put_back((source, target), is_copy) else "Couldn't undo it"
+        if any(look(file) and _read(file) != old and not is_mine(file) for file, old in self.old.items()):
+            return self.CHANGED
         return None if all([_put_back(Path(file), old) for file, old in self.old.items()]) else "Couldn't undo it"
 
     def holds_keys(self):
@@ -71,13 +93,13 @@ class Undo:
 
     def dump(self):
         pack = lambda held: held and {file: None if data is None else base64.b64encode(data).decode() for file, data in held.items()}
-        return json.dumps([pack(self.old), pack(self.now), self.notes])
+        return json.dumps([pack(self.old), pack(self.now), self.notes, self.moved])
 
     @classmethod
     def load(cls, words):
         unpack = lambda held: held and {file: None if data is None else base64.b64decode(data) for file, data in held.items()}
-        old, now, *notes = json.loads(words)  # up to 1.2.4 without notes
-        return cls(unpack(old), unpack(now), *notes)
+        old, now, notes, moved = [*json.loads(words), None, None][:4]  # older ones have less
+        return cls(unpack(old), unpack(now), notes, moved=moved)
 
 
 def _read(file):
@@ -85,6 +107,19 @@ def _read(file):
         return Path(file).read_bytes()
     except OSError:
         return None
+
+
+def look(path):
+    """Its size and when it was written, not what it says: that could be a secret. Of a folder, those of all its files. None if there is nothing."""
+    def one(path):
+        about = os.lstat(path)
+        return f"{about.st_size} {about.st_mtime_ns}"
+    try:
+        about = [one(path)] if not os.path.isdir(path) or os.path.islink(path) else sorted(
+            f"{os.path.relpath(place, path)} {name} {one(os.path.join(place, name))}" for place, _, names in os.walk(path) for name in names if name.lower() not in ("desktop.ini", "thumbs.db"))
+    except OSError:
+        return None if not os.path.lexists(path) else "?"
+    return hashlib.sha256("\n".join([str(path), *about]).encode("utf-8", "surrogatepass")).hexdigest()[:24]
 
 
 def _put_back(file, old):
@@ -169,12 +204,16 @@ def _forget_undo(ids):
         files.remove(*map(_undo_file, ids))
 
 
-def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_private=None):
+def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_private=None, group=None):
     global acts
     is_private = is_checking or (privacy.is_on if is_private is None else is_private)
-    act = Act(privacy.hide(heard[:10000]), what, privacy.hide(detail[:10000])[:2000], is_held, level, is_private)
+    act = Act(privacy.hide(heard[:10000]), what, privacy.hide(detail[:10000])[:2000], is_held, level, is_private, group=group)
     if taking_back:
         _undo[act.id] = taking_back
+        if taking_back.moved:
+            act.look = look(taking_back.moved[1])
+        elif taking_back.old:
+            _expected.append((act.id, taking_back.path, look(taking_back.path)))  # it is about to be written
     acts = [*acts, act]
     if is_private:
         return on_change()
@@ -186,7 +225,7 @@ def add(heard, what, detail="", is_held=False, taking_back=None, level=None, is_
         _keep_undo(act.id)
 
 
-def change_notes(heard, work, is_private=None):
+def change_notes(heard, work, is_private=None, group=None):
     """Does something to the notes, and puts it in the list with a way back. Returns what came of it."""
     result, changed = memory.changes(work)
     if changed:
@@ -196,21 +235,65 @@ def change_notes(heard, work, is_private=None):
         # The list of activity can be read by anyone at this PC, so it doesn't say what is private.
         is_hidden = any(note and note["is_private"] for _, *both in changed for note in both)
         add("Something private" if is_hidden else heard, "Forgot something" if is_less else "Remembered something", "A private note" if is_hidden else ", ".join(sorted((now or old)["name"] for _, old, now in changed)),
-            taking_back=Undo({}, notes=changed, is_secret=is_hidden), is_private=is_private)
+            taking_back=Undo({}, notes=changed, is_secret=is_hidden), is_private=is_private, group=group)
     return result
 
 
+_expected = []  # files that an AI may write now: (id of the line, path, how it looks). How they look afterwards is noted at the next sign of life from it
+
+
+def note_looks(of=None):
+    if not _expected:
+        return
+    known, left, is_new = {act.id: act for act in acts}, [], False
+    for id, path, before in _expected:
+        if act := known.get(id):
+            now = look(path)
+            if now != before:
+                act.look, is_new = now, is_new or not act.is_private
+            elif not (of and act.group == of):  # or it is over, and nothing was written
+                left.append((id, path, before))
+    _expected[:] = left
+    if is_new:
+        _save()
+
+
+def _is_mine(path, act):
+    """Whether the file still looks the way Eris left it, now or at any time before."""
+    if look(path) in {one.look for one in acts if one.look}:
+        return True
+    try:
+        return not act.look and os.path.getmtime(path) < act.time + 30  # from an older version, or it was closed in the middle
+    except OSError:
+        return False
+
+
+def way_back(act):
+    """None if it can't be read."""
+    try:
+        return _undo.get(act.id) or Undo.load(_undo_file(act.id).read_text("utf-8"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def take_back(act):
+    """None if it worked, or why not."""
+    note_looks()
+    undo = None
     try:
         undo = _undo.get(act.id) or Undo.load(_undo_file(act.id).read_text("utf-8"))
-        problem = undo.run()
+        problem = undo.run(lambda path: _is_mine(path, act))
     except (OSError, ValueError, TypeError, AttributeError) as reason:
         log.add("an undo could not be read", reason)
         problem = "Couldn't undo it"
     if not problem:
         _forget_undo([act.id])
         on_take_back()
-    add(act.heard, problem or f"Undone: {act.what.lower()}", act.detail, is_held=bool(problem), is_private=act.is_private)
+    add(act.heard, problem or f"Undone: {act.what.lower()}", act.detail, is_held=bool(problem), is_private=act.is_private, group=act.group)
+    if not problem and undo.old:
+        acts[-1].look = look(undo.path)
+        _save()
+    return problem
 
 
 def end_private():
@@ -231,12 +314,7 @@ def forget_notes(notes=None):
             return False
         if notes is None:
             return True
-        undo = _undo.get(act.id) if is_change else None
-        if is_change and not undo and act.id in _kept:
-            try:
-                undo = Undo.load(_undo_file(act.id).read_text("utf-8"))
-            except (OSError, ValueError, TypeError):
-                pass
+        undo = way_back(act) if is_change and can_undo(act) else None
         keys = {key for key, *_ in (undo and undo.notes) or []}
         return any(key in keys or name.lower() in f"{act.heard}\n{act.detail}".lower() for key, name in notes)
     ids = {act.id for act in acts if is_about(act)}

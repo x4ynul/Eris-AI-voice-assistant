@@ -1,4 +1,62 @@
 {
+"undo": {
+"yes": ["undo everything from that request", "Undo all of that.", "Eris, undo all of it", "please undo everything you just did", "undo everything", "take back everything you did", "take all of that back", "revert all of that", "undo all your changes", "undo the whole thing", "can you undo everything from the last request"],
+"no": ["undo", "undo that", "don't undo all of that", "how do I undo everything", "undo everything in my document since Monday", "undo all of the formatting in Word", "undo my last commit", "take everything back to the store", "take all of that back to the kitchen", "undo everything my brother wrote", "revert all changes in git", "what would undo everything", "undo all of that damage to the roof", "take back what you said"]
+},
+ "timeline": {
+  "projects": ["Podcast", "Kitchen", "Summer trip"],
+  "said": [
+   ["What happened with the podcast this week?", "happened", "Podcast", "this week"],
+   ["Eris, what happened with the podcast?", "happened", "Podcast", ""],
+   ["What has happened in the kitchen project since Monday?", "nothing", "", ""],
+   ["What happened on Monday with the kitchen?", "happened", "Kitchen", "last Monday"],
+   ["What did I do yesterday?", "happened", "", "yesterday"],
+   ["Hey Eris, can you please tell me a story?", "nothing", "", ""],
+   ["What did we do last week on the summer trip?", "happened", "Summer trip", "last week"],
+   ["What have I done in the last three days?", "happened", "", "the last 3 days"],
+   ["What have I been working on this month?", "happened", "", "this month"],
+   ["Show me the timeline.", "happened", "", ""],
+   ["Show me the timeline of the podcast", "happened", "Podcast", ""],
+   ["Open the kitchen timeline", "happened", "Kitchen", ""]
+  ],
+  "other": [
+   "What happened yesterday?",
+   "What happened in the news today?",
+   "What did I do wrong?",
+   "What did I do?",
+   "What happened to the podcast app?",
+   "Show me the timeline of World War Two",
+   "What happened with the election this week?",
+   "What did we do to deserve this today?",
+   "What will I do tomorrow?",
+   "What do I have to do today?",
+   "What did Tom do yesterday?",
+   "Why did I do that yesterday?",
+   "What happened on the Titanic?",
+   "Tell me what the podcast is about"
+  ]
+ },
+ "summaries": {
+  "summary": [
+   ["Sum up my week.", "this week"], ["Eris, sum my week up please", "this week"], ["What did I do today?", "today"], ["What have I done this week?", "this week"], ["Can you summarize yesterday", "yesterday"],
+   ["Weekly report", "the last 7 days"], ["Give me my weekly report", "the last 7 days"], ["Give me a summary of the last three days", "the last three days"], ["Recap my day", "today"], ["my daily summary", "today"], ["What did I get done last month?", "last month"]
+  ],
+  "write": [
+   ["Write a nice summary of my week", "this week"], ["Eris, please make my weekly report as a file", "the last 7 days"], ["Sum up my week nicely", "this week"], ["Can you write me a report about last month and save it as a document", "last month"], ["Prepare a detailed monthly review", "the last 30 days"]
+  ],
+  "due": [
+   ["What's due this week?", "this week"], ["What is due tomorrow", "tomorrow"], ["Eris, what's due?", "soon"], ["Do I have any deadlines next week?", "next week"], ["Show me my deadlines", "soon"], ["Which deadlines do I have this month?", "this month"], ["Is anything due today?", "today"]
+  ],
+  "none": [
+   "Sum up this article", "Sum up the weather this week", "Write a book report for this week", "Write my weekly report about sales in Berlin", "What did Tom do today?", "What did I do wrong today?", "What will I do today?", "What do I have to do this week?", "Weekly report template",
+   "What is due to the landlord this week?", "When is my tax return due?", "What's the due date of the essay?", "Move the deadline to next week", "How was my week?", "Remind me what's due tomorrow at 9", "Summarize the day the war ended", "Report for duty today", "The deadline is due to stress"
+  ]
+ },
+ "resume": {
+  "yes": ["Where were we?", "Eris, where were we?", "What was I working on?", "what were we doing", "Where did we leave off?", "Remind me where we left off", "Okay, so where was I?", "What was I in the middle of?", "Can you tell me what I was working on"],
+  "go": ["Continue where we left off", "Let's pick up where we left off", "Eris, please carry on where I stopped", "Resume where we were", "Can we continue from where we left off?"],
+  "no": ["Where were we in Italy last summer?", "Where were the keys?", "What was I thinking?", "What was I working on in 2019?", "Where are we?", "What were we talking about with Tom?", "Continue", "Continue the story where the dragon left off", "What was Tom working on?", "Continue where you left off", "Where was I born?", "What was I doing wrong?", "Resume the music", "Where did we stop for petrol?", "Pick up the parcel where I left it"]
+ },
  "workspaces": {
   "names": ["Podcast", "Film editing", "Just chatting", "Twin one"],
   "projects": {"Film editing": "Holiday film", "Just chatting": "Twins", "Twin one": "Twins"},
