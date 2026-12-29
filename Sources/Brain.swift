@@ -31,6 +31,9 @@ final class Job: Identifiable {
     fileprivate var deed: Result<(deed: Touch.Deed, number: Int), Touch.Problem>?, touches = 0
     fileprivate(set) var isTouch = false // one step that the app understood by itself
     fileprivate(set) var sawWindow = false // its answer may hold what anybody wrote there
+    fileprivate var offers: [Use.Offer] = [], wish: Result<Use.Wish, Use.Problem>? // tools of connections it may ask for, and the step it asks for
+    fileprivate var uses = 0, slips = 0, isUseOver = false, isCalling = false // `slips` are blocks in a row that the app didn't take
+    fileprivate var connections = Set<String>() // those it has an answer from, now or earlier in the conversation
     fileprivate var hasReadOthers = false // what was filled in may come from anywhere
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
     fileprivate var hasReadWeb = false // pages may have been written to mislead it
@@ -307,6 +310,8 @@ final class Brain {
     private var began = Date() // this conversation
     private var sources = Set<Source>() // what was read in it
     private var sawWindow = false // in this conversation. A window can show anything, also words meant to trick the AI
+    private var connections = Set<String>() // those that gave an answer in it
+    private var offers: [Use.Offer] = [] // for the next request, if the AI asked something back
     private var notes: [(text: String, isSecret: Bool, from: String?)] = [] // `from` is the company that knows it, if it may hold something private
     private var toldPrivate = false // the user said something private
     private var spoke: Provider? // the AI that answered last
@@ -424,6 +429,12 @@ final class Brain {
         if let advice = request.advice {
             context.append(advice)
         }
+        // Only for what the user asks for: not in a skill, not in a private session, and not beside steps in a window.
+        if job.parent == nil, !job.inPrivate, job.window == nil, request.advice == nil {
+            job.offers = Use.fitting(prompt, in: Use.offers())
+            if !job.offers.isEmpty { context.append(Use.note(job.offers)) } else if !job.isBackground, session != nil { job.offers = offers } // it was told of those
+        }
+        if !job.isBackground { offers = [] }
         job.mayTeach = request.advice != nil || !job.isBackground && teaches && session != nil
         if let role = Role(prompt), !deep { context.append(role.advice) }
         if !job.isBackground { role = Role(prompt) ?? (session == nil ? nil : role) }
@@ -431,7 +442,8 @@ final class Brain {
         let message = context.map { "[\($0)]" }.joined(separator: "\n") + "\n\n" + prompt
 
         job.link = link
-        job.hasReadWeb = sawWindow || sawPrivate
+        job.hasReadWeb = sawWindow || sawPrivate || !connections.isEmpty
+        job.connections = connections
         (job.hasReadPrivate, job.hasReadSecret) = (sawPrivate, sawSecret)
         toldPrivate = toldPrivate || Self.isPrivate(prompt) || !job.isForgotten && request.read.map(Self.isPrivate) ?? false
         job.isAboutPrivate = toldPrivate
@@ -454,9 +466,15 @@ final class Brain {
                     if let draft { job.mistake = self.onDraft(draft.json, draft.isOnce, job, !job.sources.isEmpty) }
                 } else if !job.isBackground { self.teaches = false }
                 if job.window != nil { job.deed = Touch.draft(in: text) }
+                job.wish = Use.draft(in: text, among: job.offers)
+                if !job.isBackground { self.offers = job.wish == nil && text.contains("?") ? job.offers : [] }
                 job.isQuiet = text.range(of: "<quiet", options: .caseInsensitive) != nil
                 let visible = Memory.visible(text, isComplete: true).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !visible.isEmpty { job.answer = visible }
+                if job.isUseOver, job.wish != nil { // it was told to stop
+                    job.wish = nil
+                    if visible.isEmpty { job.answer = "I couldn't finish that with your connection."; return onEvent(job, .text(job.answer)) }
+                }
                 if !job.boxed.isEmpty { job.unsaid = visible; return }
                 return onEvent(job, .text(visible))
             case .step(let step):
@@ -484,6 +502,12 @@ final class Brain {
                 return self.passOn(job, from: link.provider, error, request)
             case .done(nil) where job.deed != nil:
                 return self.touch(for: job, onEvent) { note in
+                    guard link.isUsable else { return self.finish(job, Trouble.stopped.words(for: link.provider, until: nil), onEvent) }
+                    listen()
+                    link.send("[\(note)]")
+                }
+            case .done(nil) where job.wish != nil:
+                return self.use(for: job, onEvent) { note in
                     guard link.isUsable else { return self.finish(job, Trouble.stopped.words(for: link.provider, until: nil), onEvent) }
                     listen()
                     link.send("[\(note)]")
@@ -655,7 +679,7 @@ final class Brain {
             link.answer(step, isAllowed: nil, command: Lookup.printing(Memory.answer(to: command, isPrivate: job.inPrivate)))
             return nil
         }
-        var verdict = step.id.isEmpty ? .free : Guard.verdict(step, prompt: job.said, afterWeb: job.hasReadWeb, afterFiles: job.hasReadFiles, afterPrivate: job.hasReadPrivate, sites: Grants.sites(isForgotten: job.isForgotten))
+        var verdict = step.id.isEmpty ? .free : Guard.verdict(step, prompt: job.said, afterWeb: job.hasReadWeb, afterFiles: job.hasReadFiles || !job.connections.isEmpty, afterPrivate: job.hasReadPrivate, sites: Grants.sites(isForgotten: job.isForgotten))
         if verdict == .boxed, !Guard.boxHolds { verdict = .ask("run a command without the box, which doesn't hold on this version of macOS") }
         if verdict == .boxed, !job.boxed.insert(command).inserted { verdict = .ask("let a command work outside my own folder") }
         let level = Guard.level(step, verdict), grant = Guard.grant(step, verdict)
@@ -788,6 +812,75 @@ final class Brain {
         if let asked { onEvent(job, .ask(asked)) }
     }
 
+    // MARK: Connections
+
+    /// What was read and could be carried away by what is sent to this connection. What came from the same one, it knows already.
+    private func carried(_ job: Job, to connection: String) -> String {
+        job.hasReadSecret ? "a private note" : job.hasReadPrivate ? "your calendar or email" : job.hasReadFiles ? "your files" : job.connections.subtracting([connection]).isEmpty ? "" : "from another connection"
+    }
+
+    /// One step in a connection. It always goes through `Guard`; without a permission for the tool it waits for the user. Returns what it waits with.
+    private func use(_ wish: Use.Wish, for job: Job, _ onEvent: @escaping (Job, BrainEvent) -> Void, done: @escaping (Use.Outcome) -> Void) -> UUID? {
+        let offer = wish.offer, step = Use.step(wish, after: wish.input == "{}" ? "" : carried(job, to: offer.connection.id)), verdict = Guard.verdict(step, afterPrivate: false), level = Guard.level(step, verdict), grant = Guard.grant(step, verdict)
+        guard case .ask(let concern) = verdict else { return nil }
+        func note(_ what: String, _ detail: String, isHeld: Bool = false) { Activity.add(job.prompt, what, detail, isHeld: isHeld, level: level, isPrivate: job.inPrivate, group: job.group) } // never what was sent or came back
+        let act = { [weak self] (how: String) in
+            guard Use.offers().contains(where: offer.isSame) else { // switched off or changed while the question was there
+                note("Held back: \(concern)", "It changed since I asked", isHeld: true)
+                return DispatchQueue.main.async { if self?.isAtWork(job) == true { done(.changed) } }
+            }
+            job.isCalling = true
+            onEvent(job, .tool("Asking \(Elements.clean(offer.connection.name, 60))"))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome = Use.call(offer.connection.id, offer.tool.name, wish.input)
+                DispatchQueue.main.async {
+                    job.isCalling = false
+                    note("Used a connection" + how, Use.title(offer) + (outcome.isError ? ". It reported a problem" : "") + (offer.tool.readsOnly ? "" : ". This can't be undone"))
+                    guard let self, self.isAtWork(job) else { return }
+                    job.connections.insert(offer.connection.id)
+                    if !job.isForgotten { self.connections.insert(offer.connection.id) }
+                    (job.hasReadWeb, job.isAboutOutside) = (true, true)
+                    self.hasRead(.connection, job)
+                    done(.came(outcome))
+                }
+            }
+        }
+        (job.hasActed, _) = (true, job.onAct?())
+        if let grant, Grants.allowsTool(grant.place, isForgotten: job.isForgotten) { act(", as you allowed for this tool"); return nil }
+        let approval = Approval(job: job, concern: concern, detail: step.detail, level: level, grant: grant, showsAll: true) { [weak self] isAllowed, span in
+            guard isAllowed else {
+                note("Held back: \(concern)", "You didn't allow it", isHeld: true)
+                return DispatchQueue.main.async { if self?.isAtWork(job) == true { done(.refused) } }
+            }
+            if let grant, let span, !(span == .conversation && job.isForgotten) { Grants.add(grant, for: span) }
+            act(", which you allowed")
+        }
+        wait(for: approval)
+        return approval.id
+    }
+
+    /// The step the AI asks for. `send` tells it what came of it.
+    private func use(for job: Job, _ onEvent: @escaping (Job, BrainEvent) -> Void, send: @escaping (String) -> Void) {
+        guard let draft = job.wish else { return }
+        (job.wish, job.uses) = (nil, job.uses + 1)
+        let isLast = job.uses >= Use.most
+        func end(_ text: String) { job.isUseOver = true; send(text + " Ask for no more steps in connections, and tell the user in a sentence or two what you have.") }
+        func again(_ problem: String) {
+            job.slips += 1
+            if isLast || job.slips > 1 { end("The app didn't take that step either: \(problem)") } else { send("The app didn't take that step: \(problem) Try once more, or say what's wrong.") }
+        }
+        guard case .success(let wish) = draft else { if case .failure(let problem) = draft { again(problem.text) }; return }
+        job.slips = 0
+        let asked = use(wish, for: job, onEvent) { outcome in
+            switch outcome {
+            case .refused: end("The user didn't allow that step.")
+            case .changed: end("That connection was switched off or changed meanwhile, so nothing was sent.")
+            case .came(let came): isLast ? end("\(Use.note(came, of: wish.offer))\nThat was the last of \(Use.most) steps.") : send("\(Use.note(came, of: wish.offer))\nGive the next block if the user's request needs one, or answer.")
+            }
+        }
+        if let asked { onEvent(job, .ask(asked)) }
+    }
+
     // MARK: Skills
 
     static let stopped = "it was stopped", away = "it needed your OK while you were away"
@@ -905,6 +998,7 @@ final class Brain {
         background.removeAll { $0 === job }
         job.onCancel?()
         job.link?.terminate()
+        if job.isCalling { Use.stop() }
         Activity.noteLooks(of: job.group)
         approvals.filter { $0.job === job }.forEach { reply(false, to: $0) }
     }
@@ -916,6 +1010,7 @@ final class Brain {
         (spoke, agreed, declined) = (nil, [], [])
         (toldPrivate, teaches) = (false, false)
         (sawWindow, sawPrivate, sawSecret, sawFiles, sources, began) = (false, false, false, false, [], Date()) // not sooner: a new session still gets the conversation so far
+        (connections, offers) = ([], [])
         background.forEach { $0.isForgotten = true }
         Grants.endConversation()
     }

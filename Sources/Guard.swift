@@ -20,17 +20,19 @@ final class Approval: Identifiable {
     let level: Level
     let grant: Grant? // what could be allowed for longer
     let isAboutNote: Bool // the AI doesn't wait for this one
+    let showsAll: Bool // what leaves this Mac may not be cut in the middle
     /// A note that doesn't fit under the orb is only allowed in the command centre, where all of it can be read.
-    var isLong: Bool { isAboutNote && detail.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2FF ? 2 : 1) } > 150 }
+    var isLong: Bool { (isAboutNote || showsAll) && detail.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2FF ? 2 : 1) } > 150 || showsAll && detail.contains("\n  ") }
     var wasAnnounced = false
     var isResting = false // nobody came, so it is off the screen until the user is back
     var shownAt: Date? // on screen, so that holding the key can mean it
     private var answer: ((Bool, Span?) -> Void)?
 
-    init(job: Job, concern: String, detail: String, level: Level, grant: Grant?, isAboutNote: Bool = false, answer: @escaping (Bool, Span?) -> Void) {
+    init(job: Job, concern: String, detail: String, level: Level, grant: Grant?, isAboutNote: Bool = false, showsAll: Bool = false, answer: @escaping (Bool, Span?) -> Void) {
         self.level = level
         self.grant = grant
         self.isAboutNote = isAboutNote
+        self.showsAll = showsAll
         self.job = job
         self.concern = concern
         self.detail = detail
@@ -88,6 +90,7 @@ enum Guard {
         case "WebFetch": return carriesData(step.input["url"] ?? "") ? .ask("send data to a web page") : .free
         case "WebSearch", "Task", "Agent", "TodoWrite": return .free
         case Touch.tool: return .ask(step.input["concern"] ?? "touch a window")
+        case Use.tool: return .ask(step.input["concern"] ?? "use a connection")
         default: return .ask("use “\(step.tool)”, which I don't know")
         }
     }
@@ -100,6 +103,7 @@ enum Guard {
             guard let kind = step.input["do"].flatMap(Touch.Kind.init) else { return .serious }
             return Touch.isSerious(kind, step.input["name"] ?? "", choice: step.input["choice"] ?? "", app: step.input["app"] ?? "") ? .serious : kind == .scroll ? .everyday : .personal
         }
+        if step.tool == Use.tool { return step.input["level"] == "" ? .personal : .serious }
         if case .ask(let concern) = verdict {
             if [replaces, "change a file ", "change your files", "move or copy files"].contains(where: concern.hasPrefix) { return .files }
             return [touchesDiary, "open a web page after ", "open a page made after ", "control an app after ", "take a picture of your screen", "search inside all your files"].contains(where: concern.hasPrefix) ? .personal : .serious
@@ -121,6 +125,7 @@ enum Guard {
             guard let kind = step.input["do"].flatMap(Touch.Kind.init), step.input["apart"] == nil, Touch.isHarmless(kind, step.input["name"] ?? "", choice: step.input["choice"] ?? "") else { return nil }
             return step.input["page"] == nil ? step.input["app"].flatMap { staysPut($0) && !Touch.isApart($0) ? Grant(kind: .window, place: $0) : nil } : nil
         }
+        if step.tool == Use.tool { return step.input["grant"].map { Grant(kind: .tool, place: $0) } }
         if concern == opensSite { return site(step).map { Grant(kind: .site, place: $0) } }
         if step.tool == "Bash" {
             let command = step.input["command"] ?? ""
