@@ -8,11 +8,15 @@ enum Workspaces {
         var format = 1
         var apps: [App]
         var before: [App]? // from the last time it was replaced
+        var folders: [String]? // whole paths
     }
 
     enum Wish: Equatable {
         case save(String) // the name, or nothing
         case rename(String, to: String), delete(String), back(String) // by their ids
+        case add(folder: String, to: String), drop(folder: String, from: String)
+        case project(String, of: String) // the project, or nothing
+        case openProject(String) // with no workspace, or several
         case list, show
     }
     enum Reply {
@@ -22,6 +26,7 @@ enum Workspaces {
 
     static let changed = Notification.Name("workspaces")
     static var tell: (String) -> Void = { _ in }
+    static var projects: () -> [Note] = { Memory.all().filter { $0.kind == .project } }
 
     static func all() -> [Chronos.Item] { Chronos.all(.workspace) }
     static func content(_ item: Chronos.Item) -> Content? { (try? JSONDecoder().decode(Content.self, from: Data(item.body.utf8))).flatMap { $0.format == 1 ? $0 : nil } }
@@ -51,12 +56,33 @@ enum Workspaces {
 
     /// "Open my podcast setup". Only one that there is: "open my Slack workspace" is for the AI.
     static func opened(by said: String) -> Chronos.Item? {
+        if let name = project(openedBy: said) {
+            let items = all(ofProject: name)
+            return items.count == 1 ? items[0] : nil
+        }
         guard said.contains(#/set ?up|work ?space/#), let found = match("(?:(?:open|launch|start|load|restore|bring up|bring back|pull up|switch to|change to|go to|use|set up)(?: up)? )?\(my)(.+?) \(kind)", said), let name = found[1] else { return nil }
         return find(name, among: all())
     }
 
+    private static func project(openedBy said: String) -> String? { said.hasSuffix(" project") ? match("(?:open|launch|start|load|bring up|switch to|go to)(?: up)? \(my)(.+?) project", said)?[1] : nil }
+    /// The one in the memory that goes by this name.
+    private static func project(_ name: String) -> Note? {
+        let bare = { (text: String) in WakeWord.words(text).replacing(#/^(the|my|our) /#, with: "") }
+        return projects().first { ([$0.name] + $0.also).contains { bare($0) == bare(name) } }
+    }
+    private static func all(ofProject name: String) -> [Chronos.Item] {
+        let items = all().filter { !$0.project.isEmpty }
+        if items.isEmpty { return [] }
+        let names = [name, project(name)?.name ?? name].map(WakeWord.words)
+        return items.filter { names.contains(WakeWord.words($0.project)) }
+    }
+
     static func wish(in text: String) -> Wish? {
         let said = Quick.plain(WakeWord.remainder(of: text))
+        if let name = project(openedBy: said) {
+            let count = all(ofProject: name).count
+            return count > 1 || count == 0 && !all().isEmpty && project(name)?.isPrivate == false ? .openProject(name) : nil
+        }
         guard said.contains(#/set ?up|work ?space/#) else { return nil }
         if match("(?:list|what are|tell me)(?: me)? (?:all )?(?:(?:of )?(?:the|my|your) )?\(kind)s|(?:what|which) \(kind)s (?:do i have|have i (?:saved|made)|are there|do you (?:have|know))", said) != nil { return .list }
         if match("(?:show|open)(?: me)? (?:all )?(?:(?:of )?(?:the|my|your) )?\(kind)s", said) != nil { return .show }
@@ -70,12 +96,27 @@ enum Workspaces {
         // What follows is about one that there is.
         let items = all()
         func one(_ words: String?) -> Chronos.Item? { words.flatMap { find($0, among: items) } }
+        // Paths only make sense as they were written.
+        if let found = Teach.plain(text).wholeMatch(of: #/(add|remove|drop|take) (.+) (?:to|from|out of) (?:(?:the|my|our) )?(.+?) (?:set ?up|work ?space)/#.ignoresCase()), let item = one(WakeWord.words(String(found.3))), let folder = folder(in: String(found.2)) {
+            return found.1.lowercased() == "add" ? .add(folder: folder, to: item.id) : .drop(folder: folder, from: item.id)
+        }
+        if let found = match("(?:put|move|add|link) \(my)(.+?) \(kind) (?:in|into|to|under|with) \(my)(.+?) project|\(my)(.+?) \(kind) (?:belongs to|is for|is part of) \(my)(.+?) project", said), let item = one(found[1] ?? found[3]), let name = found[2] ?? found[4] { return .project(name, of: item.id) }
+        if let found = match("(?:take|remove) \(my)(.+?) \(kind) (?:out of|from) (?:its|\(my)(?:.+?)) project", said), let item = one(found[1]) { return .project("", of: item.id) }
         if let found = match("(?:update|replace|overwrite) \(my)(.+?) \(kind)(?: with (?:\(open)|\(this)))?", said), let item = one(found[1]) { return .save(item.name) }
         if let found = match("rename \(my)(.+?) \(kind) (?:to|as|into) (?:(?:the|my|our|a) )?(.+?)(?: \(kind))?", said), let item = one(found[1]), let name = found[2], isName(name) { return .rename(item.id, to: written(name, in: text)) }
         if let found = match("(?:delete|remove|forget) \(my)(.+?) \(kind)", said), let item = one(found[1]) { return .delete(item.id) }
         if let found = match("(?:go back to|bring back|restore|get back) \(my)(?:old|earlier|previous|last)(?: version of)? \(my)(.+?) \(kind)|undo \(my)(?:last )?changes? to \(my)(.+?) \(kind)", said), let item = one(found[1] ?? found[2]) { return .back(item.id) }
         return nil
     }
+
+    /// "the folder ~/a", "my Downloads folder", "~/a": what is left of it. Nil if it is no folder, and nothing if it isn't said which.
+    private static func folder(in words: String) -> String? {
+        let quotes = CharacterSet(charactersIn: "\"“”'‘’ ")
+        guard let found = words.wholeMatch(of: #/(?:(?:the|my|this|a|another) )?(?:(folder)(?: |$))?(.*?)((?:^| )folder)?/#.ignoresCase()) else { return nil }
+        let name = String(found.2).trimmingCharacters(in: quotes)
+        return found.1 != nil || found.3 != nil || isPath(name) ? name : nil
+    }
+    private static func isPath(_ name: String) -> Bool { name.hasPrefix("/") || name.hasPrefix("~/") }
 
     private static func isName(_ name: String) -> Bool {
         let words = name.split(separator: " ").map(String.init)
@@ -106,6 +147,22 @@ enum Workspaces {
         case .save("") where !PrivateSession.isOn: return .say("What is it for? Say “save this as my podcast setup”, for example.")
         case .save(let name): return save(name, open(), heard: text)
         case .rename(let id, let name): return .say(rename(one(id), to: name, heard: text) ?? "It's called “\(name)” now.")
+        case .add(let folder, let id):
+            let (path, problem) = folderAt(folder)
+            return .say(path.map { add($0, to: one(id), heard: text) ?? "“\(one(id).name)” opens the folder “\(($0 as NSString).lastPathComponent)” now, too." } ?? problem)
+        case .drop(let folder, let id):
+            let name = WakeWord.words((folder as NSString).lastPathComponent)
+            guard let path = content(one(id))?.folders?.first(where: { WakeWord.words(($0 as NSString).lastPathComponent) == name }) else { return .say("“\(one(id).name)” has no folder “\(folder)”.") }
+            return .say(drop(path, from: one(id), heard: text) ?? "“\(one(id).name)” no longer opens “\((path as NSString).lastPathComponent)”.")
+        case .project(let name, let id):
+            guard !name.isEmpty else { return .say(put(one(id), in: "", heard: text) ?? "“\(one(id).name)” belongs to no project now.") }
+            guard let note = project(name) else { return .say("I have no project called “\(name)” in my memory. Add it there first.") }
+            if note.isPrivate { return .say("That project is a private note, and a workspace isn't encrypted, so I don't write its name there.") }
+            return .say(put(one(id), in: note.name, heard: text) ?? "“\(one(id).name)” belongs to “\(note.name)” now. Say “open the \(note.name) project”.")
+        case .openProject(let name):
+            let names = all(ofProject: name).map(\.name)
+            if names.isEmpty { return .say("No workspace belongs to that project yet. You have \(list(items.map(\.name))). Say “put my \(items[0].name) setup in the \(name) project”.") }
+            return .say("\(names.count) workspaces belong to it: \(list(names)). Which one? Say “open my \(names[0]) setup”.")
         case .back(let id): return .say(goBack(one(id), heard: text) ?? "“\(one(id).name)” is as it was before.")
         case .delete(let id):
             let item = one(id)
@@ -156,6 +213,28 @@ enum Workspaces {
         Activity.add(heard, "Renamed a workspace", "\(old) → \(name)", level: .files)
         return nil
     }
+    private static func change(_ item: Chronos.Item, _ what: String, _ detail: String, heard: String, _ work: (inout Content) -> Void) -> String? {
+        guard var content = content(item) else { return unreadable }
+        work(&content)
+        if let problem = keep(item, content) { return problem }
+        Activity.add(heard, what, detail, level: .files)
+        return nil
+    }
+    static func add(_ folder: String, to item: Chronos.Item, heard: String) -> String? {
+        let now = content(item)?.folders ?? []
+        if now.contains(folder) { return "“\(item.name)” opens that folder already." }
+        if now.count >= 10 { return "Ten folders are the most for one workspace." }
+        return change(item, "Added a folder to a workspace", "\(folder) → \(item.name)", heard: heard) { $0.folders = now + [folder] }
+    }
+    static func drop(_ folder: String, from item: Chronos.Item, heard: String) -> String? {
+        change(item, "Took a folder out of a workspace", "\(folder) ← \(item.name)", heard: heard) { $0.folders?.removeAll { $0 == folder } }
+    }
+    static func put(_ item: Chronos.Item, in project: String, heard: String) -> String? {
+        var item = item
+        item.project = project
+        return change(item, project.isEmpty ? "Took a workspace out of its project" : "Put a workspace in a project", project.isEmpty ? item.name : "\(item.name) → \(project)", heard: heard) { _ in }
+    }
+
     /// The two change places, so this can be taken back as well.
     static func goBack(_ item: Chronos.Item, heard: String) -> String? {
         guard var content = content(item) else { return unreadable }
@@ -175,9 +254,34 @@ enum Workspaces {
     static func words(_ item: Chronos.Item) -> String {
         guard let content = content(item) else { return unreadable }
         let apps = content.apps.filter { !isExcluded($0) }.map(\.name)
-        return apps.isEmpty ? "opens nothing any more" : "opens \(list(apps))"
+        let folders = (content.folders ?? []).map { "the folder “\(($0 as NSString).lastPathComponent)”" }
+        return (apps.isEmpty && folders.isEmpty ? "opens nothing any more" : "opens \(list(apps + folders))") + (item.project.isEmpty ? "" : ", for the project “\(item.project)”")
     }
     static func list(_ names: [String]) -> String { (names.count > 9 ? Array(names.prefix(8)) + ["\(names.count - 8) more"] : names).formatted(.list(type: .and).locale(Locale(identifier: "en"))) }
+
+    // MARK: Folders
+
+    /// Where a folder is that was named, or why it can't be used. Whether it is there is only looked up where skills may move files, too.
+    static func folderAt(_ name: String, isThere: (String) -> Bool = isThere) -> (path: String?, problem: String) {
+        if name.isEmpty { return (nil, "Which folder? Tell me its path, such as ~/Projects/podcast, or choose it in the Skills window.") }
+        let places = (isPath(name) ? [name] : ["~/", "~/Documents/", "~/Desktop/"].map { $0 + name }).map(Guard.full).filter(Guard.isOrdinary)
+        if places.isEmpty { return (nil, "I leave settings, hidden files and private places alone, so I can't open that folder.") }
+        return (places.first(where: isThere), "I can't find a folder “\(name)”. Tell me its whole path, such as ~/Projects/podcast.")
+    }
+    /// An app is a folder as well, and would start.
+    private static func isThere(_ path: String) -> Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue && !NSWorkspace.shared.isFilePackage(atPath: path)
+    }
+    /// Looked at again: what is there now may be a link to somewhere else.
+    static func usable(_ folders: [String], isThere: (String) -> Bool = isThere) -> (found: [String], gone: [String]) {
+        var found: [String] = [], gone: [String] = []
+        for folder in folders {
+            let full = Guard.full(folder)
+            if Guard.isOrdinary(full), isThere(full) { found.append(full) } else { gone.append((folder as NSString).lastPathComponent) }
+        }
+        return (found, gone)
+    }
 
     // MARK: The apps
 
@@ -214,8 +318,20 @@ enum Workspaces {
     /// Opens all of it, the first app in front.
     static func start(_ item: Chronos.Item) -> Quick.Outcome {
         guard let content = content(item) else { return .init(caption: unreadable, isSpoken: true) }
-        let (found, gone, hasExcluded) = sorted(content.apps), before = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        var (found, gone, hasExcluded) = sorted(content.apps), folders: [String] = []
+        if let named = content.folders, !named.isEmpty {
+            if isExcluded(App(id: "com.apple.finder", name: "Finder")) { hasExcluded = true } else {
+                let (there, lost) = usable(named)
+                (folders, gone) = (there, gone + lost)
+            }
+        }
+        let before = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         Places.begin()
+        if !folders.isEmpty {
+            let how = NSWorkspace.OpenConfiguration()
+            how.activates = found.isEmpty
+            NSWorkspace.shared.open(folders.map { URL(fileURLWithPath: $0, isDirectory: true) }, withApplicationAt: finder, configuration: how) { _, error in if error != nil { DispatchQueue.main.async { tell("I couldn't open the folders.") } } }
+        }
         for (i, one) in found.enumerated().reversed() {
             let how = NSWorkspace.OpenConfiguration()
             how.activates = i == 0
@@ -226,7 +342,7 @@ enum Workspaces {
                 DispatchQueue.main.async { tell("I couldn't open \(one.app.name).") }
             }
         }
-        var outcome = outcome(item.name, isAny: !found.isEmpty, gone, hasExcluded: hasExcluded)
+        var outcome = outcome(item.name, isAny: !found.isEmpty || !folders.isEmpty, gone, hasExcluded: hasExcluded)
         if !Places.isAllowed, !hasToldNeed, found.contains(where: { $0.app.places?.isEmpty == false }) {
             hasToldNeed = true
             outcome = .init(caption: outcome.caption + (outcome.isSpoken ? " " : ". ") + Places.need, isSpoken: true)
@@ -249,8 +365,11 @@ func workspaceCheck(_ file: String) throws {
     try withEmptyChronos { _ in
         let app = { (name: String) in Workspaces.App(id: "check." + name.lowercased(), name: name) }
         var ids: [String: String] = [:]
+        let real = Workspaces.projects
+        defer { Workspaces.projects = real }
+        Workspaces.projects = { [Note(name: "Radio hour", also: ["the show"], kind: .project), Note(name: "Garden", kind: .project), Note(name: "Surprise", kind: .project, isPrivate: true)] }
         for name in cases["names"] as? [String] ?? [] {
-            let item = Chronos.Item(kind: .workspace, name: name)
+            let item = Chronos.Item(kind: .workspace, name: name, project: (cases["projects"] as? [String: String])?[name] ?? "")
             ids[item.id] = name
             precondition(Workspaces.keep(item, .init(apps: [app("Notes")])) == nil)
         }
@@ -262,6 +381,10 @@ func workspaceCheck(_ file: String) throws {
             case .rename(let id, let name): return ["rename", ids[id]!, name]
             case .delete(let id): return ["delete", ids[id]!]
             case .back(let id): return ["back", ids[id]!]
+            case .add(let folder, let id): return ["add", folder, ids[id]!]
+            case .drop(let folder, let id): return ["drop", folder, ids[id]!]
+            case .project(let name, let id): return ["project", name, ids[id]!]
+            case .openProject(let name): return ["open project", name]
             case .list: return ["list"]
             case .show: return ["show"]
             }
@@ -279,6 +402,17 @@ func workspaceCheck(_ file: String) throws {
         precondition(then(true)!.contains("Safari") && now().apps == [app("Safari")] && now().before?.count == 2)
         guard case .say = Workspaces.reply(to: "go back to the old studio setup") else { preconditionFailure() }
         precondition(now().apps.count == 2 && now().before == [app("Safari")])
+        // Projects of the memory, and folders.
+        precondition(said(Workspaces.reply(to: "put my podcast setup in the show project")).contains("“Radio hour”") && Workspaces.find("podcast", among: Workspaces.all())!.project == "Radio hour")
+        precondition(said(Workspaces.reply(to: "put my podcast setup in the surprise project")).contains("private") && said(Workspaces.reply(to: "put my podcast setup in the moon project")).contains("no project") && said(Workspaces.reply(to: "open the garden project")).contains("No workspace belongs"))
+        let there: (String) -> Bool = { $0.hasSuffix("/Documents/Podcast") || $0.contains("Library") || $0.contains(".ssh") }
+        let podcast = Guard.full("~/Documents/Podcast")
+        precondition(Workspaces.folderAt("Podcast", isThere: there).path == podcast && Workspaces.folderAt("~/Documents/Podcast", isThere: there).path == podcast && Workspaces.folderAt("Nothing", isThere: there).path == nil)
+        for bad in ["~/Library/Mail", "~/.ssh", "/etc", "~/Documents/../Library/Mail", "~/", "/", "Library/Mail"] { precondition(Workspaces.folderAt(bad, isThere: there).path == nil, bad) }
+        precondition(Workspaces.usable([podcast, Guard.full("~/Library/Mail")], isThere: there) == ([podcast], ["Mail"]) && Workspaces.usable([podcast]) { _ in false }.gone == ["Podcast"])
+        let studio = { Workspaces.find("studio", among: Workspaces.all())! }
+        precondition(Workspaces.add(podcast, to: studio(), heard: "") == nil && Workspaces.add(podcast, to: studio(), heard: "") != nil && now().folders == [podcast] && Workspaces.words(studio()).contains("the folder “Podcast”"))
+        precondition(said(Workspaces.reply(to: "remove the podcast folder from my studio setup")).contains("no longer") && now().folders == [])
         precondition(said(Workspaces.reply(to: "rename my studio setup to podcast")).contains("already") && said(Workspaces.reply(to: "rename my studio setup to Radio")).contains("“Radio”") && Workspaces.find("radio", among: Workspaces.all()) != nil)
         guard case .ask(_, _, let gone) = Workspaces.reply(to: "delete my radio setup") else { preconditionFailure("it was deleted without asking") }
         precondition(gone(false) == nil && Workspaces.find("radio", among: Workspaces.all()) != nil && gone(true) != nil && Workspaces.find("radio", among: Workspaces.all()) == nil)

@@ -6,6 +6,7 @@ struct WorkspaceList: View {
     @State private var chosen: String?
     @State private var name = ""
     @State private var news: String?
+    @State private var projects: [String] = [] // not the private ones
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -19,7 +20,7 @@ struct WorkspaceList: View {
         }
         .frame(maxWidth: 540, alignment: .leading)
         .onReceive(NotificationCenter.default.publisher(for: Workspaces.changed)) { _ in items = Workspaces.all() }
-        .onChange(of: chosen) { (name, news) = (items.first { $0.id == chosen }?.name ?? "", nil) }
+        .onChange(of: chosen) { (name, news) = (items.first { $0.id == chosen }?.name ?? "", nil); projects = Workspaces.projects().filter { !$0.isPrivate }.map(\.name) }
     }
 
     private func row(_ item: Chronos.Item) -> some View {
@@ -42,6 +43,20 @@ struct WorkspaceList: View {
                     if Workspaces.content(item)?.before != nil { Chip(title: "Version before", color: .white.opacity(0.7)) { news = Workspaces.goBack(item, heard: "Settings") }.help("Goes back to how it was before you replaced it") }
                     Chip(title: "Delete…", color: .white.opacity(0.7)) { delete(item) }
                 }
+                HStack(spacing: 8) {
+                    ForEach(Workspaces.content(item)?.folders ?? [], id: \.self) { folder in
+                        let name = (folder as NSString).lastPathComponent
+                        Chip(title: name, color: .white.opacity(0.7), symbol: "xmark") { news = Workspaces.drop(folder, from: item, heard: "Settings") }.help("Takes \((folder as NSString).abbreviatingWithTildeInPath) out").accessibilityLabel("Take out the folder \(name)")
+                    }
+                    Chip(title: "Add folder…", symbol: "plus") { addFolder(to: item) }
+                    if !projects.isEmpty || !item.project.isEmpty {
+                        Menu(item.project.isEmpty ? "Project" : item.project) {
+                            ForEach(projects, id: \.self) { name in Button(name) { news = Workspaces.put(item, in: name, heard: "Settings") } }
+                            if !item.project.isEmpty { Divider(); Button("No project") { news = Workspaces.put(item, in: "", heard: "Settings") } }
+                        }
+                        .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11.5)).accessibilityLabel("Project")
+                    }
+                }
             }
         }
         .padding(.horizontal, 13).padding(.vertical, 9)
@@ -56,6 +71,13 @@ struct WorkspaceList: View {
     private func rename(_ item: Chronos.Item) {
         let new = Memory.clean(name).capitalizedFirst
         if new != item.name { news = Workspaces.rename(item, to: new, heard: "Settings") }
+    }
+    private func addFolder(to item: Chronos.Item) {
+        let panel = NSOpenPanel()
+        (panel.canChooseDirectories, panel.canChooseFiles) = (true, false)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let (path, problem) = Workspaces.folderAt(url.path)
+        news = path.map { Workspaces.add($0, to: item, heard: "Settings") } ?? problem
     }
     private func delete(_ item: Chronos.Item) {
         let alert = NSAlert()

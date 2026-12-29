@@ -1,7 +1,7 @@
 """Which apps belong together, such as for a podcast: saved when the user says so, and opened again. Nothing is ever closed.
 The same as in Sources/Workspaces.swift. Both have to pass "workspaces" in tests/chronos.json."""
-import json, os, re, subprocess, sys
-import activity, chronos, log, memory, places, privacy, quick, wakeword
+import json, ntpath, os, re, subprocess, sys
+import activity, chronos, guard, log, memory, places, privacy, quick, wakeword
 
 on_change = lambda: None  # what shows them puts itself here
 
@@ -11,10 +11,10 @@ def everything():
 
 
 def content(item):
-    """{"format": 1, "apps": [{"id", "name", "program", "places"}], "before": the apps from before it was replaced}, or None."""
+    """{"format": 1, "apps": [{"id", "name", "program", "places"}], "before": the apps from before it was replaced, "folders": whole paths}, or None."""
     try:
         found = json.loads(item.body)
-        return found if found["format"] == 1 and all(isinstance(app[key], str) for app in found["apps"] for key in ("id", "name", "program")) else None
+        return found if found["format"] == 1 and all(isinstance(folder, str) for folder in found.get("folders", ())) and all(isinstance(app[key], str) for app in found["apps"] for key in ("id", "name", "program")) else None
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -48,15 +48,47 @@ def find(name, items):
 
 def opened_by(said):
     """"Open my podcast setup". Only one that there is: "open my Slack workspace" is for the AI."""
+    if name := _project_opened_by(said):
+        items = _of_project(name)
+        return items[0] if len(items) == 1 else None
     if not re.search(_KIND, said):
         return None
     found = re.fullmatch(f"(?:(?:open|launch|start|load|restore|bring up|bring back|pull up|switch to|change to|go to|use|set up)(?: up)? )?{_MY}(.+?) {_KIND}", said)
     return found and find(found[1], everything())
 
 
+def projects():
+    return [note for note in memory.everything() if note.kind == "project"]
+
+
+def _project_opened_by(said):
+    found = said.endswith(" project") and re.fullmatch(f"(?:open|launch|start|load|bring up|switch to|go to)(?: up)? {_MY}(.+?) project", said)
+    return found[1] if found else None
+
+
+def _project(name):
+    """The one in the memory that goes by this name."""
+    bare = lambda text: re.sub(r"^(the|my|our) ", "", wakeword.words(text))
+    return next((note for note in projects() if bare(name) in map(bare, (note.name, *note.also))), None)
+
+
+def _of_project(name):
+    items = [item for item in everything() if item.project]
+    if not items:
+        return []
+    note = _project(name)
+    names = {wakeword.words(name), wakeword.words(note.name if note else name)}
+    return [item for item in items if wakeword.words(item.project) in names]
+
+
 def wish(text):
-    """("save", name or nothing), ("rename", id, name), ("delete", id), ("back", id), ("list",), ("show",), or None."""
+    """("save", name or nothing), ("rename", id, name), ("delete", id), ("back", id), ("add", folder, id), ("drop", folder, id), ("project", its name or nothing, id),
+    ("open project", name) for one with no workspace or several, ("list",), ("show",), or None."""
+    import teach
     said = quick.plain(wakeword.remainder(text))
+    if name := _project_opened_by(said):
+        count = len(_of_project(name))
+        return ("open project", name) if count > 1 or not count and everything() and (note := _project(name)) and not note.is_private else None
     if not re.search(_KIND, said):
         return None
     if re.fullmatch(f"(?:list|what are|tell me)(?: me)? (?:all )?(?:(?:of )?(?:the|my|your) )?{_KIND}s|(?:what|which) {_KIND}s (?:do i have|have i (?:saved|made)|are there|do you (?:have|know))", said):
@@ -70,6 +102,14 @@ def wish(text):
         return ("save", _written(found[1], text)) if _is_name(found[1]) else None
     # What follows is about one that there is.
     items = everything()
+    # Paths only make sense as they were written.
+    if (found := re.fullmatch(r"(add|remove|drop|take) (.+) (?:to|from|out of) (?:(?:the|my|our) )?(.+?) (?:set ?up|work ?space)", teach.plain(text), re.I)) and (item := find(wakeword.words(found[3]), items)) and (folder := _folder_in(found[2])) is not None:
+        return "add" if found[1].lower() == "add" else "drop", folder, item.id
+    if found := re.fullmatch(f"(?:put|move|add|link) {_MY}(.+?) {_KIND} (?:in|into|to|under|with) {_MY}(.+?) project|{_MY}(.+?) {_KIND} (?:belongs to|is for|is part of) {_MY}(.+?) project", said):
+        if item := find(found[1] or found[3], items):
+            return "project", found[2] or found[4], item.id
+    if (found := re.fullmatch(f"(?:take|remove) {_MY}(.+?) {_KIND} (?:out of|from) (?:its|{_MY}(?:.+?)) project", said)) and (item := find(found[1], items)):
+        return "project", "", item.id
     if (found := re.fullmatch(f"(?:update|replace|overwrite) {_MY}(.+?) {_KIND}(?: with (?:{_OPEN}|{_THIS}))?", said)) and (item := find(found[1], items)):
         return "save", item.name
     if (found := re.fullmatch(f"rename {_MY}(.+?) {_KIND} (?:to|as|into) (?:(?:the|my|our|a) )?(.+?)(?: {_KIND})?", said)) and (item := find(found[1], items)) and _is_name(found[2]):
@@ -79,6 +119,17 @@ def wish(text):
     if (found := re.fullmatch(f"(?:go back to|bring back|restore|get back) {_MY}(?:old|earlier|previous|last)(?: version of)? {_MY}(.+?) {_KIND}|undo {_MY}(?:last )?changes? to {_MY}(.+?) {_KIND}", said)) and (item := find(found[1] or found[2], items)):
         return "back", item.id
     return None
+
+
+def _folder_in(words):
+    """"the folder ~/a", "my Downloads folder", "~/a": what is left of it. None if it is no folder, and nothing if it isn't said which."""
+    found = re.fullmatch(r"(?:(?:the|my|this|a|another) )?(?:(folder)(?: |$))?(.*?)((?:^| )folder)?", words, re.I)
+    name = found[2].strip("\"“”'‘’ ")
+    return name if found[1] or found[3] or _is_path(name) else None
+
+
+def _is_path(name):
+    return bool(re.match(r"~[\\/]|[A-Za-z]:[\\/]|[\\/]", name))
 
 
 def _is_name(name):
@@ -119,7 +170,28 @@ def reply(text):
         if not given[0] and not privacy.is_on:
             return "say", "What is it for? Say “save this as my podcast setup”, for example."
         return save(given[0], open_now(), text) if quick.installed() or sys.platform != "win32" else ("say", _LOOKING)
-    item = next(item for item in items if item.id == given[0])
+    if kind == "open project":
+        names = [item.name for item in _of_project(given[0])]
+        if not names:
+            return "say", f"No workspace belongs to that project yet. You have {listed([item.name for item in items])}. Say “put my {items[0].name} setup in the {given[0]} project”."
+        return "say", f"{len(names)} workspaces belong to it: {listed(names)}. Which one? Say “open my {names[0]} setup”."
+    item = next(item for item in items if item.id in given)
+    if kind == "add":
+        path, problem = folder_at(given[0])
+        return "say", (add(path, item, text) or f"“{item.name}” opens the folder “{ntpath.basename(path)}” now, too.") if path else problem
+    if kind == "drop":
+        last = lambda path: wakeword.words(ntpath.basename(path))
+        path = next((one for one in (content(item) or {}).get("folders", ()) if last(one) == last(given[0])), None)
+        return "say", (drop(path, item, text) or f"“{item.name}” no longer opens “{ntpath.basename(path)}”.") if path else f"“{item.name}” has no folder “{given[0]}”."
+    if kind == "project":
+        if not given[0]:
+            return "say", put(item, "", text) or f"“{item.name}” belongs to no project now."
+        note = _project(given[0])
+        if not note:
+            return "say", f"I have no project called “{given[0]}” in my memory. Add it there first."
+        if note.is_private:
+            return "say", "That project is a private note, and a workspace isn't encrypted, so I don't write its name there."
+        return "say", put(item, note.name, text) or f"“{item.name}” belongs to “{note.name}” now. Say “open the {note.name} project”."
     if kind == "rename":
         return "say", rename(item, given[1], text) or f"It's called “{given[1]}” now."
     if kind == "back":
@@ -181,6 +253,41 @@ def rename(item, name, heard):
     activity.add(heard, "Renamed a workspace", f"{old} → {name}", level=2)
 
 
+def _change(item, inside, what, detail, heard):
+    if problem := keep(item, inside):
+        return problem
+    activity.add(heard, what, detail, level=2)
+
+
+def add(folder, item, heard):
+    inside = content(item)
+    if not inside:
+        return _UNREADABLE
+    now = inside.setdefault("folders", [])
+    if folder in now:
+        return f"“{item.name}” opens that folder already."
+    if len(now) >= 10:
+        return "Ten folders are the most for one workspace."
+    now.append(folder)
+    return _change(item, inside, "Added a folder to a workspace", f"{folder} → {item.name}", heard)
+
+
+def drop(folder, item, heard):
+    inside = content(item)
+    if not inside:
+        return _UNREADABLE
+    inside["folders"] = [one for one in inside.get("folders", ()) if one != folder]
+    return _change(item, inside, "Took a folder out of a workspace", f"{folder} ← {item.name}", heard)
+
+
+def put(item, project, heard):
+    inside = content(item)
+    if not inside:
+        return _UNREADABLE
+    item.project = project
+    return _change(item, inside, "Put a workspace in a project" if project else "Took a workspace out of its project", f"{item.name} → {project}" if project else item.name, heard)
+
+
 def go_back(item, heard):
     """The two change places, so this can be taken back as well."""
     inside = content(item)
@@ -210,12 +317,46 @@ def words(item):
     if not inside:
         return _UNREADABLE
     apps = [app["name"] for app in inside["apps"] if not is_excluded(app)]
-    return f"opens {listed(apps)}" if apps else "opens nothing any more"
+    parts = apps + [f"the folder “{ntpath.basename(folder)}”" for folder in inside.get("folders", ())]
+    return (f"opens {listed(parts)}" if parts else "opens nothing any more") + (f", for the project “{item.project}”" if item.project else "")
 
 
 def listed(names):
     names = [*names[:8], f"{len(names) - 8} more"] if len(names) > 9 else names
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])}{',' if len(names) > 2 else ''} and {names[-1]}"
+
+
+# Folders
+
+def _is_there(path):
+    return os.path.isdir(path)
+
+
+def folder_at(name):
+    """(where a folder is that was named, why it can't be used). Whether it is there is only looked up where skills may move files, too."""
+    if not name:
+        return None, "Which folder? Tell me its path, such as ~/Projects/podcast, or choose it in the Skills window."
+    is_far = re.match(r"[\\/]{2}", name)  # only asking another computer would tell it who asks
+    places = [] if is_far else [path for path in map(guard.full, [name] if _is_path(name) else [above + name for above in ("~/", "~/Documents/", "~/Desktop/")]) if _is_ordinary(path)]
+    if not places:
+        return None, "I leave settings, hidden files and private places alone, so I can't open that folder."
+    return next(filter(_is_there, places), None), f"I can't find a folder “{name}”. Tell me its whole path, such as ~/Projects/podcast."
+
+
+def _is_ordinary(path):
+    return guard.is_ordinary(path) and path.rstrip("\\").lower() != guard.HOME.lower()
+
+
+def usable(folders):
+    """(those that can be opened, the names of the others). Looked at again: what is there now may be a link to somewhere else."""
+    found, gone = [], []
+    for folder in folders:
+        full = guard.full(folder)
+        if _is_ordinary(full) and _is_there(full):
+            found.append(full)
+        else:
+            gone.append(ntpath.basename(folder))
+    return found, gone
 
 
 # The apps
@@ -271,10 +412,20 @@ def start(item):
     inside = content(item)
     if not inside:
         return _UNREADABLE, True
-    installed = quick.installed()
-    if not installed:
+    installed, folders = quick.installed(), inside.get("folders", ())
+    if not installed and inside["apps"]:
         return _LOOKING, True
     found, gone, has_excluded = sorted_out(inside["apps"], installed)
+    if folders and is_excluded({"id": "", "name": "File Explorer", "program": "explorer"}):
+        folders, has_excluded = [], True
+    folders, lost = usable(folders)
+    gone += lost
+    for folder in folders:
+        try:
+            os.startfile(folder.rstrip("\\") + "\\")  # with this at the end it can't be taken for a program of that name
+        except (OSError, AttributeError) as problem:
+            log.add("a folder did not open", problem)
+            gone.append(ntpath.basename(folder))
     if sys.platform == "win32" and found:
         import win
         there = {}
@@ -293,7 +444,7 @@ def start(item):
             except OSError as problem:
                 log.add("an app did not open", problem)
                 gone.append(app["name"])
-    return outcome(item.name, len(gone) < len(inside["apps"]) and bool(found), gone, has_excluded)
+    return outcome(item.name, bool(found or folders) and len(gone) < len(inside["apps"]) + len(inside.get("folders", ())), gone, has_excluded)
 
 
 def outcome(name, is_any, gone, has_excluded):
@@ -303,13 +454,18 @@ def outcome(name, is_any, gone, has_excluded):
     return (f"Opening “{name}”. {missing}.", True) if missing else (f"Opening “{name}”", False)
 
 
+def _pretended():
+    return [memory.Note("Radio hour", ["the show"], kind="project"), memory.Note("Garden", kind="project"), memory.Note("Surprise", kind="project", is_private=True)]
+
+
 def check():
     from pathlib import Path
     from unittest import mock
     import settings, tempfile
     app = lambda name: {"id": f"check.{name.lower()}", "name": name, "program": name.lower()}
     with (tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place, mock.patch.object(settings, "folder", Path(place)), mock.patch.object(activity, "is_checking", True), mock.patch.object(chronos, "on_change", lambda: None),
-          mock.patch(f"{__name__}.on_change", lambda: None), mock.patch.dict(settings._values, excludedApps=[])):
+          mock.patch(f"{__name__}.on_change", lambda: None), mock.patch(f"{__name__}.projects", _pretended), mock.patch.object(guard, "HOME", r"C:\Users\me"),
+          mock.patch.dict(settings._values, excludedApps=[])):
         try:
             # Saving, replacing after an OK, and going back once.
             assert "opens Notepad and Mail" in save("Studio", [app("Notepad"), app("Mail")], "")[1] and save("Empty", [], "")[1].startswith("No other app")
@@ -319,6 +475,21 @@ def check():
             assert "Edge" in then(True) and now()["apps"] == [app("Edge")] and len(now()["before"]) == 2
             assert reply("go back to the old studio setup")[0] == "say" and len(now()["apps"]) == 2 and now()["before"] == [app("Edge")]
             keep(chronos.Item("workspace", "Podcast"), {"format": 1, "apps": [app("Notepad")]})
+
+            # Projects of the memory, and folders.
+            say = lambda text: reply(text)[1]
+            assert "“Radio hour”" in say("put my podcast setup in the show project") and find("podcast", everything()).project == "Radio hour"
+            assert "private" in say("put my podcast setup in the surprise project") and "no project" in say("put my podcast setup in the moon project") and "No workspace belongs" in say("open the garden project")
+            podcast = guard.full("~/Documents/Podcast")
+            with mock.patch(f"{__name__}._is_there", lambda path: path.endswith("\\Documents\\Podcast") or path.startswith((guard.full("~/AppData"), guard.full("~/.ssh"), "C:\\Windows", "\\\\"))):
+                assert folder_at("Podcast")[0] == podcast == folder_at("~/Documents/Podcast")[0] and not folder_at("Nothing")[0]
+                for bad in ("~/AppData/Roaming", "~/.ssh", "C:/Windows", "~/Documents/../AppData/Local", "~/", "C:\\", "AppData/Roaming", "\\\\server\\share", "//server/share"):
+                    assert not folder_at(bad)[0], bad
+                assert usable([podcast, guard.full("~/AppData/Roaming")]) == ([podcast], ["Roaming"])
+            assert usable([podcast + " that isn't there"]) == ([], ["Podcast that isn't there"])
+            studio = lambda: find("studio", everything())
+            assert add(podcast, studio(), "") is None and add(podcast, studio(), "") and now()["folders"] == [podcast] and "the folder “Podcast”" in words(studio())
+            assert "no longer" in say("remove the podcast folder from my studio setup") and now()["folders"] == []
             assert "already" in reply("rename my studio setup to podcast")[1] and "“Radio”" in reply("rename my studio setup to Radio")[1] and find("radio", everything())
             gone = reply("delete my radio setup")[3]
             assert gone(False) is None and find("radio", everything()) and gone(True) and not find("radio", everything())
@@ -347,10 +518,10 @@ def check_shared(file):
     from unittest import mock
     import settings, tempfile, forge, teach
     cases = json.loads(file.read_text("utf-8"))["workspaces"]
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place, mock.patch.object(settings, "folder", Path(place)), mock.patch.object(chronos, "on_change", lambda: None), mock.patch(f"{__name__}.on_change", lambda: None):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place, mock.patch.object(settings, "folder", Path(place)), mock.patch.object(chronos, "on_change", lambda: None), mock.patch(f"{__name__}.on_change", lambda: None), mock.patch(f"{__name__}.projects", _pretended):
         try:
             for name in cases["names"]:
-                assert keep(chronos.Item("workspace", name), {"format": 1, "apps": [{"id": "a", "name": "a", "program": "a"}]}) is None
+                assert keep(chronos.Item("workspace", name, project=cases["projects"].get(name, "")), {"format": 1, "apps": [{"id": "a", "name": "a", "program": "a"}]}) is None
             ids = {item.id: item.name for item in everything()}
 
             def told(text):

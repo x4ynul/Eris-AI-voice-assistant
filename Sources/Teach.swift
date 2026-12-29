@@ -63,7 +63,7 @@ enum Teach {
     }
 
     /// Without the name at the start, and without the full stop.
-    private static func plain(_ text: String) -> String {
+    static func plain(_ text: String) -> String {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let first = text.firstMatch(of: #/^(?:(?:hey|ok|okay) )?([\w.]+)[,.!]? +/#.ignoresCase()), WakeWord.isAll(of: String(first.1)) { text = String(text[first.range.upperBound...]) }
         return text.replacing(#/^(?:please|can you|could you),? /#.ignoresCase(), with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
