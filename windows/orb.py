@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QSurfaceFo
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QGraphicsOpacityEffect, QLabel, QVBoxLayout, QWidget
-import log, settings
+import log, manner, settings
 from orbshader import FRAGMENT, VERTEX
 
 LABELS = {"listening": "Listening", "thinking": "Working", "speaking": "Speaking", "asking": "Needs your OK", "idle": "Ready"}
@@ -216,7 +216,7 @@ class Caption(QWidget):
         if reduce_motion() or self.state.phase == "asking":
             self._count = len(self.state.caption)
         # Speech runs at about three words a second; the words keep just ahead of it.
-        self._flow.setInterval(int(290 / settings.get("pace")) if self.state.phase == "speaking" else 65)
+        self._flow.setInterval(int(290 / manner.speed()) if self.state.phase == "speaking" else 65)
         if not self._flow.isActive():
             self._flow.start()
             self._next_word()

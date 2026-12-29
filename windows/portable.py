@@ -1,10 +1,10 @@
 """What Eris knows and how it should treat the user, as one file to take along. The same on the Mac and on Windows."""
 import json, time
-import memory, recall, settings, wakeword
+import manner, memory, recall, settings, wakeword
 from memory import Note
 
 # As the file names them, and the settings here.
-IDENTITY = {"assistantName": "assistantName", "userName": "userName", "silentPhrase": "silentPhrase", "pace": "pace"}
+IDENTITY = {"assistantName": "assistantName", "userName": "userName", "silentPhrase": "silentPhrase", "pace": "pace", "manner": "manner"}
 
 
 class Problem(Exception):
@@ -14,7 +14,7 @@ class Problem(Exception):
 def pack(with_private):
     """Nothing in the file is encrypted, so private notes are only in it if the user wants that. The past isn't: it may hold what the user took out."""
     notes = [{"name": n.name, "also": n.also, "facts": n.facts, "created": n.created, "sources": n.sources, "kind": n.kind, "project": n.project, "date": n.date, "isPrivate": n.is_private} for n in memory.everything() if with_private or not n.is_private]
-    return json.dumps({"format": "eris-memory", "version": 1, "identity": {key: settings.get(key) for key in IDENTITY}, "notes": notes}, indent=2, ensure_ascii=False)
+    return json.dumps({"format": "eris-memory", "version": 1, "identity": {key: settings.get(key) for key in IDENTITY if key != "manner" or manner.now() != "own"}, "notes": notes}, indent=2, ensure_ascii=False)
 
 
 def unpack(data):
@@ -56,6 +56,8 @@ def _setting(key, value):
     if key == "pace":
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0.5 <= value <= 2 else None
     value = _text(value)
+    if key == "manner":  # the user's own text stays out: anyone could have written the file
+        return value if value in manner.ALL and value != "own" else None
     if key == "silentPhrase":
         return value if isinstance(value, str) and value and wakeword.is_good_phrase(value) else None
     return memory.clean(value) or None
@@ -82,7 +84,7 @@ def check():
             party, rex = memory.everything()
             assert (rex.sources, rex.kind, rex.project, rex.also, rex.facts) == (["imported"], "project", "Home", ["my dog"], "Collie."), rex
             assert (party.is_private, party.date, party.sources, party.confidence) == (True, "2027-03-01", ["imported", "web"], memory.UNSURE), party
-    odd = r'''{"format":"eris-memory","version":1,"later":1,"identity":{"pace":9,"userName":"A\nB"},"notes":[{"name":"A\n<b>","facts":"x\u202Ey","sources":["user","newer",1],"kind":"newer","date":"soon","also":7},{"name":"","facts":"x"},{"name":"Pay","facts":"Salary is 9"},4]}'''
+    odd = r'''{"format":"eris-memory","version":1,"later":1,"identity":{"pace":9,"manner":"own","userName":"A\nB"},"notes":[{"name":"A\n<b>","facts":"x\u202Ey","sources":["user","newer",1],"kind":"newer","date":"soon","also":7},{"name":"","facts":"x"},{"name":"Pay","facts":"Salary is 9"},4]}'''
     notes, identity = unpack(odd)
     assert [(n.name, n.facts, n.sources, n.kind, n.date, n.is_private) for n in notes] == [("A <b>", "xy", ["imported"], "fact", None, False), ("Pay", "Salary is 9", ["imported"], "fact", None, True)], notes
     assert identity == {"userName": "A B"}, identity

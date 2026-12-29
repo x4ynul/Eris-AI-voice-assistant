@@ -23,7 +23,7 @@ enum Teach {
         return nil
     }
     /// Whether it means something without any skill.
-    static func isTaken(_ words: String) -> Bool { Halt(words) != nil || Silent.wanted(by: words) != nil || PrivateSession.wanted(by: words) != nil || Quick.all(in: words) != nil || Whole.isMeant(by: words) || Resume.isMeant(by: words) || Timeline.wish(in: words) != nil || Workspaces.wish(in: words) != nil || Reading.wish(in: words) != nil || Pronunciation.wish(in: words) != nil || WakeWord.isAll(of: words) }
+    static func isTaken(_ words: String) -> Bool { Halt(words) != nil || Silent.wanted(by: words) != nil || PrivateSession.wanted(by: words) != nil || Quick.all(in: words) != nil || Whole.isMeant(by: words) || Resume.isMeant(by: words) || Branch.topic(in: words) != nil || Timeline.wish(in: words) != nil || Workspaces.wish(in: words) != nil || Reading.wish(in: words) != nil || Pronunciation.wish(in: words) != nil || WakeWord.isAll(of: words) }
     /// Another skill that listens to the same words.
     static func clash(_ skill: Skill, among all: [Forge.Kept] = Forge.all()) -> String? {
         let mine = Set(skill.phrases.map(WakeWord.words))

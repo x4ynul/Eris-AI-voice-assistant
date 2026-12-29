@@ -35,7 +35,7 @@ enum Settings {
     static let localModel = ProcessInfo.processInfo.physicalMemory >= 16 << 30 ? "gpt-oss:20b" : "qwen3:4b"
     static let defaults: [String: Any] = [
         "onboarded": false, "assistantName": "Eris", "userName": "",
-        "voice": "lily", "voiceName": "", "pace": 1.05, "pronunciations": [String: String](),
+        "voice": "lily", "voiceName": "", "pace": 1.05, "manner": Manner.butler.rawValue, "ownManner": "", "pronunciations": [String: String](),
         "mode": Mode.balanced.rawValue, "provider": Provider.claude.rawValue, "claudeModel": "sonnet", "chatgptModel": "", "localModel": localModel, "backup": "", "keepPrivate": true,
         "customModel": "", "serviceAddress": "", "servicePriceIn": "", "servicePriceOut": "", "coder": "", "researcher": "", "writer": "",
         "effort": "low", "keepListening": true, "endSilence": 6.0, "pause": 1.5, "hold": 2.0,
@@ -63,6 +63,8 @@ enum Settings {
     /// Up to 1.2.2 it was "voice", with names such as "lily". That stays, so that an older version still finds one it knows.
     static var voice: String { string("voiceName").isEmpty ? Voices.id(string("voice")) : string("voiceName") }
     static var pace: Double { store.double(forKey: "pace") }
+    /// With what the chosen manner makes of it, within what the voice can do.
+    static var speed: Double { min(2, max(0.5, pace * Manner.now.pace)) }
     static var mode: Mode { Mode(rawValue: string("mode")) ?? .balanced }
     static var provider: Provider { Provider(rawValue: string("provider")) ?? .claude }
     /// Who may answer when that one can't, the best first.

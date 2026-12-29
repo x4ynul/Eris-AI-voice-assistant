@@ -3,7 +3,7 @@ import hashlib, json, os, queue, re, struct, subprocess, threading, time
 from collections import deque
 from pathlib import Path
 import numpy as np
-import log, privacy, pronunciation, settings, voices
+import log, manner, privacy, pronunciation, settings, voices
 from provider import HIDDEN
 
 RATE, BLOCK = 24000, 1200
@@ -80,7 +80,7 @@ class Speaker:
         self.warm()
         if not is_speakable(text):
             return self._leave_on_screen(text, 40)
-        self._send(text=re.sub(r"[*`#]", "", text), voice=voices.chosen(), pace=settings.get("pace"))
+        self._send(text=re.sub(r"[*`#]", "", text), voice=voices.chosen(), pace=manner.speed())
 
     def _leave_on_screen(self, text, longest):
         from PySide6.QtCore import QTimer
@@ -161,7 +161,7 @@ class Speaker:
 
     @staticmethod
     def _file(text):
-        return settings.folder / "sounds" / hashlib.sha256(f"{voices.chosen()}|{settings.get('pace')}|{text}".encode()).hexdigest()[:24]
+        return settings.folder / "sounds" / hashlib.sha256(f"{voices.chosen()}|{manner.speed()}|{text}".encode()).hexdigest()[:24]
 
     def _keep(self):
         (file, parts), self._recording = self._recording or (None, []), None
@@ -228,7 +228,7 @@ class Speaker:
 def check():
     """The voice waits until it is needed. It is not started here."""
     from unittest import mock
-    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": True, "pronunciations": {}}.get):
+    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": True, "pace": 1.0, "pronunciations": {}}.get):
         speaker = Speaker(lambda work: None)
         assert not start.called, "the voice starts before anyone talks"
         speaker.say("Hello.")

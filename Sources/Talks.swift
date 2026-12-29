@@ -6,6 +6,7 @@ struct Talk: Codable, Identifiable {
     var updated = Date()
     var entries: [Entry]
     var sessions: [String]? // of Claude Code, which keeps copies of its own
+    var isBranch: Bool? // it began as a copy of another one, to try another way
     var title: String { (entries.first(where: \.fromUser) ?? entries.first)?.text ?? "" }
 
     func contains(_ words: String) -> Bool { entries.contains { $0.text.localizedStandardContains(words) } }
@@ -47,13 +48,18 @@ enum Talks {
         (shown, lastEntry) = (log.map(\.id), Date())
         guard Settings.keepsTalks else { return leaveOut() }
         let entries = log.filter { !unsaved.contains($0.id) }
-        if entries.contains(where: \.fromUser) { save(Talk(id: current, entries: entries, sessions: all.first { $0.id == current }?.sessions)) }
+        if entries.contains(where: \.fromUser) { save(all.first { $0.id == current } ?? Talk(id: current, entries: []), with: entries) }
     }
 
     /// An answer that came after another conversation was opened still goes where it was asked.
     static func add(_ entry: Entry, to id: UUID) {
         guard Settings.savesTalks, let talk = all.first(where: { $0.id == id }) else { return } // deleted meanwhile
-        save(Talk(id: id, entries: talk.entries + [entry], sessions: talk.sessions))
+        save(talk, with: talk.entries + [entry])
+    }
+    private static func save(_ talk: Talk, with entries: [Entry]) {
+        var talk = talk
+        (talk.entries, talk.updated) = (entries, Date())
+        save(talk)
     }
     /// What Claude Code calls it, so that its copy can go along. If the conversation is gone already, the copy goes now.
     static func add(session: String, to id: UUID) {
@@ -102,6 +108,11 @@ enum Talks {
         startNew()
         (current, shown) = (talk.id, talk.entries.map(\.id))
         touch()
+    }
+    /// Goes on in a copy, which is a conversation of its own from the start.
+    static func branch(_ copy: Talk) {
+        if Settings.savesTalks { save(copy) }
+        open(copy)
     }
     /// The user chose to go on with what is on screen, however old it is.
     static func touch() { lastEntry = Date() }
@@ -154,23 +165,24 @@ struct TalkList: View {
     }
 
     private func row(_ talk: Talk) -> some View {
-        HStack(spacing: 4) {
+        let title = (talk.isBranch == true ? "Another way: " : "") + talk.title
+        return HStack(spacing: 4) {
             Button { open(talk) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(talk.title).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
+                    Text(title).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
                     Text(talk.updated.formatted(Calendar.current.isDateInToday(talk.updated) ? .dateTime.hour().minute() : .dateTime.day().month().hour().minute()))
                         .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(SoftButton())
-            .help(talk.title.prefix(300))
+            .help(title.prefix(300))
             .accessibilityAddTraits(talk.id == Talks.current ? .isSelected : [])
             Button { doomed = [talk] } label: {
                 Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).frame(width: 24, height: 24)
             }
             .buttonStyle(SoftButton())
-            .help("Delete this conversation").accessibilityLabel("Delete \(talk.title.prefix(60))")
+            .help("Delete this conversation").accessibilityLabel("Delete \(title.prefix(60))")
         }
         .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6)
         .background(talk.id == Talks.current ? accent.opacity(0.13) : .white.opacity(0.04), in: RoundedRectangle(cornerRadius: 11, style: .continuous))

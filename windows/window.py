@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QColorDialog, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMainWindow, QMenu,
                                QSizePolicy, QWidget)
-import activity, compare, fileindex, find, health, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
+import activity, compare, fileindex, find, health, manner, memory, permissions, privacy, routing, service, settings, updates, voices, wakeword
 import provider as ai
 from memorymap import MemoryView
 from panels import ActivityView, TalkList, UsageMeter, confirmed
@@ -521,7 +521,7 @@ class SettingsPanel(Glass):
         return Segments(label, options, settings.get(key), lambda value: (settings.put(key, value), then()))
 
     def _voice(self):
-        names, power, voice, app = Card(), Card(), Card(), self.app
+        names, power, sound, voice, app = Card(), Card(), Card(), Card(), self.app
         names.row("Name", field("assistantName", "Eris", "Name", self._renamed, 140))
         names.row("Calls you", field("userName", "Nothing", "Calls you", width=140))
         self.login = Switch("", "Start at login", self._start_at_login)
@@ -534,10 +534,19 @@ class SettingsPanel(Glass):
             app.keep_ready()
         power.stack("Mode", self._choice("Mode", "mode", [(mode, mode.capitalize()) for mode in settings.MODES], changed))
         explained = power.note(settings.mode()["note"])
+        def sounds():
+            own.setVisible(manner.now() == "own")
+            about.setText(manner.note(settings.name()))
+        sound.stack("Manner", self._choice("Manner", "manner", [(one, one.capitalize()) for one in manner.ALL], sounds))
+        own = field("ownManner", "Like a calm radio host", "How it should sound")
+        own.setMaxLength(manner.MOST)
+        sound.column.addWidget(own)
+        about = sound.note("")
+        sounds()
         voice.column.addWidget(VoicePicker(app))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
         from pronunciationcard import PronunciationCard  # it needs this module
-        return self._page(names, power, voice, PronunciationCard())
+        return self._page(names, power, sound, voice, PronunciationCard())
 
     def _read_login(self):
         self.login.blockSignals(True)

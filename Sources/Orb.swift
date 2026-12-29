@@ -230,7 +230,7 @@ struct OrbCaption: View {
             ZStack(alignment: .top) {
                 if state.phase == .asking { question.transition(.opacity) } else {
                     // Speech runs at about three words a second; the words keep just ahead of it.
-                    FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.pace : 0.065)
+                    FlowingText(text: state.caption, maxHeight: maxHeight, interval: state.phase == .speaking ? 0.29 / Settings.speed : 0.065)
                         .id(state.captionID)
                         .transition(.opacity.animation(.smooth(duration: 0.25)))
                 }

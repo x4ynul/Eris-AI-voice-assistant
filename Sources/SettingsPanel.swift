@@ -15,6 +15,8 @@ struct SettingsPanel: View {
     @AppStorage("assistantName") private var assistantName = Settings.assistantName
     @AppStorage("userName") private var userName = Settings.userName
     @AppStorage("pace") private var pace = Settings.pace
+    @AppStorage("manner") private var manner = Manner.now
+    @AppStorage("ownManner") private var ownManner = ""
     @AppStorage("orbSize") private var orbSize = Settings.orbSize
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
     @AppStorage("mode") private var mode = Settings.mode
@@ -96,6 +98,11 @@ struct SettingsPanel: View {
         card {
             stack("Mode") { Segments(title: "Mode", options: Mode.allCases.map { ($0.rawValue.capitalized, $0) }, selection: $mode) }
             note(mode.note)
+        }
+        card {
+            stack("Manner") { Segments(title: "Manner", options: Manner.allCases.map { ($0.rawValue.capitalized, $0) }, selection: $manner) }
+            if manner == .own { SoftField("How it should sound", "Like a calm radio host", $ownManner).onChange(of: ownManner) { if ownManner.count > Manner.most { ownManner = String(ownManner.prefix(Manner.most)) } } }
+            note(manner.note(assistantName))
         }
         card {
             VoicePicker(preview: actions.preview)
