@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.11.0). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.12.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -119,3 +119,5 @@ All of it is plain text that only the user's account can reach. Only private not
 44. **A recommendation, not an installation** (phase 9). The card for the first start names what is there and what fits. It downloads nothing, and leaves an AI that works as it is.
 45. **Colours have names** (phase 9). `Style.swift` and `style.py` hold them for both themes, and no view uses a colour of its own. Dark stays the default. The orb, the memory map and the pop-up over other apps are dark in both, because light that is added up can't be seen on white.
 46. **What you like is what you said** (phase 10). “Shorter next time” is kept in the user's words or a fixed text, at most 20 of them, and reaches the AI like a manner: as marked text after all rules. Nothing is guessed or counted, and nothing is kept in a private session. Only a fixed list of topics is understood, so nothing that was read can get in.
+47. **A backup can only add** (phase 10). It is encrypted with a password that Eris never keeps, and still read like a file from a stranger: nothing in it replaces, allows or approves anything. Keys, permissions, conversations and the choice of AI are not in it.
+48. **A team is counted by the app** (phase 10). The user agrees once to a number of requests and look-ups, and the app stops what goes beyond. The role that uses the web knows nothing of the conversation or the notes; the one that reads files has no web; the other two have no tools. What would need an OK is refused instead of asked.

@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 December 2026, 1.11.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.12.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -143,7 +143,7 @@ Each gets a full table when it begins. Until then: what is already there.
 - Limits: Windows counts a window behind others as visible. The microphone test hears that there is sound, not that it is a voice.
 - Not tried yet: a real notification, the shortcut for every app, the microphone test with a microphone, and all of it on a personal Windows PC. See decisions 41 to 45 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**10 Evolution.** Size L.
-- Partial: Windows on a par (17), looking for updates (24), uninstalling by a described command (25), notes for developers (26).
-- Blocked on the owner: signing for macOS (20) and Windows (21), which cost money.
-- Deferred: the rest, until phases 1 to 9 are in place. A mobile app (6) was ruled out earlier and is back in the plan; to be decided again.
+**10 Evolution.** Begun with 1.12.0, with what needs no decision of the owner. Checked on the Mac and with test programs for Windows, without a real AI.
+- Implemented: encrypted backup of the identity (1, 2), research and coding teams that only read (8, 9, 10), learning from what the user says about answers (14, 15), uninstaller (25), notes for developers (26), what Linux would take (18), Windows on a par (17).
+- Partial: another device (3): by taking the backup along, not by itself. Looking for updates (24): asks before it installs. Performance (27): measured, without a public comparison.
+- Waits for the owner: pairing and sync (4, 5), mobile app (6), watching from afar (7), finance agents (11), larger offline models (13), signing (20, 21), Homebrew and WinGet (22, 23), website (28), beta (29), marketplace (30).
