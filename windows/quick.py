@@ -29,8 +29,7 @@ SIMPLE = [(re.compile(pattern), command) for pattern, command in [
 def commands_in(text, name=None, learned=None, apps=None):
     """Several commands in one sentence only count if every one of them is known. None if the AI has to do it."""
     apps = installed() if apps is None else apps
-    said = " ".join(re.sub(r"\b(please|right now|now|just|for me|hey|ok|okay|um|uh)\b", " ", wakeword.remainder(text, name, learned)).split())
-    said = re.sub(r"^(can|could|would|will) you ", "", said)
+    said = plain(wakeword.remainder(text, name, learned))
     if not said:
         return None
     if one := _command(said, apps):
@@ -43,9 +42,15 @@ def commands_in(text, name=None, learned=None, apps=None):
         known.append(command)
     # "Set a timer for 20 minutes, then stop the music" means later, and an app that is still opening can't be played or scrolled.
     kinds = {c[0] for c in known}
-    if "timer" in kinds and len(kinds) > 1 or "open" in kinds and kinds & {"play", "pause", "next", "previous", "scroll"}:
+    if "timer" in kinds and len(kinds) > 1 or kinds & {"open", "workspace"} and kinds & {"play", "pause", "next", "previous", "scroll"}:
         return None
     return known
+
+
+def plain(said):
+    """Without the words that mean nothing here."""
+    said = " ".join(re.sub(r"\b(please|right now|now|just|for me|hey|ok|okay|um|uh)\b", " ", said).split())
+    return re.sub(r"^(can|could|would|will) you ", "", said)
 
 
 def _command(said, apps):
@@ -83,7 +88,9 @@ def _command(said, apps):
     for verb, pattern in [("open", r"(?:open|launch)(?: up)? (?:the |my )?(.+?)(?: app| application)?"), ("quit", r"quit (?:the )?(.+?)(?: app| application)?")]:
         if (match := re.fullmatch(pattern, said)) and (app := _app(match[1], apps)):
             return verb, app
-    return None
+    import workspaces
+    item = workspaces.opened_by(said)
+    return ("workspace", item) if item else None
 
 
 # Understanding
@@ -190,6 +197,9 @@ def run(command, timers):
     if kind in ("summary", "due"):
         import summary
         return (summary.text if kind == "summary" else summary.due)(given[0]), True
+    if kind == "workspace":
+        import workspaces
+        return workspaces.start(given[0])
     if kind == "centre":
         show_centre(given[0])
         return "Done", False

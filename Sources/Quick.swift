@@ -8,6 +8,7 @@ enum Quick: Equatable {
     case brighter, dimmer, scroll(down: Bool)
     case open(URL), quit(URL)
     case centre(isOpen: Bool) // its own window
+    case workspace(Chronos.Item)
     static var showCentre: (Bool) -> Void = { _ in }
     case timer(Int, String), cancelTimer(String), timeLeft(String) // seconds, and which one: "pasta", "5 minute", "all" or nothing
     case time, date
@@ -15,9 +16,7 @@ enum Quick: Equatable {
 
     /// Several commands in one sentence only count if every one of them is known.
     static func all(in text: String, name: String = Settings.assistantName, learned: [String] = Settings.heardAs, apps: [String: URL] = installed()) -> [Quick]? {
-        let said = WakeWord.remainder(of: text, name: name, learned: learned)
-            .replacing(#/\b(please|right now|now|just|for me|hey|ok|okay|um|uh)\b/#, with: " ").split(separator: " ").joined(separator: " ")
-            .replacing(#/^(can|could|would|will) you /#, with: "")
+        let said = plain(WakeWord.remainder(of: text, name: name, learned: learned))
         guard !said.isEmpty else { return nil }
         if let one = Quick(said, apps) { return [one] }
         let parts = said.replacing(" and then ", with: " and ").replacing(" then ", with: " and ").components(separatedBy: " and ")
@@ -28,7 +27,7 @@ enum Quick: Equatable {
             else { return nil }
         }
         // "Set a timer for 20 minutes, then stop the music" means later, and an app that is still opening can't be played or scrolled.
-        let hasTimer = known.contains { if case .timer = $0 { true } else { false } }, hasOpen = known.contains { if case .open = $0 { true } else { false } }
+        let hasTimer = known.contains { if case .timer = $0 { true } else { false } }, hasOpen = known.contains { switch $0 { case .open, .workspace: true; default: false } }
         for command in known {
             switch command {
             case .timer: break
@@ -37,6 +36,11 @@ enum Quick: Equatable {
             }
         }
         return known
+    }
+
+    /// Without the words that mean nothing here.
+    static func plain(_ said: String) -> String {
+        said.replacing(#/\b(please|right now|now|just|for me|hey|ok|okay|um|uh)\b/#, with: " ").split(separator: " ").joined(separator: " ").replacing(#/^(can|could|would|will) you /#, with: "")
     }
 
     private init?(_ said: String, _ apps: [String: URL]) {
@@ -93,6 +97,8 @@ enum Quick: Equatable {
             self = .open(app)
         } else if let match = said.wholeMatch(of: #/quit (?:the )?(.+?)(?: app| application)?/#), let app = Self.app(String(match.1), in: apps) {
             self = .quit(app)
+        } else if let item = Workspaces.opened(by: said) {
+            self = .workspace(item)
         } else { return nil }
     }
 
@@ -173,6 +179,7 @@ enum Quick: Equatable {
         case .open(let app):
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in if let error { Diagnostics.add("an app did not open", "Opening an app: \(error.localizedDescription)") } }
             return Outcome()
+        case .workspace(let item): return Workspaces.start(item)
         case .centre(let isOpen):
             Self.showCentre(isOpen)
             return Outcome()

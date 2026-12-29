@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QFileDialog, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QStackedWidget, QWidget
 import activity, forge, skill, teach, worker
 from panels import FAINT, TalkRow, confirmed, told, when
+from workspacesview import WorkspaceList
 from style import WARNING, Button, Elided, Glass, Switch, Words, accent, column, empty, heading, row, scrolling, text, white
 
 _HINTS = {"do": "dim the screen", "say": "Enjoy the film", "run": "Start-Process 'https://…'", "ai": "Tell me the weather in Berlin", "ask": "Shall I go on?", "use": "Movie time",
@@ -102,10 +103,11 @@ class SkillsView(QWidget):
         lines.addWidget(self.problem)
         lines.addLayout(row(text("Saving approves these steps.", FAINT), Button("Cancel", self._close, "Cancel", color=_QUIET), _by_hand("Save and approve", self._save, "Save and approve")))
 
+        self.workspaces = WorkspaceList()
         inside, middle = QWidget(), QHBoxLayout(self)
         inside.setMaximumWidth(560)
         page = column(inside, 12, (0, 10, 0, 14))
-        for one, stretch in ((self.tools, 0), (self.nothing, 1), (self.list, 1), (self.card, 0), (self.editor, 1)):
+        for one, stretch in ((self.tools, 0), (self.nothing, 1), (self.list, 1), (self.card, 0), (self.editor, 1), (self.workspaces, 0)):
             page.addWidget(one, stretch)
         middle.setContentsMargins(0, 0, 0, 0)
         middle.addStretch(1)
@@ -133,6 +135,7 @@ class SkillsView(QWidget):
         skills, kept, is_editing = self.app.state.skills, self._kept(), self.draft is not None
         self.tools.setVisible(not is_editing)
         self.editor.setVisible(is_editing)
+        self.workspaces.setVisible(not is_editing)
         self.nothing.setVisible(not skills and not is_editing)
         self.list.setVisible(bool(skills) and not is_editing)
         self.card.setVisible(bool(kept) and not is_editing)

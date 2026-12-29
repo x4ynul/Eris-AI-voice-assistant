@@ -797,6 +797,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func beginSkills() {
         Forge.onFailure = { [weak self] in self?.tell($0) }
         Chronos.onFailure = { [weak self] in self?.tell($0) }
+        Workspaces.tell = { [weak self] in self?.tell($0) }
         Forge.onChange = { [weak self] in
             self?.state.skills = Forge.all()
             self?.triggers.refresh()
@@ -861,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return true
             }
         }
-        guard let wish = Teach.wish(in: text) else { return false }
+        guard let wish = Teach.wish(in: text) else { return workspace(text) }
         switch wish {
         case .run(let id, let values):
             guard let kept = Forge.all().first(where: { $0.id == id }) else { return false }
@@ -914,6 +915,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let look = reply.look {
             openCentre()
             state.timeline = look
+        }
+        return true
+    }
+    /// "Save this as my podcast setup". To open one is an everyday command.
+    private func workspace(_ text: String) -> Bool {
+        switch Workspaces.reply(to: text) {
+        case nil: return false
+        case .say(let words): return answer(text, words)
+        case .show:
+            fallSilent()
+            stop()
+            openCentre()
+            state.showsSkills = true
+        case .ask(let concern, let detail, let then):
+            fallSilent()
+            state.log.append(Entry(fromUser: true, text: text))
+            brain.ask(Approval(job: Job(prompt: text, isDeep: false), concern: concern, detail: detail, level: .files, grant: nil, isAboutNote: true) { [weak self] isAllowed, _ in
+                if let news = then(isAllowed) { self?.tell(news) }
+            })
+            askForConsent()
         }
         return true
     }
@@ -1319,6 +1340,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try summaryCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
