@@ -5,10 +5,12 @@ import UniformTypeIdentifiers
 struct MemoryView: View {
     @ObservedObject var state: OrbState
     let dictate: (@escaping (String) -> Void) -> Void
+    let open: (Talk) -> Void
     @State private var chosen: String?
     @State private var words = "" // to search for
     @State private var kind: Kind?
-    @State private var showPast = false
+    private enum Page { case map, changes, timeline }
+    @State private var page = Page.map
     @State private var draft: Note? // the note that is being changed
     @State private var opened: Note? // as it was then
     @AppStorage("orbColor") private var orbColor = Settings.orbColor
@@ -19,7 +21,7 @@ struct MemoryView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if state.notes.isEmpty, grants.isEmpty {
+            if state.notes.isEmpty, grants.isEmpty, state.timeline == nil {
                 Spacer()
                 Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34, weight: .light)).foregroundStyle(accent)
                 Text("Nothing to remember yet").font(.system(size: 19, weight: .light, design: .rounded))
@@ -32,7 +34,7 @@ struct MemoryView: View {
                 Spacer()
             } else {
                 tools
-                if showPast { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
+                if page == .timeline { EventList(state: state, chosen: $chosen, open: open) } else if page == .changes { past } else { BrainView(notes: state.notes, grants: grants, fitting: fitting, chosen: $chosen, kind: $kind) }
             }
             if let draft { editor(draft).transition(.opacity.combined(with: .offset(y: 14))) }
             else if showsPermission {
@@ -46,8 +48,12 @@ struct MemoryView: View {
         .animation(.glide, value: chosen)
         .onChange(of: chosen) { draft = nil }
         .onChange(of: draft == nil) { state.isWritingNote = draft != nil }
-        .onDisappear { state.isWritingNote = false }
-        .onAppear { state.notes = Memory.all() }
+        .onDisappear { (state.isWritingNote, state.timeline) = (false, nil) }
+        .onAppear {
+            state.notes = Memory.all()
+            if state.timeline != nil { page = .timeline }
+        }
+        .onChange(of: state.timeline) { if state.timeline != nil { page = .timeline } }
         .onChange(of: state.grants) { if note == nil, !showsPermission { chosen = nil } }
         .onChange(of: state.notes) {
             if note == nil, !showsPermission { chosen = nil }
@@ -71,7 +77,7 @@ struct MemoryView: View {
             HStack(spacing: 8) {
                 SoftField("Search the memory", "Search", $words).frame(maxWidth: 200)
                     .onSubmit { if let first = state.notes.first(where: { fitting?.contains($0.id) == true }) { chosen = first.id } }
-                Segments(title: "Memory view", options: [("Map", false), ("Changes", true)], selection: $showPast).frame(width: 150)
+                Segments(title: "Memory view", options: [("Map", .map), ("Changes", .changes), ("Timeline", .timeline)], selection: $page).frame(width: 205)
                 Chip(title: "Add", symbol: "plus", action: addOne).help("Add a memory by typing or speaking")
                 Menu {
                     Button("Export…", action: takeAlong)
@@ -87,7 +93,7 @@ struct MemoryView: View {
                     Chip(title: "\(one.title) \(state.notes.count { $0.kind == one })", color: kind == nil || kind == one ? one.color : .white.opacity(0.5)) { kind = kind == one ? nil : one }
                         .accessibilityAddTraits(kind == one ? .isSelected : [])
                 }
-                Chip(title: "Permissions \(grants.count)", color: kind == nil ? .init(red: 0.78, green: 0.92, blue: 0.96) : .white.opacity(0.5)) { (kind, chosen, showPast) = (nil, showsPermission ? nil : BrainMap.permissions, false) }
+                Chip(title: "Permissions \(grants.count)", color: kind == nil ? .init(red: 0.78, green: 0.92, blue: 0.96) : .white.opacity(0.5)) { (kind, chosen, page) = (nil, showsPermission ? nil : BrainMap.permissions, .map) }
                     .accessibilityAddTraits(showsPermission ? .isSelected : [])
             }
         }

@@ -2,5 +2,38 @@
 "undo": {
 "yes": ["undo everything from that request", "Undo all of that.", "Eris, undo all of it", "please undo everything you just did", "undo everything", "take back everything you did", "take all of that back", "revert all of that", "undo all your changes", "undo the whole thing", "can you undo everything from the last request"],
 "no": ["undo", "undo that", "don't undo all of that", "how do I undo everything", "undo everything in my document since Monday", "undo all of the formatting in Word", "undo my last commit", "take everything back to the store", "take all of that back to the kitchen", "undo everything my brother wrote", "revert all changes in git", "what would undo everything", "undo all of that damage to the roof", "take back what you said"]
-}
+},
+ "timeline": {
+  "projects": ["Podcast", "Kitchen", "Summer trip"],
+  "said": [
+   ["What happened with the podcast this week?", "happened", "Podcast", "this week"],
+   ["Eris, what happened with the podcast?", "happened", "Podcast", ""],
+   ["What has happened in the kitchen project since Monday?", "nothing", "", ""],
+   ["What happened on Monday with the kitchen?", "happened", "Kitchen", "last Monday"],
+   ["What did I do yesterday?", "happened", "", "yesterday"],
+   ["Hey Eris, can you please tell me a story?", "nothing", "", ""],
+   ["What did we do last week on the summer trip?", "happened", "Summer trip", "last week"],
+   ["What have I done in the last three days?", "happened", "", "the last 3 days"],
+   ["What have I been working on this month?", "happened", "", "this month"],
+   ["Show me the timeline.", "happened", "", ""],
+   ["Show me the timeline of the podcast", "happened", "Podcast", ""],
+   ["Open the kitchen timeline", "happened", "Kitchen", ""]
+  ],
+  "other": [
+   "What happened yesterday?",
+   "What happened in the news today?",
+   "What did I do wrong?",
+   "What did I do?",
+   "What happened to the podcast app?",
+   "Show me the timeline of World War Two",
+   "What happened with the election this week?",
+   "What did we do to deserve this today?",
+   "What will I do tomorrow?",
+   "What do I have to do today?",
+   "What did Tom do yesterday?",
+   "Why did I do that yesterday?",
+   "What happened on the Titanic?",
+   "Tell me what the podcast is about"
+  ]
+ }
 }

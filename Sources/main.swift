@@ -538,7 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if brain.asking != nil { settle() } else if announcements.isEmpty, rings.isEmpty, let job = brain.foreground { show(.thinking, job.prompt) } else { keepTalking = false; settle(after: 0) }
         } else if WakeWord.isAll(of: text) {
             listen(handsFree: true) // just the name: wait for the request
-        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || quick(text) {
+        } else if silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text) || lookBack(text) || quick(text) {
             return
         } else if wasCalled, wasInterrupted, !WakeWord.isIn(text) {
             keepTalking = false
@@ -572,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
-        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
+        return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || lookBack(text) || quick(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
     /// "No" to an action that waits for consent. "Yes" isn't enough, so it only shows the question again.
@@ -888,6 +888,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: "This is what “\(kept.skill.name)” would do now:\n" + Worker.rehearsal(kept.skill))]
             fallSilent()
             report("Nothing was done. What it would do now is in the conversation.")
+        }
+        return true
+    }
+    /// "What did I do yesterday?": what the app has kept answers that, without the AI.
+    private func lookBack(_ text: String) -> Bool {
+        guard let wish = Timeline.wish(in: text) else { return false }
+        return replied(text, Timeline.reply(to: wish))
+    }
+    private func replied(_ text: String, _ reply: Timeline.Reply) -> Bool {
+        fallSilent()
+        state.log += [Entry(fromUser: true, text: text, isSecret: reply.isPrivate ? true : nil), Entry(fromUser: false, text: reply.text, isSecret: reply.isPrivate ? true : nil)]
+        report(reply.text)
+        if let look = reply.look {
+            openCentre()
+            state.timeline = look
         }
         return true
     }
@@ -1291,6 +1306,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try recallCheck(CommandLine.arguments[i + 1] + "/recall.json")
         chronosCheck()
         try takeBackCheck(CommandLine.arguments[i + 1] + "/chronos.json")
+        try timelineCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
     }
 } else if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
