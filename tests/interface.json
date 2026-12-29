@@ -14,6 +14,18 @@
       [{"memory": 8, "free": 90, "chosen": "local", "mode": "balanced", "state": {"claude": "missing", "chatgpt": "missing", "local": "missing"}}, "claude", "balanced", "isn't installed yet"],
       [{"memory": 16, "free": 2, "chosen": "custom", "mode": "eco", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing", "custom": "ready"}}, "custom", "balanced", "little space left"],
       [{"memory": 16, "free": 90, "chosen": "custom", "mode": "balanced", "state": {"claude": "ready", "chatgpt": "missing", "local": "missing", "custom": "unreachable"}}, "claude", "balanced", "Claude is ready, so"]
+    ],
+    "heard": [
+      [[], "No sound arrives"],
+      [[[0, 200]], "completely silent"],
+      [[[0.001, 300]], "nothing louder than the room"],
+      [[[0.001, 100], [0.05, 2], [0.001, 100]], "nothing louder than the room"],
+      [[[0.001, 100], [0.05, 10], [0.001, 100]], "I hear something"],
+      [[[0, 40], [0.05, 10], [0.001, 100]], "I hear something"],
+      [[[0.05, 200], [0.001, 60]], "I hear something"],
+      [[[0.001, 100], [0.006, 10], [0.001, 100]], "but softly"],
+      [[[0.06, 300]], "steady noise"],
+      [[[0.06, 100], [0.3, 20], [0.06, 100]], "I hear something"]
     ]
   }
 }

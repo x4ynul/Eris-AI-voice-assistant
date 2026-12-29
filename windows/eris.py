@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, ahead, box, brainview, branch, briefing, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, manner, mark, memory, microphones, microphonetest, moments, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, suited, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from moments import Remark
 from holdkey import HoldGesture, HoldKey, StopKey
@@ -157,7 +157,7 @@ def self_check():
         win.check()
         worker.check()  # its rules know only Windows paths
     import listener, speaker
-    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation, microphones):
+    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation, microphones, microphonetest):
         part.check()
     print("self-check passed")
 
@@ -281,7 +281,8 @@ def main():
             self.confirm_timer = once(self._confirmed)
             self.quiet_timer = once(self._maybe_finish)
 
-            self.speaker.on_start = self.update_standby
+            self.speaker.on_start = lambda: (microphonetest.now.stop(), self.update_standby())
+            microphonetest.now.may_start, microphonetest.now.on_end = self._may_test, self.update_standby
             self.speaker.on_idle = self._spoken
             self.speaker.on_level = self._voice_level
             self.speaker.on_failure = lambda: activity.error("the voice failed", "The voice stopped before it was done.")
@@ -1112,7 +1113,17 @@ def main():
                 return
             self.charge_timer.start(400)
 
+        def _may_test(self):
+            """Before the microphone test: one microphone at a time."""
+            if self.is_listening or self.is_teaching or self.listener.is_finishing or self.speaker.is_speaking:
+                return False
+            self.charge_timer.stop()
+            self.fire_timer.stop()
+            self.listener.leave_standby()
+            return True
+
         def _charge(self):
+            microphonetest.now.stop()
             self._warm()
             if not self.state.visible:
                 self.opened_by_charge = True
@@ -1144,6 +1155,7 @@ def main():
                 self.dictated = done
 
         def listen(self, hands_free):
+            microphonetest.now.stop()
             self.opened_by_charge = False
             self.dictated = None
             self.quiet_timer.stop()
@@ -1482,7 +1494,7 @@ def main():
 
         def update_standby(self):
             """Listens for the name whenever the assistant is not listening already."""
-            if not (settings.get("wakeWord") and settings.get("onboarded")) or self.is_listening or self.is_teaching:
+            if not (settings.get("wakeWord") and settings.get("onboarded")) or self.is_listening or self.is_teaching or microphonetest.now.is_on:
                 return self.listener.leave_standby()
             is_talking = not self.is_silent and (self.speaker.is_speaking or self.state.phase == "speaking")
             if is_talking and not settings.get("interrupt"):
@@ -1494,6 +1506,7 @@ def main():
             """Learns how the recogniser spells the name in this user's voice."""
             if self.is_listening or self.is_teaching or self.speaker.is_speaking:
                 return
+            microphonetest.now.stop()
             self.is_teaching = True
             self.show("listening", f"Say “{settings.name()}”")
             if problem := self.listener.start():
@@ -1996,6 +2009,7 @@ if __name__ == "__main__":
             pronunciation.check_shared(shared / "presence.json")
             manner.check_shared(shared / "presence.json")
             branch.check_shared(shared / "presence.json")
+            microphonetest.check_shared(shared / "interface.json")
             suited.check_shared(shared / "interface.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful

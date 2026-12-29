@@ -388,6 +388,9 @@ final class Listener {
 
     /// Returns what went wrong, in words for the user.
     private func open(_ engine: AVAudioEngine, _ device: AudioDeviceID?, isCancelling: Bool) -> String? {
+        Self.open(engine, device, isCancelling: isCancelling) { [weak self, weak engine] buffer, level in if let self, self.engine === engine { self.hear(buffer, level) } }
+    }
+    static func open(_ engine: AVAudioEngine, _ device: AudioDeviceID?, isCancelling: Bool, hear: @escaping (AVAudioPCMBuffer, Double) -> Void) -> String? {
         if isCancelling {
             guard (try? engine.inputNode.setVoiceProcessingEnabled(true)) != nil else { return "I can't cancel my own voice." }
             engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
@@ -400,21 +403,21 @@ final class Listener {
         // The engine may still name the rate of the microphone it had before, and a tap with the wrong one ends the app.
         let format = device == nil || isCancelling ? engine.inputNode.outputFormat(forBus: 0) : engine.inputNode.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return "I can't find a microphone." }
-        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak engine] buffer, _ in
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             guard let buffer = mono(buffer) else { return }
             let level = loudness(buffer)
-            DispatchQueue.main.async { if let self, self.engine === engine { self.hear(buffer, level) } }
+            DispatchQueue.main.async { hear(buffer, level) }
         }
         engine.prepare()
         do { try engine.start() } catch {
-            Self.close(engine, isCancelling: false)
+            close(engine, isCancelling: false)
             return "I couldn't open the microphone."
         }
         return nil
     }
 
     /// Echo cancelling has to be switched off again, or every microphone opened later stays silent.
-    private static func close(_ engine: AVAudioEngine, isCancelling: Bool) {
+    static func close(_ engine: AVAudioEngine, isCancelling: Bool) {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         if isCancelling { try? engine.inputNode.setVoiceProcessingEnabled(false) }
