@@ -98,7 +98,7 @@ struct ConnectionRow: View {
             HStack {
                 if one.isOn { Chip(title: "Look again") { look() }.disabled(isBusy) }
                 if one.tools.contains(where: { !$0.isApproved }) {
-                    Chip(title: "Switch all on") { if Grants.isByHand { for tool in one.tools where !tool.isApproved { _ = Connections.approve(one.id, tool) } } }
+                    Chip(title: "All on") { if Grants.isByHand { for tool in one.tools where !tool.isApproved { _ = Connections.approve(one.id, tool) } } }
                 }
                 Chip(title: "Remove…") { isLeaving = true }
             }

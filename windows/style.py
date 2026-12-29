@@ -322,7 +322,7 @@ class Segments(QWidget):
             button.setAccessibleDescription(label)
             button.setChecked(value == chosen)
             button.toggled.connect(lambda on, i=index, v=value: on and (glide(self._motion, float(self._place), float(i)), on_choose(v)))
-            line.addWidget(button)
+            line.addWidget(button, round(QFontMetricsF(self.font()).horizontalAdvance(words)) + 12 if len(options) > 5 else 1)  # each the room its name needs, if there are many
             self.buttons.append(button)
         self._place = float(next((i for i, b in enumerate(self.buttons) if b.isChecked()), 0))
 
@@ -335,8 +335,10 @@ class Segments(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 77))
         p.drawRoundedRect(area, area.height() / 2, area.height() / 2)
-        width = (area.width() - 6 + 2) / len(self.buttons)
-        chosen = QRectF(3 + self._place * width, 3, width - 2, area.height() - 6).adjusted(0.5, 0.5, -0.5, -0.5)
+        last = len(self.buttons) - 1
+        first = max(0, min(last, int(self._place)))
+        here, there, part = self.buttons[first].geometry(), self.buttons[min(last, first + 1)].geometry(), self._place - first
+        chosen = QRectF(here.x() + (there.x() - here.x()) * part, 3, here.width() + (there.width() - here.width()) * part, area.height() - 6).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setBrush(faded(accent(), 0.26))
         p.setPen(QPen(faded(accent(), 0.5), 1))
         p.drawRoundedRect(chosen, chosen.height() / 2, chosen.height() / 2)
