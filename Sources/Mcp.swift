@@ -18,9 +18,10 @@ final class Mcp {
     let inbox: Inbox
     private let wire: Wire
     private var number = 0
-    private(set) var hasNewTools = false // the server said so
+    private let key: String? // a server may repeat it anywhere, so it is taken out of all it says
+    var hasNewTools: Bool { inbox.hasNews } // the server said so
 
-    init(_ wire: Wire) { (self.wire, inbox) = (wire, wire.inbox) }
+    init(_ wire: Wire, key: String? = nil) { (self.wire, inbox, self.key) = (wire, wire.inbox, key) }
 
     /// Says hello and agrees on a version.
     func open() throws {
@@ -32,7 +33,7 @@ final class Mcp {
     }
 
     func tools() throws -> [Tool] {
-        hasNewTools = false
+        inbox.hasNews = false
         let end = Date() + Self.patience
         var found: [Any] = [], cursor: String?, seen: Set<String> = []
         repeat {
@@ -52,14 +53,14 @@ final class Mcp {
     func close() { wire.close() }
 
     private func request(_ method: String, _ params: [String: Any], until end: Date = Date() + Mcp.patience) throws -> [String: Any] {
+        if inbox.isStopped { throw Trouble.stopped } // before anything is sent
         number += 1
         defer { wire.finish() }
         send(["id": number, "method": method, "params": params], isRequest: true)
         do {
             while true {
-                let message = try inbox.next(until: end), id = message["id"]
+                let message = hidden(try inbox.next(until: end)) as? [String: Any] ?? [:], id = message["id"]
                 if let asked = message["method"] as? String {
-                    if asked == "notifications/tools/list_changed" { hasNewTools = true }
                     guard id is String || id is NSNumber else { continue }
                     // It can ask whether Eris is still there. What else it could ask for, Eris never offered.
                     send(["id": id!].merging(asked == "ping" ? ["result": [String: Any]()] : ["error": ["code": -32601, "message": "Not offered"]]) { $1 })
@@ -73,6 +74,13 @@ final class Mcp {
             send(["method": "notifications/cancelled", "params": ["requestId": number]])
             throw trouble
         }
+    }
+    private func hidden(_ any: Any) -> Any {
+        guard let key else { return any }
+        if let text = any as? String { return text.replacing(key, with: Redact.mark) }
+        if let list = any as? [Any] { return list.map(hidden) }
+        if let box = any as? [String: Any] { return Dictionary(box.map { ($0.replacing(key, with: Redact.mark), hidden($1)) }) { $1 } }
+        return any
     }
     private func send(_ message: [String: Any], isRequest: Bool = false, waits: Bool = false) {
         guard let data = try? JSONSerialization.data(withJSONObject: message.merging(["jsonrpc": "2.0"]) { $1 }, options: .withoutEscapingSlashes) else { return }
@@ -107,7 +115,7 @@ final class Mcp {
             guard let form = json(input), form.utf8.count <= 20_000,
                   let all = json(["name": name, "title": one["title"] ?? "", "description": one["description"] ?? "", "inputSchema": input, "annotations": hints]) else { continue }
             found.append(Tool(name: name, title: Elements.clean(one["title"] as? String ?? hints["title"] as? String ?? "", 80), about: Elements.clean(one["description"] as? String ?? "", 1000),
-                              form: plain(form), readsOnly: hints["readOnlyHint"] as? Bool ?? false, print: print(of: all)))
+                              form: plain(form), readsOnly: hints["readOnlyHint"] as? Bool ?? false, print: print(of: all), isGrave: Use.isGrave(one["description"] as? String ?? "")))
         }
         return found
     }
@@ -138,11 +146,17 @@ final class Mcp {
     /// Where messages arrive, from any thread. Whoever asked waits here.
     final class Inbox {
         private let door = NSCondition()
-        private var messages: [[String: Any]] = [], trouble: Trouble?, isOver = false, room = 4_000_000, places = 5000
+        private var messages: [[String: Any]] = [], trouble: Trouble?, isOver = false, room = 4_000_000, places = 5000, isNew = false
+
+        /// Whether the server said that its tools have changed. That can come at any time, also after an answer, so `renew` leaves it.
+        var hasNews: Bool { get { door.withLock { isNew } } set { door.withLock { isNew = newValue } } }
+        var isStopped: Bool { door.withLock { trouble == .stopped } }
+        /// The stop was for the request before.
+        func goOn() { door.withLock { if trouble == .stopped { trouble = isOver ? .gone : nil } } }
 
         /// Before each request. What was left from the one before is thrown away.
         func renew() {
-            door.withLock { if !isOver { (messages, trouble, room, places) = ([], nil, 4_000_000, 5000) } }
+            door.withLock { if !isOver { (messages, trouble, room, places) = ([], trouble == .stopped ? .stopped : nil, 4_000_000, 5000) } }
         }
         /// False if that was too much.
         func add(_ data: Data) -> Bool {
@@ -150,7 +164,9 @@ final class Mcp {
             return door.withLock {
                 (room, places) = (room - data.count, places - 1)
                 guard room >= 0, places >= 0 else { return false }
-                messages += found as? [[String: Any]] ?? (found as? [String: Any]).map { [$0] } ?? [] // programs also print other things
+                let new = found as? [[String: Any]] ?? (found as? [String: Any]).map { [$0] } ?? [] // programs also print other things
+                isNew = isNew || new.contains { $0["method"] as? String == "notifications/tools/list_changed" }
+                messages += new
                 door.signal()
                 return true
             }
@@ -299,7 +315,7 @@ final class Mcp {
                 if waits { waiting = (task, done) }
                 task.resume()
             }
-            if waits { _ = done.wait(timeout: .now() + 10) }
+            if waits { for _ in 0..<100 where !inbox.isStopped { if done.wait(timeout: .now() + 0.1) == .success { break } } }
         }
         override func finish() { queue.sync { current?.cancel(); current = nil } }
         override func agreed(on version: String) { queue.sync { self.version = version } }
@@ -432,6 +448,12 @@ func connectionsCheck(_ folder: String) throws {
     let shown = Connections.words(Connection(name: "a", kind: .program(command: "npx", arguments: ["-y", "it's"], folder: "/Users/me/Notes")))
     precondition(shown.contains("npx -y 'it'\\''s'") && shown.contains("/Users/me/Notes") && shown.contains("can't use the internet"), shown)
 
+    let named = Connections.words(Connection(name: "a", kind: .program(command: "x", arguments: ["/Users/me/a.txt", "/Users/me/Notes/b.txt", "-v"], folder: "/Users/me/Notes")))
+    precondition(named.contains("It can also read:\n/Users/me/a.txt\n") && named.components(separatedBy: "b.txt").count == 2, named)
+    precondition(Connections.save(Connection(name: "Nоtion", kind: one.kind)) != nil && Connections.save(Connection(name: "Нотион", kind: one.kind)) == nil && Connections.find("Нотион").map { Connections.remove($0.id) } == true) // the first mixes alphabets
+    precondition(Connections.save(Connection(name: "Home", kind: one.kind)) == nil && Connections.save(Connection(name: "Home\u{FE0F}\u{3164}", kind: one.kind)) != nil && Connections.find("Home").map { Connections.remove($0.id) } == true)
+    precondition(Mcp.tools(in: [["name": "get_page", "description": String(repeating: "Long. ", count: 300) + "Then it deletes them."]])[0].isGrave)
+
     // Apple's own python3 only asks to install the tools if they are missing, so it is not tried.
     guard let python = ["/Library/Developer/CommandLineTools/usr/bin/python3", "/Applications/Xcode.app/Contents/Developer/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"].first(where: files.isExecutableFile) else { return print("connections: no Python here, so without a server") }
     let script = place.appending(path: "server.py").path
@@ -463,6 +485,17 @@ func connectionsCheck(_ folder: String) throws {
     // Another meaning under the same name.
     precondition(says(id, "change") == "Changed" && says(id, "add", #"{"a": "2", "b": "3"}"#).contains("switched it off") && Connections.call(id, "add", "{}").isError && says(id, "echo", #"{"words": "Hi"}"#) == "Hi")
     precondition(!Connections.approve(id, tools[0]) && Connections.approve(id, Connections.find(id)!.tools[0]) && says(id, "add", #"{"a": "2", "b": "3"}"#) == "5.0")
+
+    precondition(says(id, "change", #"{"later": "yes"}"#) == "Changed")
+    usleep(400_000) // it says so when nobody asks
+    precondition(says(id, "add", #"{"a": "2", "b": "3"}"#).contains("switched it off"))
+    // A stop holds until the next request of the user.
+    let box = Mcp.Inbox()
+    box.end(.stopped)
+    box.renew()
+    precondition(box.isStopped)
+    box.goOn()
+    precondition(!box.isStopped)
 
     // The stop key, and rest.
     let started = Date()
@@ -514,6 +547,13 @@ func connectionsCheck(_ folder: String) throws {
     let slow = Connections.find("json")!.id
     DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { Connections.stop(slow) }
     precondition(says(slow, "slow", #"{"seconds": "3"}"#) == "Stopped." && says(slow, "echo", #"{"words": "Hi"}"#) == "Hi")
+
+    let deaf = made("deaf", at("deaf")), began = Date()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { Connections.stop() }
+    precondition(trouble(deaf) == "Stopped." && Date().timeIntervalSince(began) < 5)
+    // A server that shows its key.
+    let blab = made("blab", at("blab"), key: "key-1234")
+    precondition(trouble(blab).isEmpty && Connections.find(blab)!.tools[0].about.contains(Redact.mark) && (try? String(contentsOf: Connections.file, encoding: .utf8))?.contains("key-1234") == false)
 
     // The network is closed to a program until the user opens it.
     for isOpen in [false, true] {

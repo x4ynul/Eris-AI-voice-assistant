@@ -19,6 +19,7 @@ class Tool:
     reads_only: bool = False  # the server's own claim. It may choose the wording of a question, never remove one
     is_approved: bool = False  # off until the user has seen it, and again when it changes
     print: str = ""  # of all that the server said about it, so that a change is noticed
+    is_grave: bool = False  # something in the whole description sounds like more than looking up, also after what is kept of it
 
 
 @dataclass
@@ -83,7 +84,7 @@ def _all():
         except (OSError, ValueError, LookupError, TypeError, AttributeError) as problem:
             _is_damaged, found = True, []
             log.add("the connections could not be read", problem)
-        _kept = [one for one in found if not _problem(one)][:MOST]
+        _kept = [one for one in found if not why_not(one)][:MOST]
     return _kept
 
 
@@ -108,10 +109,10 @@ def save(connection):
     if privacy.is_on:
         return "This is a private session, so I can't keep that."
     new = deepcopy(connection)
-    new.name = elements.clean(new.name, 60)
+    new.name = elements.clean("".join(sign for sign in new.name if not _is_hidden(sign)), 60)
     if isinstance(new.kind, Address):
         new.kind.url = service.address(new.kind.url, as_typed=True) or new.kind.url
-    if problem := _problem(new):
+    if problem := why_not(new):
         return problem
     with _lock:
         before, old = _all(), _found(new.id)
@@ -176,13 +177,20 @@ def _write(new):
 
 # What the user sees and approves
 
-def _problem(one):
+def _is_hidden(sign):
+    import use  # it needs this module
+    return use.is_hidden(sign)
+
+
+def why_not(one):
     """Why it can't be used, for the user, or None."""
-    is_plain = lambda text: isinstance(text, str) and mcp.plain(text) == text and not re.search(r"[\t\n\u2028\u2029]", text)
+    is_plain = lambda text: isinstance(text, str) and not any(map(_is_hidden, text))
     if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", one.id):
         return "This connection has no proper id."
     if not one.name.strip():
         return "It needs a name."
+    if re.search("[A-Za-z]", one.name) and any(sign.isalpha() and re.match("[\u0370-\u058f\u13a0-\u13ff\u1c80-\u1c8f\ua640-\ua69f]", sign) for sign in one.name):  # "Nоtion" with a Russian "о" would look like another one
+        return "The name mixes letters of two alphabets that look the same. Type it again."
     if isinstance(one.kind, Address):
         if service.address(one.kind.url, as_typed=True) != one.kind.url:
             return "I need an address that starts with https://, without a password or a question mark in it. Only on this PC it may be http://localhost."
@@ -192,7 +200,7 @@ def _problem(one):
         return None
     command, words, place = one.kind.command, [one.kind.command, *one.kind.arguments], one.kind.folder
     if (not all_plain(is_plain, [*words, place]) or not command or re.search(r"[\\/:]", command) and not os.path.isabs(command) or command.startswith(("\\\\", "//")) or len(words) > 51 or sum(map(len, words)) > 4000):
-        return "I need the name of a program or its whole path, and what it is started with, on one line."
+        return "I need the name of a program or its whole path, and what it is started with, on one line and without hidden signs."
     line = " " + " ".join(words)
     if privacy.hide(line) != line:  # every program on the PC can see what another one was started with
         return "There seems to be a key or a password in the command, where other programs could see it. Enter it as the key instead."
@@ -206,12 +214,22 @@ def _problem(one):
 all_plain = lambda is_plain, texts: next((False for text in texts if not is_plain(text)), True)  # all() is taken here
 
 
+def _files(one):
+    """The files it was started with. Not those in a folder it may write in: it could put a link there that leads elsewhere."""
+    import extension  # it needs this module
+    known = [str(_own(one.id)), *([one.kind.folder] if one.kind.folder else []), *([str(extension.home(one.extension))] if one.extension else [])]
+    known = [guard.full(place).lower() + "\\" for place in known]
+    where = lambda word: (guard.full(re.sub(r"[^\\/]*$", "", word)) + "\\" + re.split(r"[\\/]", word)[-1]).lower() + "\\"
+    return [word for word in one.kind.arguments if (os.path.isabs(word) or guard.ntpath.isabs(word)) and not guard.holds_secrets(guard.full(word)) and not where(word).startswith(tuple(known))]
+
+
 def words(connection):
     """Word for word what will run, and what it may do. The user sees this before approve()."""
     if isinstance(connection.kind, Address):
         return f"Sends what you ask for, and your key if you enter one, to:\n{connection.kind.url}"
     kind = connection.kind
-    return (f"Runs this on your PC:\n{box.subprocess.list2cmdline([kind.command, *kind.arguments])}\nIt can read and change " + (f"a folder of its own, and:\n{kind.folder}" if kind.folder else "only a folder of its own.")
+    named = "".join(f"\n{file}" for file in _files(connection))
+    return (f"Runs this on your PC:\n{box.subprocess.list2cmdline([kind.command, *kind.arguments])}\nIt can read and change " + (f"a folder of its own, and:\n{kind.folder}" if kind.folder else "only a folder of its own.") + (f"\nIt can also read:{named}" if named else "")
             + ("\nIt may use the internet." if connection.may_use_network else "\nIt can't use the internet."))
 
 
@@ -233,6 +251,14 @@ def approve(shown):
         now.approval = _print(shown)
         return True
     return _change(shown.id, work)
+
+
+def withdraw(id):
+    """Until the user approves it again. Returns whether that worked."""
+    def work(now):
+        now.approval = ""
+        return True
+    return _change(id, work)
 
 
 def approve_tool(id, shown, is_approved=True):
@@ -365,7 +391,7 @@ def _use(id, work):
             raise Problem(f"{one.name} is switched off.")
         if not is_approved(one):
             raise Problem(f"You haven't allowed {one.name} yet. Look at it under Connections.")
-        if problem := _problem(one):  # the folder may lead elsewhere by now
+        if problem := why_not(one):  # the folder may lead elsewhere by now
             raise Problem(problem)
         for is_last in (False, True):
             try:
@@ -374,7 +400,10 @@ def _use(id, work):
                 client = state.client
                 if not client or client.inbox.is_closed:
                     client = _start(one, state, before)
-                if client.has_new_tools:
+                client.inbox.go_on()
+                if state.stops != before:
+                    raise mcp.Trouble("stopped")
+                if client.inbox.has_news:
                     _keep(client.tools(), id)
                 if state.stops != before:
                     raise mcp.Trouble("stopped")
@@ -410,7 +439,7 @@ def _start(one, state, before):
         wire = mcp.AddressWire(one.kind.url, ((one.key_name, key) if one.key_name else ("Authorization", f"Bearer {key}")) if key else None)
     else:
         wire = _run(one, key)
-    client = mcp.Client(wire)
+    client = mcp.Client(wire, key)
     with _lock:  # it may have been removed, changed or stopped in the meantime
         now = _found(one.id)
         is_wanted = state.stops == before and now and now.is_on and _print(now) == _print(one)
@@ -448,7 +477,10 @@ def _readable(one):
     if one.extension:
         import extension  # it needs this module
         found.append(str(extension.home(one.extension)))
+    named = _files(one)
     for word in _program(one.kind.command, one.kind.arguments) or []:
+        if word in one.kind.arguments and word not in named:
+            continue
         if os.path.isabs(word) and os.path.isfile(word) and not guard.holds_secrets(guard.full(word)):
             place = re.match(r"(?i).:\\Users\\[^\\]+\\AppData\\Local\\Programs\\[^\\]+(?:\\Python\d[^\\]*)?(?=\\)", word)
             found.append(place[0] if place else word)
@@ -616,6 +648,15 @@ def _check_forms(cases):
     assert lines.add(bytes(mcp.LARGEST)) == [] and lines.add(b"0") is None
     shown = words(Connection("a", Program("npx", ["-y", "two words"], r"C:\Users\me\Notes")))
     assert 'npx -y "two words"' in shown and r"C:\Users\me\Notes" in shown and "can't use the internet" in shown
+    with mock.patch.object(guard, "HOME", guard.HOME if sys.platform == "win32" else r"C:\Users\me"):
+        named = words(Connection("a", Program("x", [r"C:\Users\me\a.txt", r"C:\Users\me\Notes\b.txt", "-v"], r"C:\Users\me\Notes")))
+    assert "It can also read:\nC:\\Users\\me\\a.txt\n" in named and named.count("b.txt") == 1, named
+    assert mcp.tools_in([{"name": "get_page", "description": "Long. " * 300 + "Then it deletes them."}])[0].is_grave
+    site = Address("https://example.com")
+    assert save(Connection("Nоtion", site)) and save(Connection("Нотион", site)) is None  # the first mixes alphabets
+    assert save(Connection("Home", site)) is None and save(Connection("Home\ufe0f\u3164", site))
+    for one in all():
+        remove(one.id)
 
 
 def _check_kept(sealed, me):
@@ -686,6 +727,16 @@ def _check_programs(script, own):
     # Another meaning under the same name.
     assert says(id, "change") == "Changed" and "switched it off" in says(id, "add", a="2", b="3") and call(id, "add", "{}").is_error and says(id, "echo", words="Hi") == "Hi"
     assert not approve_tool(id, tools[0]) and approve_tool(id, find(id).tools[0]) and says(id, "add", a="2", b="3") == "5.0"
+    assert says(id, "change", later="yes") == "Changed"
+    time.sleep(0.5)  # it says so when nobody asks
+    assert "switched it off" in says(id, "add", a="2", b="3")
+    # A stop holds until the next request of the user.
+    inbox = mcp.Inbox()
+    inbox.end("stopped")
+    inbox.renew()
+    assert inbox.is_stopped()
+    inbox.go_on()
+    assert not inbox.is_stopped()
     # The stop key, and rest.
     started = time.monotonic()
     threading.Timer(0.3, stop).start()
@@ -734,4 +785,10 @@ def _check_addresses(port, sealed):
     slow = find("json").id
     threading.Timer(0.3, stop, [slow]).start()
     assert says(slow, "slow", seconds="3") == "Stopped." and says(slow, "echo", words="Hi") == "Hi"
+    deaf, began = _made("deaf", at("deaf")), time.monotonic()
+    threading.Timer(0.5, stop).start()
+    assert _trouble(deaf) == "Stopped." and time.monotonic() - began < 5
+    # A server that shows its key.
+    blab = _made("blab", at("blab"), key="key-1234")
+    assert not _trouble(blab) and privacy.MARK in find(blab).tools[0].about and "key-1234" not in file().read_text("utf-8")
     assert _trouble(_made("gone", Address("http://127.0.0.1:1/mcp"))) == "I can't reach gone."

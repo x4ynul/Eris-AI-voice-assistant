@@ -339,6 +339,14 @@ class Extension:
             self._use(program, self.programs, "program", who)
             if any("\n" in argument for argument in arguments):
                 raise Problem(f"“arguments” in {one.name} have to be one line each.")
+            for path in arguments:
+                full = guard.full(path).lower() + "\\"
+                if not (os.path.isabs(path) or guard.ntpath.isabs(path)) or full.startswith(guard.full(str(home(self.id))).lower() + "\\"):
+                    continue
+                inside = None if ".." in path else next((known for known in self.folders if full.startswith(known.lower() + "\\")), None)
+                if not inside:
+                    raise Problem(f"{who} uses “{path[:100]}”, which isn't in the folders of its permissions.")
+                self._used.add(("folder", inside))
             if place:
                 place = folder(place) or place
                 self._use(place, self.folders, "folder", who)
@@ -403,6 +411,9 @@ def try_out(path):
         one = Extension(files, samples)
         if one.missing:
             raise Problem(one.missing)
+        for new in one.connections:
+            if wrong := connections.why_not(new):
+                raise Problem(f"The connection “{new.name}”: {wrong}")
     except Problem as problem:
         print(f"This extension won't do. {problem}")
         return 1

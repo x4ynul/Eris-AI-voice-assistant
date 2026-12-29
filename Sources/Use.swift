@@ -29,14 +29,14 @@ enum Use {
     // MARK: Which tools fit
 
     /// They stand in the names of tools of any kind, or in any sentence.
-    private static let common = Set("get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much many one two now here there via per".split(separator: " ").map(stem))
+    private static let common = Set("get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much many one two now here there via per turn off pull".split(separator: " ").map(stem))
     private static func stem(_ word: some StringProtocol) -> String { word.count > 3 && word.hasSuffix("s") ? String(word.dropLast()) : String(word) }
     /// "searchPages" and "search_pages" are the same two words.
     static func words(_ name: String) -> [String] { WakeWord.words(name.replacing(#/([a-z0-9])([A-Z])/#, with: { "\($0.1) \($0.2)" })).split(separator: " ").map(String.init) }
 
     /// At most eight, those that fit best first. None if the request names neither a connection nor what one of its tools is about, so that it costs nothing.
     static func fitting(_ request: String, in offers: [Offer]) -> [Offer] {
-        let plain = " \(WakeWord.words(request)) ", said = Set(plain.split(separator: " ").map(stem))
+        let plain = " \(WakeWord.words(request)) ", said = Set(plain.replacing(#/ this [^ ]+(?= )/#, with: "").split(separator: " ").map(stem)) // "this page" is the one on the screen
         let rated = offers.enumerated().compactMap { at, offer -> (score: Int, at: Int, offer: Offer)? in
             let name = WakeWord.words(offer.connection.name), all = Set((words(offer.tool.name) + words(offer.tool.title)).map(stem))
             let isNamed = !name.isEmpty && plain.contains(" \(name) "), own = Set(name.split(separator: " ").map(stem))
@@ -132,6 +132,8 @@ enum Use {
         func write(_ value: Any) -> String? { (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } }
         /// Swift takes "é" written in two ways for one key, so of two such keys only one may be left: the one that is shown.
         func own(_ value: Any) -> Any { (value as? [String: Any])?.mapValues(own) ?? (value as? [Any])?.map(own) ?? value }
+        var level: [Any] = [input], depth = 0 // nobody could read more than a few levels
+        while !level.isEmpty { depth += 1; if depth > 100 { return nil }; level = level.flatMap { ($0 as? [String: Any]).map { Array($0.values) } ?? $0 as? [Any] ?? [] } }
         let input = own(input)
         guard let text = write(input), let again = try? JSONSerialization.jsonObject(with: Data(text.utf8)), write(again) == text else { return nil }
         return text
@@ -177,7 +179,7 @@ enum Use {
         }
         return plain + String(repeating: "\\", count: slashes)
     }
-    private static func isHidden(_ sign: Unicode.Scalar) -> Bool {
+    static func isHidden(_ sign: Unicode.Scalar) -> Bool {
         switch sign.properties.generalCategory {
         case .control, .format, .surrogate, .privateUse, .unassigned, .lineSeparator, .paragraphSeparator: true
         case .spaceSeparator: sign != " "
@@ -190,7 +192,10 @@ enum Use {
     /// What a tool does could be the last step of something that can't be taken back. What can't be read counts.
     static func isSerious(_ tool: Tool) -> Bool {
         if [tool.name, tool.title].enumerated().contains(where: { at, name in (at == 0 || !name.isEmpty) && Touch.isSerious(.press, words(name).joined(separator: " "), app: "") }) { return true }
-        let about = WakeWord.words(tool.about)
+        return tool.isGrave || isGrave(tool.about)
+    }
+    static func isGrave(_ text: String) -> Bool {
+        let about = WakeWord.words(text)
         return about.unicodeScalars.contains { $0.properties.isAlphabetic && !$0.isASCII } || about.range(of: grave, options: .regularExpression) != nil
     }
     private static let grave = #"\b(?:sen[dt]\w*|pay\w*|buy\w*|purchas\w*|charg(?:e|es|ing)|refund\w*|delet\w*|remov\w*|eras\w*|destroy\w*|wip(?:e|es|ing)|discard\w*|overwrit\w*|publish\w*|posts|posting|shar(?:e|es|ing)|submit\w*|sign(?:s|ing)? (?:in|up|out)|log(?:s|ging)? (?:in|out)|login|authenticat\w*|authori[sz]\w*|transfer\w*|donat\w*|upload\w*|forward(?:s|ing)|repl(?:y|ies|ying)|invit\w*|email(?:s|ing) (?:to|a|the)|execut\w*|install\w*|deploy\w*|cancel\w*|subscrib\w*|unsubscrib\w*|book(?:s|ing) a|(?:place|places|placing) (?:a|an|the) order|senden|sendet|loscht|loschen|zahlt|bezahlt|kauft|veroffentlicht|envoie|supprime|publie|envia|elimina|publica|paga)\b"#
@@ -199,7 +204,7 @@ enum Use {
         var words = words(tool.name)
         let own = Use.words(connection)
         if !own.isEmpty, words.starts(with: own) { words.removeFirst(own.count) }
-        guard tool.name.allSatisfy(\.isASCII), tool.name.count <= 60, words.count > 0, looks.contains(words[0]) || words.count > 1 && things.contains(words[0]) && looks.contains(words[1]) else { return false }
+        guard tool.name.allSatisfy(\.isASCII), tool.name.count <= 60, words.count > 0, looks.contains(words[0]) else { return false }
         return !isSerious(tool) && words.allSatisfy { looks.contains($0) || things.contains($0) || own.contains($0) }
     }
     private static let looks: Set = ["get", "list", "search", "find", "read", "show", "view", "lookup", "describe", "count"]
@@ -319,7 +324,7 @@ func useCheck(_ file: String) throws {
     precondition(twice.components(separatedBy: ":").count == 3 && Use.shown(twice).components(separatedBy: "\n").count == 2, twice) // what isn't shown isn't sent
     for text in cases["good blocks"] as! [String] { if case .success? = Use.draft(in: text, among: offers) {} else { preconditionFailure(text) } }
     for text in cases["bad blocks"] as! [String] { if case .failure? = Use.draft(in: text, among: offers) {} else { preconditionFailure(text) } }
-    precondition(Use.draft(in: "Nothing to do.", among: offers) == nil)
+    precondition(Use.draft(in: "Nothing to do.", among: offers) == nil && Use.written(["a": (0..<150).reduce([Any]()) { inner, _ in [inner] }]) == nil && Use.written(["a": [[[1]]]]) != nil)
     if case .failure? = Use.draft(in: (cases["good blocks"] as! [String])[0], among: []) {} else { preconditionFailure("nothing was offered") }
     precondition(Memory.visible("Hi. <use>{\"tool\":") == "Hi. " && Memory.visible("Hi. <us") == "Hi. " && Memory.visible("<use>{}</use>", isComplete: true).isEmpty && Memory.visible("Use <b>this</b>") == "Use <b>this</b>")
     for (key, isRight) in [("serious", true), ("not serious", false)] { for one in cases[key] as! [[String: Any]] { precondition(Use.isSerious(tool(one)) == isRight, "\(one)") } }

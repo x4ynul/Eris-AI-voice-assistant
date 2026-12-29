@@ -4,7 +4,7 @@ The same as in Sources/Mcp.swift; both have to pass "mcp" in tests/connect.json,
 import hashlib, http.client, json, os, queue, re, socket, subprocess, sys, threading, time, unicodedata, urllib.request
 from collections import deque
 from urllib.parse import urlsplit
-import elements, service
+import elements, privacy, service
 
 VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 LARGEST = 1_000_000  # bytes of one message
@@ -21,9 +21,8 @@ class Trouble(Exception):
 
 
 class Client:
-    def __init__(self, wire):
-        self.wire, self.inbox, self._number = wire, wire.inbox, 0
-        self.has_new_tools = False  # the server said so
+    def __init__(self, wire, key=None):
+        self.wire, self.inbox, self._number, self._key = wire, wire.inbox, 0, key
 
     def open(self):
         """Says hello and agrees on a version."""
@@ -36,7 +35,7 @@ class Client:
         self._send({"method": "notifications/initialized"}, waits=True)  # some servers refuse everything until it is there
 
     def tools(self):
-        self.has_new_tools = False
+        self.inbox.has_news = False
         end = time.monotonic() + patience
         found, cursor, seen = [], None, set()
         while True:
@@ -59,14 +58,15 @@ class Client:
 
     def _request(self, method, params, end=None):
         end = end or time.monotonic() + patience
+        if self.inbox.is_stopped():  # before anything is sent
+            raise Trouble("stopped")
         self._number += 1
         self._send({"id": self._number, "method": method, "params": params}, is_request=True)
         try:
             while True:
-                message = self.inbox.next(end)
+                message = self._hidden(self.inbox.next(end))
                 id, asked = message.get("id"), message.get("method")
                 if isinstance(asked, str):
-                    self.has_new_tools |= asked == "notifications/tools/list_changed"
                     if isinstance(id, (str, int, float)):
                         # It can ask whether Eris is still there. What else it could ask for, Eris never offered.
                         self._send({"id": id, **({"result": {}} if asked == "ping" else {"error": {"code": -32601, "message": "Not offered"}})})
@@ -83,6 +83,15 @@ class Client:
         finally:
             self.wire.finish()
 
+    def _hidden(self, any):
+        """A server may repeat the key anywhere, so it is taken out of all it says."""
+        if not self._key:
+            return any
+        try:
+            return _replaced(any, self._key)
+        except RecursionError:
+            raise Trouble("nonsense") from None
+
     def _send(self, message, is_request=False, waits=False):
         self.wire.send(json.dumps({"jsonrpc": "2.0", **message}).encode(), is_request, waits)
 
@@ -91,6 +100,16 @@ class Client:
 
 _text = lambda value: value if isinstance(value, str) else ""
 _dict = lambda value: value if isinstance(value, dict) else {}
+
+
+def _replaced(any, key):
+    if isinstance(any, str):
+        return any.replace(key, privacy.MARK)
+    if isinstance(any, list):
+        return [_replaced(one, key) for one in any]
+    if isinstance(any, dict):
+        return {name.replace(key, privacy.MARK): _replaced(value, key) for name, value in any.items()}
+    return any
 
 
 def plain(text):
@@ -104,6 +123,7 @@ fingerprint = lambda text: hashlib.sha256(text.encode("utf-8", "surrogatepass"))
 
 def tools_in(found):
     """Leaves out what has no proper name, a name that was there before, or a form too long to look at."""
+    import use  # it needs this module
     from connections import Tool
     tools = []
     for one in filter(lambda one: isinstance(one, dict), found):
@@ -114,7 +134,7 @@ def tools_in(found):
         if len(form.encode("utf-8", "surrogatepass")) > 20_000:
             continue
         whole = _json([name, one.get("title", ""), one.get("description", ""), form, hints])
-        tools.append(Tool(name, elements.clean(_text(one.get("title")) or _text(hints.get("title")), 80), elements.clean(_text(one.get("description")), 1000), plain(form), hints.get("readOnlyHint") is True, print=fingerprint(whole)))
+        tools.append(Tool(name, elements.clean(_text(one.get("title")) or _text(hints.get("title")), 80), elements.clean(_text(one.get("description")), 1000), plain(form), hints.get("readOnlyHint") is True, print=fingerprint(whole), is_grave=use.is_grave(_text(one.get("description")))))
     return tools
 
 
@@ -148,13 +168,26 @@ class Inbox:
     def __init__(self):
         self._door, self._messages, self._trouble, self.is_closed = threading.Condition(), deque(), None, False
         self._room, self._places = 4_000_000, 5000
+        self.has_news = False  # the server said that its tools have changed. That can come at any time, also after an answer, so renew() leaves it
+
+    def is_stopped(self):
+        with self._door:
+            return bool(self._trouble) and self._trouble[0] == "stopped"
+
+    def go_on(self):
+        """The stop was for the request before."""
+        with self._door:
+            if self._trouble and self._trouble[0] == "stopped":
+                self._trouble = ("gone", "") if self.is_closed else None
 
     def renew(self):
         """Before each request. What was left from the one before is thrown away."""
         with self._door:
             if not self.is_closed:
                 self._messages.clear()
-                self._trouble, self._room, self._places = None, 4_000_000, 5000
+                self._room, self._places = 4_000_000, 5000
+                if self._trouble and self._trouble[0] != "stopped":
+                    self._trouble = None
 
     def add(self, data):
         """False if that was too much."""
@@ -166,7 +199,9 @@ class Inbox:
             self._room, self._places = self._room - len(data), self._places - 1
             if self._room < 0 or self._places < 0:
                 return False
-            self._messages.extend(one for one in (found if isinstance(found, list) else [found]) if isinstance(one, dict))
+            new = [one for one in (found if isinstance(found, list) else [found]) if isinstance(one, dict)]
+            self.has_news |= any(one.get("method") == "notifications/tools/list_changed" for one in new)
+            self._messages.extend(new)
             self._door.notify_all()
             return True
 
@@ -313,7 +348,10 @@ class AddressWire:
         thread = threading.Thread(target=self._post, args=(message, turn, is_request), daemon=True)
         thread.start()
         if waits:
-            thread.join(10)
+            for _ in range(100):
+                if self.inbox.is_stopped() or not thread.is_alive():
+                    break
+                thread.join(0.1)
 
     def _post(self, message, turn, is_request):
         def end(kind, detail=""):

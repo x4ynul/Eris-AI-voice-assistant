@@ -125,7 +125,7 @@ func extensionsCheck(_ tests: String) throws {
         precondition(!tools.isEmpty && !tools.contains(where: \.isApproved))
         for tool in Connections.find("linked-server")!.tools { precondition(Connections.approve("linked-server", tool)) }
         // It reads the files it came with, and can't change them or read those of another.
-        precondition(says("read", home + "/server.py") == "open" && says("write", home + "/server.py").hasPrefix("closed") && says("read", home + ".json").hasPrefix("closed"), says("read", home + "/server.py"))
+        precondition(says("read", home + "/server.py") == "open" && says("read", home + "/extension.json") == "open" && says("write", home + "/server.py").hasPrefix("closed") && says("read", home + ".json").hasPrefix("closed"), says("read", home + "/server.py"))
         // What didn't change keeps its approval, its tools and its key. Another program has to show its tools again, another site gets no key.
         precondition(Extensions.add(linked("1.0.1", "one.example.com", server)) == nil && Connections.find("linked-server")!.tools.allSatisfy(\.isApproved) && !Connections.find("linked-server")!.tools.isEmpty && Connections.hasKey("linked-site"))
     }
@@ -134,7 +134,16 @@ func extensionsCheck(_ tests: String) throws {
     precondition(Extensions.add(moved) == nil && Connections.find("linked-server")!.tools.isEmpty && !Connections.hasKey("linked-site") && Connections.setKey("linked-site", "key-1234"))
     precondition(Extensions.add(linked("1.2.0", nil, server)) == nil && Connections.all.map(\.id) == ["linked-server"] && secrets.isEmpty)
     precondition(Connections.save(Connection(name: "Site", kind: .address(url: "https://mine.example.com"))) == nil)
-    precondition(Extensions.add(linked("1.3.0", "one.example.com", server))?.contains("already") == true && Extensions.remove("linked").contains("is gone") && Connections.all.map(\.name) == ["Site"])
+    precondition(Extensions.add(linked("1.3.0", "one.example.com", server))?.contains("can't stand beside") == true && Extensions.remove("linked").contains("is gone") && Connections.all.map(\.name) == ["Site"])
+    // One extension can't take the connection of another, also if both ids come out the same. And what can't be saved is refused before anything is changed.
+    func named(_ id: String, _ name: String, _ version: String = "1.0.0", keyName: String = "") -> Extension {
+        let manifest: [String: Any] = ["format": "eris-extension", "id": id, "name": id, "version": version, "author": "Ann", "about": "A test.", "permissions": ["hosts": ["one.example.com"]],
+                                       "connections": [["name": name, "address": "https://one.example.com/mcp", "keyName": keyName]]]
+        return try! Extension(["extension.json": JSONSerialization.data(withJSONObject: manifest)], eris: "1.9.0")
+    }
+    precondition(Extensions.add(named("tea", "notes x")) == nil && Extensions.add(named("tea-notes", "x"))?.contains("can't stand beside") == true && Connections.find("tea-notes-x")?.extension == "tea")
+    precondition(Extensions.add(named("tea", "notes x", "1.1.0", keyName: "Host"))?.contains("can't go into") == true && Extensions.find("tea")?.now?.version == "1.0.0" && Connections.find("tea-notes-x").map(Connections.isApproved) == true)
+    precondition(Extensions.remove("tea").contains("is gone"))
 
     // MARK: The ones that come along
     let shelf = Extensions.shelf

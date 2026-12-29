@@ -227,6 +227,12 @@ struct Extension {
                 if arguments.contains(where: { $0.contains(where: \.isNewline) }) { throw Problem(text: "“arguments” in \(one.name) have to be one line each.") }
                 let place = folder.isEmpty ? "" : Self.folder(folder) ?? folder
                 if !place.isEmpty { try use(place, folders, "folder", who) }
+                for path in arguments where path.hasPrefix("/") {
+                    let full = Guard.full(path) + "/", home = Guard.full(Self.home(of: self.id).path) + "/"
+                    if full.hasPrefix(home) { continue }
+                    guard !path.contains(".."), let inside = folders.first(where: { full.lowercased().hasPrefix($0.lowercased() + "/") }) else { throw Problem(text: "\(who) uses “\(path.prefix(100))”, which isn't in the folders of its permissions.") }
+                    used.insert("folder" + inside)
+                }
                 connection = Connection(id: id, name: name, kind: .program(command: program, arguments: arguments, folder: place))
                 connection.mayUseNetwork = try one.flag("network")
             } else {
@@ -295,6 +301,7 @@ struct Extension {
             let samples = Dictionary(uniqueKeysWithValues: first.settings.map { ($0.name, $0.isFolder ? folder($0.value) ?? "~/Documents/Example" : address($0.value)?.absoluteString ?? "https://example.com") })
             let one = try Extension(files, answers: samples)
             if let missing = one.missing { throw Problem(text: missing) }
+            for connection in one.connections { if let wrong = Connections.problem(with: connection) { throw Problem(text: "The connection “\(connection.name)”: \(wrong)") } }
             print("\(one.name) \(one.version) by \(one.author)\n\(one.about)\n\n\(one.words)\n\nThis extension is fine: \(files.count) file\(files.count == 1 ? "" : "s").")
             return 0
         } catch {

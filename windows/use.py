@@ -48,7 +48,7 @@ _COMMON = {_stem(word) for word in (
     "get list search find create add update delete remove read write set show make send new all any by id data item file text name title query run open "
     "close start stop check fetch call use tool info information user value type day time today this that these what when which where who how why with from "
     "for into about and the not you your can could would will please are was have has had does did its our their them then than just some more most much "
-    "many one two now here there via per ").split()}
+    "many one two now here there via per turn off pull ").split()}
 
 
 def _words(name):
@@ -59,7 +59,7 @@ def _words(name):
 def fitting(request, offers):
     """At most eight, those that fit best first. None if the request names neither a connection nor what one of its tools is about, so that it costs nothing."""
     plain, rated = f" {wakeword.words(request)} ", []
-    said = {_stem(word) for word in plain.split()}
+    said = {_stem(word) for word in re.sub(r" this [^ ]+(?= )", "", plain).split()}  # "this page" is the one on the screen
     for at, offer in enumerate(offers):
         name, every = wakeword.words(offer.connection.name), {_stem(word) for word in _words(offer.tool.name) + _words(offer.tool.title)}
         is_named, own = bool(name) and f" {name} " in plain, {_stem(word) for word in name.split()}
@@ -179,6 +179,12 @@ def draft(reply, offers):
 
 def written(input):
     """As it will be sent. None if reading it gives something else than was written, because then the question could not show it."""
+    level, depth = [input], 0  # nobody could read more than a few levels
+    while level:
+        depth += 1
+        if depth > 100:
+            return None
+        level = [one for box in level if isinstance(box, (dict, list)) for one in (box.values() if isinstance(box, dict) else box)]
     try:
         text = json.dumps(input, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
         text.encode("utf-8")
@@ -232,14 +238,14 @@ def seen(text, space="  "):
             continue
         # Of one picture.
         is_part = is_picture(at - 1) and is_picture(at + 1) if sign == "\u200d" else sign == "\ufe0f" and at > 0 and text[at - 1] != "\ufe0f" and (is_picture(at - 1) or text[at - 1] in "0123456789#*")
-        plain.append(f"⟨U+{ord(sign):04X}⟩" if _is_hidden(sign) and not is_part else sign)
+        plain.append(f"⟨U+{ord(sign):04X}⟩" if is_hidden(sign) and not is_part else sign)
     return "".join(plain) + "\\" * slashes
 
 
 _HIDDEN = ((0x34F, 0x34F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF))
 
 
-def _is_hidden(sign):
+def is_hidden(sign):
     kind = unicodedata.category(sign)
     return kind in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") or kind == "Zs" and sign != " " or any(first <= ord(sign) <= last for first, last in _HIDDEN)
 
@@ -253,7 +259,11 @@ def is_serious(tool):
     """What a tool does could be the last step of something that can't be taken back. What can't be read counts."""
     if any(touch.is_serious("press", " ".join(_words(name))) for name in [tool.name, *([tool.title] if tool.title else [])]):
         return True
-    about = wakeword.words(tool.about)
+    return tool.is_grave or is_grave(tool.about)
+
+
+def is_grave(text):
+    about = wakeword.words(text)
     return any(c.isalpha() and not c.isascii() for c in about) or bool(_GRAVE.search(about))
 
 
@@ -274,7 +284,7 @@ def is_harmless(tool, connection):
     words, own = _words(tool.name), _words(connection)
     if own and words[:len(own)] == own:
         words = words[len(own):]
-    if not tool.name.isascii() or len(tool.name) > 60 or not words or not (words[0] in _LOOKS or words[0] in _THINGS and len(words) > 1 and words[1] in _LOOKS):
+    if not tool.name.isascii() or len(tool.name) > 60 or not words or words[0] not in _LOOKS:
         return False
     return not is_serious(tool) and all(word in _LOOKS or word in _THINGS or word in own for word in words)
 
@@ -410,6 +420,7 @@ def check_shared(file):
         for text in cases["bad blocks"]:
             assert isinstance(draft(text, ready), str), text
         assert draft("Nothing to do.", ready) is None and isinstance(draft(cases["good blocks"][0], []), str) and written({"a": float("nan")}) is None and written({"a": "\ud800"}) is None
+        assert written({"a": json.loads("[" * 150 + "]" * 150)}) is None and written({"a": [[[1]]]})
         assert memory.visible('Hi. <use>{"tool":') == "Hi. " and memory.visible("Hi. <us") == "Hi. " and not memory.visible("<use>{}</use>", is_complete=True) and memory.visible("Use <b>this</b>") == "Use <b>this</b>"
         for key, is_right in (("serious", True), ("not serious", False)):
             for one in cases[key]:

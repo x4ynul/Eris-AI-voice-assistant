@@ -47,7 +47,10 @@ enum Extensions {
             if old?.now?.skills.contains(where: { $0.id == skill.id }) != true, let mine = Forge.all().first(where: { $0.id == skill.id }), mine.origin != new.origin { return "You have a skill called “\(mine.skill.name)” already. Give it another name first." }
             if let clash = Teach.clash(skill) { return "“\(skill.name)” can't be added. \(clash)" }
         }
-        for one in new.connections { if let mine = Connections.find(one.name), mine.id != one.id { return "You have a connection called “\(mine.name)” already. Remove it first." } }
+        for one in new.connections {
+            if let mine = Connections.all.first(where: { $0.id == one.id ? $0.extension != new.id : $0.name.lowercased() == one.name.lowercased() }) { return "“\(one.name)” can't stand beside your connection “\(mine.name)”. Remove that one first." }
+            if let wrong = Connections.problem(with: one) { return "The connection “\(one.name)” can't be added. \(wrong)" }
+        }
         return nil
     }
     /// Skills of it that the user has changed since. They stay as they are.
@@ -61,6 +64,9 @@ enum Extensions {
         let old = find(new.id), kept = changed(new.id).map(\.id), place = Extension.home(of: new.id), draft = folder.appending(path: ".new-\(UUID().uuidString)"), aside = folder.appending(path: ".old-\(UUID().uuidString)")
         defer { [draft, aside].forEach { try? files.removeItem(at: $0) }; changed() }
         if old != nil { Connections.close() } // a program that runs would go on with its old files
+        // The OK for the old files must never cover new ones, whatever goes wrong from here on.
+        let approved = Connections.all.filter { $0.extension == new.id && Connections.isApproved($0) }
+        guard approved.allSatisfy({ Connections.withdraw($0.id) }) else { return "I couldn't save the extension. Nothing was changed, but its connections may wait for your approval." }
         do {
             for (name, data) in new.files {
                 let file = draft.appending(path: name)
@@ -72,6 +78,7 @@ enum Extensions {
             do { try files.moveItem(at: draft, to: place) } catch { if old != nil { try? files.moveItem(at: aside, to: place) }; throw error }
         } catch {
             Log.add("an extension was not saved", error)
+            approved.forEach { _ = Connections.approve($0) }
             return notSaved("the extension", error)
         }
         for one in Forge.all() where one.origin == new.origin && !new.skills.contains(where: { $0.id == one.id }) { Forge.delete(one.id) }

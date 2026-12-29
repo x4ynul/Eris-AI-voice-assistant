@@ -3,7 +3,7 @@ assistant's own folders and read Windows and installed programs, but not the use
 servers, no clipboard, and no other app's windows.
 
 The app calls wrap(). The command then starts this file as a program of its own, which makes the box and waits for it."""
-import base64, contextlib, json, os, re, subprocess, sys, threading
+import base64, contextlib, hashlib, json, os, re, subprocess, sys, threading
 from pathlib import Path
 
 NAME = "app.eris.assistant.box"
@@ -42,7 +42,7 @@ def program(id, words, folder, may_use_network, keys=()):
     return [str(Path(sys.executable).with_name("python.exe")), "-I", str(Path(__file__).resolve()), "--program", base64.b64encode(given.encode()).decode()]
 
 
-_name = lambda id: f"{NAME}.{id.replace('-', '')[:32]}"  # Windows takes 64 letters at most
+_name = lambda id: f"{NAME}.{hashlib.sha256(id.encode()).hexdigest()[:32]}"  # Windows takes 64 letters at most
 
 
 def open_to(id, folders=(), files=()):
@@ -341,7 +341,7 @@ def check():
     kept = environment({"Path": "p", "OPENAI_API_KEY": "k", "SystemRoot": "s", "TEMP": "t"}, "B")
     assert kept == {"Path": "p", "SystemRoot": "s", "TEMP": "t", "APPDATA": "B", "PSModulePath": _system(r"WindowsPowerShell\v1.0\Modules")}
     words = program("a-b", ["x", "it's"], "f", True, ["K"])
-    assert json.loads(base64.b64decode(words[-1])) == [NAME + ".ab", ["x", "it's"], "f", True, ["K"]] and len(_name("x" * 90)) <= 64
+    assert json.loads(base64.b64decode(words[-1])) == [_name("a-b"), ["x", "it's"], "f", True, ["K"]] and len(_name("x" * 90)) <= 64 and _name("a-b") != _name("ab")
     line = wrap("it's; Remove-Item 'x'")
     assert "Remove-Item" not in line and line.count("'") == 8
     if sys.platform == "win32":

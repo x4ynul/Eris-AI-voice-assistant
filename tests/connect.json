@@ -6,7 +6,7 @@
  },
  "commands": {
   "yes": [["npx", "-y", "@example/server"], ["uvx", "mcp-server-time", "--local-timezone", "Europe/Berlin"], ["server", "it's here", ""]],
-  "no": [[""], ["bin/server"], ["../server"], ["server", "a\nb"], ["server", "a\u200bb"], ["server", "\u202etxt.exe"], ["server", "--token", "abc123def"], ["server", "API_KEY=abc123def"], ["server", "ghp_abcdefghijklmnopqrstuvwxyz0123"]]
+  "no": [["server", "/a/b\ufe0f.py"], ["server", "a\u3164"], ["server", "a\u034f"], [""], ["bin/server"], ["../server"], ["server", "a\nb"], ["server", "a\u200bb"], ["server", "\u202etxt.exe"], ["server", "--token", "abc123def"], ["server", "API_KEY=abc123def"], ["server", "ghp_abcdefghijklmnopqrstuvwxyz0123"]]
  },
  "variables": {"yes": ["", "NOTION_TOKEN", "API_KEY"], "no": ["PATH", "HOME", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "PYTHONPATH", "a b", "x=y", "token"]},
  "headers": {"yes": ["", "Authorization", "X-API-Key"], "no": ["Host", "Content-Length", "Mcp-Session-Id", "Cookie", "a: b", "x\ny"]},
@@ -40,7 +40,7 @@
    ["What does the thermostat say?", ["h1 get_thermostat"]],
    ["Post in team chat that I'm late", ["s1 send_message", "s1 list_channels"]],
    ["Which channels are there?", ["s1 list_channels"]],
-   ["What time is it?", []],
+   ["What time is it?", []], ["Read this page to me", []], ["Turn off the TV", []], ["Pull up the news", []],
    ["Search the web for tea", []],
    ["Get me the news of today", []],
    ["Create a new file with a list of names", []],
@@ -118,10 +118,9 @@
    {"name": "search_pages"},
    {"name": "notion-search"},
    {"name": "listComments", "about": "All comments of a page."},
-   {"name": "get_weather_forecast"},
-   {"name": "pages_list"}
+   {"name": "get_weather_forecast"}
   ],
-  "not harmless": [
+  "not harmless": [{"name": "pages_list"}, {"name": "email_list"}, {"name": "track_view"}, 
    {"name": "create_page"},
    {"name": "get_and_mail_page"},
    {"name": "search_or_purge_pages"},
@@ -246,6 +245,7 @@
    "server.py": "print()"
   },
   "bad": [
+      {"says": "in the folders of its permissions", "set": {"connections": [{"name": "Notes server", "program": "python3", "arguments": ["{{extension}}/server.py", "{{notes}}/../diary.txt"], "folder": "{{notes}}"}, {"name": "Notes online", "address": "https://api.example.com/mcp"}]}},
    {
     "says": "isn't an extension",
     "set": {

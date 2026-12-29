@@ -96,8 +96,10 @@ def problem(new):
         if clash := teach.clash(one):
             return f"“{one.name}” can't be added. {clash}"
     for one in new.connections:
-        if (mine := connections.find(one.name)) and mine.id != one.id:
-            return f"You have a connection called “{mine.name}” already. Remove it first."
+        if mine := next((mine for mine in connections.all() if (mine.extension != new.id if mine.id == one.id else mine.name.lower() == one.name.lower())), None):
+            return f"“{one.name}” can't stand beside your connection “{mine.name}”. Remove that one first."
+        if wrong := connections.why_not(one):
+            return f"The connection “{one.name}” can't be added. {wrong}"
     return None
 
 
@@ -115,6 +117,10 @@ def add(new):
     place, draft, aside = extension.home(new.id), folder() / f".new-{uuid.uuid4().hex}", folder() / f".old-{uuid.uuid4().hex}"
     if old:
         connections.close()  # a program that runs would go on with its old files, and Windows would hold on to them
+    # The OK for the old files must never cover new ones, whatever goes wrong from here on.
+    approved = [one for one in connections.all() if one.extension == new.id and connections.is_approved(one)]
+    if not all(connections.withdraw(one.id) for one in approved):
+        return "I couldn't save the extension. Nothing was changed, but its connections may wait for your approval."
     try:
         for name, data in new.files.items():
             file = draft.joinpath(*name.split("/"))
@@ -131,6 +137,8 @@ def add(new):
             raise
     except (OSError, ValueError) as trouble:
         log.add("an extension was not saved", trouble)
+        for one in approved:
+            connections.approve(one)
         _changed()
         return "I couldn't save the extension. The disk may be full, or another program may be using my files."
     finally:
@@ -322,7 +330,12 @@ def check_shared(file):
                 assert {"Changed: The connection “Site”.", "Changed: its other files."} <= set(moved.news(find("linked").now)) and add(moved) is None and not stored["linked-server"].tools
                 assert add(linked("1.2.0", None, b"2")) is None and list(stored) == ["linked-server"]
                 stored["mine"] = connections.Connection("Site", connections.Address("https://mine.example.com"), id="mine")
-                assert "already" in add(linked("1.3.0", "one.example.com")) and "is gone" in remove("linked") and list(stored) == ["mine"]
+                assert "can't stand beside" in add(linked("1.3.0", "one.example.com")) and "is gone" in remove("linked") and list(stored) == ["mine"]
+                # One extension can't take the connection of another, also if both ids come out the same.
+                def named(id, name):
+                    manifest = {"format": "eris-extension", "id": id, "name": id, "version": "1.0.0", "author": "Ann", "about": "A test.", "connections": [{"name": name, "address": "https://one.example.com/mcp"}], "permissions": {"hosts": ["one.example.com"]}}
+                    return Extension({"extension.json": json.dumps(manifest).encode()}, eris="1.9.0")
+                assert add(named("tea", "notes x")) is None and "can't stand beside" in add(named("tea-notes", "x")) and stored["tea-notes-x"].extension == "tea" and "is gone" in remove("tea")
                 # Not kept: nothing stays of it.
                 with mock.patch.object(connections, "save", lambda one: "No."):
                     assert "nothing was added" in add(linked("1.0.0", None)) and find("linked") is None and not (folder() / "linked.json").exists()

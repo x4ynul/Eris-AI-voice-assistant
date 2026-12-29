@@ -6,6 +6,7 @@ struct Tool: Codable, Equatable, Identifiable {
     var readsOnly = false // the server's own claim. It may choose the wording of a question, never remove one
     var isApproved = false // off until the user has seen it, and again when it changes
     var print = "" // of all that the server said about it, so that a change is noticed
+    var isGrave = false // something in the whole description sounds like more than looking up, also after what is kept of it
     var id: String { name }
 }
 
@@ -58,7 +59,7 @@ enum Connections {
     static func save(_ connection: Connection) -> String? {
         if PrivateSession.isOn { return "This is a private session, so I can't keep that." }
         var new = connection
-        new.name = Elements.clean(new.name, 60)
+        new.name = Elements.clean(String(String.UnicodeScalarView(new.name.unicodeScalars.filter { $0 == " " || !Use.isHidden($0) })), 60)
         if case .address(let typed) = new.kind, let url = Service.address(typed, asTyped: true) { new.kind = .address(url: url.absoluteString) }
         if let problem = problem(with: new) { return problem }
         return lock.withLock {
@@ -108,10 +109,12 @@ enum Connections {
     // MARK: What the user sees and approves
 
     /// Why it can't be used, for the user, or nil.
-    private static func problem(with one: Connection) -> String? {
-        func isPlain(_ text: String) -> Bool { !text.contains(where: \.isNewline) && Mcp.plain(text) == text && !text.contains("\t") }
+    static func problem(with one: Connection) -> String? {
+        func isPlain(_ text: String) -> Bool { !text.unicodeScalars.contains(where: Use.isHidden) }
         if one.id.wholeMatch(of: #/[A-Za-z0-9\-]{1,64}/#) == nil { return "This connection has no proper id." }
         if one.name.trimmingCharacters(in: .whitespaces).isEmpty { return "It needs a name." }
+        // "Nоtion" with a Russian "о" would look like another one.
+        if one.name.contains(#/[A-Za-z]/#), one.name.unicodeScalars.contains(where: { $0.properties.isAlphabetic && (0x370...0x58F ~= $0.value || 0x13A0...0x13FF ~= $0.value || 0x1C80...0x1C8F ~= $0.value || 0xA640...0xA69F ~= $0.value) }) { return "The name mixes letters of two alphabets that look the same. Type it again." }
         switch one.kind {
         case .address(let url):
             if Service.address(url, asTyped: true)?.absoluteString != url { return "I need an address that starts with https://, without a password or a question mark in it. Only on this Mac it may be http://localhost." }
@@ -119,7 +122,7 @@ enum Connections {
             if !one.keyName.isEmpty, one.keyName.wholeMatch(of: #/[A-Za-z][A-Za-z0-9\-]{0,59}/#) == nil || one.keyName.lowercased().contains(#/^(?:host|content-.*|transfer-encoding|connection|accept|cookie|mcp-.*|proxy-.*)$/#) { return "A key can't go into “\(Elements.clean(one.keyName, 40))”." }
         case .program(let command, let arguments, let folder):
             let words = [command] + arguments
-            if command.isEmpty || command.contains("/") && !command.hasPrefix("/") || !(words + [folder]).allSatisfy(isPlain) || arguments.count > 50 || words.joined().count > 4000 { return "I need the name of a program or its whole path, and what it is started with, on one line." }
+            if command.isEmpty || command.contains("/") && !command.hasPrefix("/") || !(words + [folder]).allSatisfy(isPlain) || arguments.count > 50 || words.joined().count > 4000 { return "I need the name of a program or its whole path, and what it is started with, on one line and without hidden signs." }
             // Every program on the Mac can see what another one was started with.
             if Redact.hide(" " + words.joined(separator: " ")) != " " + words.joined(separator: " ") { return "There seems to be a key or a password in the command, where other programs could see it. Enter it as the key instead." }
             if !folder.isEmpty, !folder.hasPrefix("/") || !Guard.isOrdinary(Guard.full(folder)) { return "I can't open that folder to a program. Choose one of your own, such as one in Documents." }
@@ -128,6 +131,15 @@ enum Connections {
         return nil
     }
 
+    /// The files it was started with. Not those in a folder it may write in: it could put a link there that leads elsewhere.
+    private static func files(of one: Connection) -> [String] {
+        guard case .program(_, let arguments, let folder) = one.kind else { return [] }
+        let open = ([own(one.id).path] + (folder.isEmpty ? [] : [folder]) + (one.extension.isEmpty ? [] : [Extension.home(of: one.extension).path])).map { Guard.full($0) + "/" }
+        return arguments.filter { file in
+            let place = Guard.full((file as NSString).deletingLastPathComponent) + "/" + (file as NSString).lastPathComponent + "/"
+            return file.hasPrefix("/") && !Guard.isSecret(Guard.full(file)) && !open.contains(where: place.hasPrefix)
+        }
+    }
     /// Word for word what will run, and what it may do. The user sees this before `approve`.
     static func words(_ connection: Connection) -> String {
         switch connection.kind {
@@ -135,6 +147,7 @@ enum Connections {
         case .program(let command, let arguments, let folder):
             func quoted(_ word: String) -> String { word.wholeMatch(of: #/[A-Za-z0-9_@%+=:,.\/\-]+/#) != nil ? word : "'" + word.replacing("'", with: "'\\''") + "'" }
             return "Runs this on your Mac:\n\(([command] + arguments).map(quoted).joined(separator: " "))\nIt can read and change \(folder.isEmpty ? "only a folder of its own" : "a folder of its own, and:\n\(folder)")\(folder.isEmpty ? "." : "")\n"
+                + (files(of: connection).isEmpty ? "" : "It can also read:\n\(files(of: connection).joined(separator: "\n"))\n")
                 + (connection.mayUseNetwork ? "It may use the internet." : "It can't use the internet.")
         }
     }
@@ -155,6 +168,8 @@ enum Connections {
             return true
         }
     }
+    /// Until the user approves it again. Returns whether that worked.
+    static func withdraw(_ id: String) -> Bool { change(id) { $0.approval = ""; return true } }
     /// Switches one tool on or off. `shown` is what the user saw: false if it has changed since.
     static func approve(_ id: String, _ shown: Tool, _ isApproved: Bool = true) -> Bool {
         change(id) { now in
@@ -255,6 +270,8 @@ enum Connections {
             do {
                 if lock.withLock({ state.stops }) != before { throw Mcp.Trouble.stopped }
                 let client = try state.client.flatMap { $0.inbox.isClosed ? nil : $0 } ?? start(connection, state, before)
+                client.inbox.goOn()
+                if lock.withLock({ state.stops }) != before { throw Mcp.Trouble.stopped }
                 if client.hasNewTools { try keep(client.tools(), for: id) }
                 if lock.withLock({ state.stops }) != before { throw Mcp.Trouble.stopped }
                 let result = try work(client, state.key)
@@ -299,10 +316,10 @@ enum Connections {
             var given = ["HOME": own.path, "TMPDIR": own.path + "/tmp", "PATH": (program as NSString).deletingLastPathComponent + ":" + paths, "LANG": "en_US.UTF-8"]
             // shortcut: programs of the same user can read these variables while it runs, and no box of macOS keeps them from it. Servers know no other way to get a key.
             if let key, !connection.keyName.isEmpty { given[connection.keyName] = key }
-            let words = Guard.box([program] + arguments, folders: [own.path] + (folder.isEmpty ? [] : [folder]), files: ([program] + arguments).filter { $0.hasPrefix("/") && !Guard.isSecret(Guard.full($0)) }, readOnly: connection.extension.isEmpty ? [] : [Extension.home(of: connection.extension).path], mayUseNetwork: connection.mayUseNetwork)
+            let words = Guard.box([program] + arguments, folders: [own.path] + (folder.isEmpty ? [] : [folder]), files: [program] + files(of: connection), readOnly: connection.extension.isEmpty ? [] : [Extension.home(of: connection.extension).path], mayUseNetwork: connection.mayUseNetwork)
             wire = try Mcp.ProgramWire(words, environment: given, folder: folder.isEmpty ? own : URL(fileURLWithPath: folder))
         }
-        let client = Mcp(wire)
+        let client = Mcp(wire, key: key)
         let isWanted = lock.withLock { () -> Bool in // it may have been removed, changed or stopped in the meantime
             guard state.stops == before, let now = all.first(where: { $0.id == connection.id }), now.isOn, print(now) == print(connection) else { return false }
             (state.client, state.key) = (client, key)

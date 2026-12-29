@@ -713,7 +713,7 @@ enum Guard {
         (allow file-write* \(places(open)) (literal "/dev/null") (subpath "/dev/fd"))
         (deny file-read* file-write* \(places((secretPlaces + Excluded.places).map { home + "/" + $0 })) (regex #"/\\.env(\\.[^/]*)?$" #"/\\.envrc$" #"\\.kdbx$" #"/id_(rsa|ed25519|ecdsa)[^/]*$" #"/credentials\\.json$" #"/\\.?git-credentials$") (regex #"^/dev/ttys"))
         (allow file-read* file-write* \(places([open[0]]))) ; its own
-        \(readOnly.isEmpty ? "" : "(allow file-read* file-map-executable \(places(readOnly.map(full))))") ; the files of the extension that brought it
+        \(readOnly.isEmpty ? "" : "(allow file-read* file-read-data file-read-xattr file-map-executable \(places(readOnly.map(full))))") ; the files of the extension that brought it. By name, because a rule for all reading does not undo one for a kind of it
         \(mayUseNetwork ? "(allow system-socket)\n(allow network-outbound (remote ip \"*:*\") (literal \"/private/var/run/mDNSResponder\"))\n(allow network-bind network-inbound (local ip \"localhost:*\"))" : "")
         """
         return ["/usr/bin/sandbox-exec", "-p", profile] + words
