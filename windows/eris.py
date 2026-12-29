@@ -297,7 +297,7 @@ def main():
             activity.tidy()
             box.start()
             permissions.on_change = lambda: self._set("grants", permissions.valid())
-            connections.on_change = use.tidy
+            connections.on_change = lambda: self.post(use.tidy)  # it may come from the thread that waits for a server
             talks.on_failure = lambda problem: self.post(lambda: self.tell("I couldn't save this conversation. It will be gone when I quit."))
             memory.on_failure = lambda problem: self.post(lambda: self.tell(problem))
             talks.on_delete, talks.on_gone = self.brain.forget, kept.forget

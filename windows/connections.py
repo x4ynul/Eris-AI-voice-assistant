@@ -112,7 +112,7 @@ def call(id, tool, input):
     return Outcome("I can't do that yet.", True)
 
 
-def stop():
+def stop(id=None):
     """Ends what is waiting for an answer: the stop key."""
 
 

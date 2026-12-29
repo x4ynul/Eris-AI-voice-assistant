@@ -129,7 +129,7 @@ class Job:
         self.touches = 0
         self.offers, self.wish = [], None  # tools of connections it may ask for, and the step it asks for
         self.uses = self.slips = 0  # slips are blocks in a row that the app didn't take
-        self.is_use_over = self.is_calling = False
+        self.is_use_over, self.calling = False, None  # the id of the connection that works on it
         self.connections = set()  # those it has an answer from, now or earlier in the conversation
         self.is_touch = False  # one step that the app understood by itself
         self.saw_window = False  # its answer may hold what anybody wrote there
@@ -931,11 +931,11 @@ class Brain:
             if not any(use.is_same(offer, now) for now in use.offers()):  # switched off or changed while the question was there
                 note(f"Held back: {concern}", "It changed since I asked", True)
                 return self._post(lambda: self._is_at_work(job) and done(use.CHANGED))
-            job.is_calling = True
+            job.calling = offer.connection.id
             on_event(job, "tool", f"Asking {elements.clean(offer.connection.name, 60)}")
 
             def came(outcome):
-                job.is_calling = False
+                job.calling = None
                 note("Used a connection" + how, offer.title + (". It reported a problem" if outcome.is_error else "") + ("" if offer.tool.reads_only else ". This can't be undone"))
                 if not self._is_at_work(job):
                     return
@@ -1206,8 +1206,8 @@ class Brain:
         job.on_cancel()
         if job.link:
             job.link.terminate()
-        if job.is_calling:
-            connections.stop()
+        if job.calling:
+            connections.stop(job.calling)
         activity.note_looks(job.group)
         self.decline(job)
 
