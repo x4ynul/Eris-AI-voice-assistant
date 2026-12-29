@@ -32,7 +32,7 @@ final class Job: Identifiable {
     fileprivate(set) var isTouch = false // one step that the app understood by itself
     fileprivate(set) var sawWindow = false // its answer may hold what anybody wrote there
     fileprivate var offers: [Use.Offer] = [], wish: Result<Use.Wish, Use.Problem>? // tools of connections it may ask for, and the step it asks for
-    fileprivate var uses = 0, slips = 0, isUseOver = false, isCalling = false // `slips` are blocks in a row that the app didn't take
+    fileprivate var uses = 0, slips = 0, isUseOver = false, calling: String? // `slips` are blocks in a row that the app didn't take
     fileprivate var connections = Set<String>() // those it has an answer from, now or earlier in the conversation
     fileprivate var hasReadOthers = false // what was filled in may come from anywhere
     fileprivate var hasReadFiles = false // the user's own, which must not leak out either
@@ -829,12 +829,12 @@ final class Brain {
                 note("Held back: \(concern)", "It changed since I asked", isHeld: true)
                 return DispatchQueue.main.async { if self?.isAtWork(job) == true { done(.changed) } }
             }
-            job.isCalling = true
+            job.calling = offer.connection.id
             onEvent(job, .tool("Asking \(Elements.clean(offer.connection.name, 60))"))
             DispatchQueue.global(qos: .userInitiated).async {
                 let outcome = Use.call(offer.connection.id, offer.tool.name, wish.input)
                 DispatchQueue.main.async {
-                    job.isCalling = false
+                    job.calling = nil
                     note("Used a connection" + how, Use.title(offer) + (outcome.isError ? ". It reported a problem" : "") + (offer.tool.readsOnly ? "" : ". This can't be undone"))
                     guard let self, self.isAtWork(job) else { return }
                     job.connections.insert(offer.connection.id)
@@ -998,7 +998,7 @@ final class Brain {
         background.removeAll { $0 === job }
         job.onCancel?()
         job.link?.terminate()
-        if job.isCalling { Use.stop() }
+        job.calling.map(Use.stop)
         Activity.noteLooks(of: job.group)
         approvals.filter { $0.job === job }.forEach { reply(false, to: $0) }
     }

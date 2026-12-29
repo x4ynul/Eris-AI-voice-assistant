@@ -19,7 +19,7 @@ enum Use {
     static var connections: () -> [Connection] = { Connections.all }
     static var isApproved: (Connection) -> Bool = { Connections.isApproved($0) }
     static var call: (String, String, String) -> Connections.Outcome = { Connections.call($0, $1, $2) }
-    static var stop: () -> Void = { Connections.stop() }
+    static var stop: (String) -> Void = { Connections.stop($0) }
 
     /// All that may be used now.
     static func offers() -> [Offer] {
@@ -348,5 +348,5 @@ func useCheck(_ file: String) throws {
     precondition(!Grants.allowsTool(Use.place(Use.offers()[0])))
     Use.tidy()
     precondition(Grants.all.isEmpty)
-    print("connections passed")
+    print("using connections passed")
 }

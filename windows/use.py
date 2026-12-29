@@ -427,4 +427,4 @@ def check_shared(file):
         assert not permissions.allows(permissions.Grant("tool", place(offers()[0])))
         tidy()
         assert not permissions.valid()
-    print("connections passed")
+    print("using connections passed")

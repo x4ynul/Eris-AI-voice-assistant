@@ -3,16 +3,19 @@ import Foundation
 /// An AI service of the user's own: any address that speaks OpenAI's "Responses" protocol, such as LM Studio on this Mac, a computer at home or a paid one.
 enum Service {
     /// What was typed as an address that requests can go to, or nil. Unencrypted only on this Mac and at home, because the key and the user's words travel with it.
-    static func address(_ typed: String) -> URL? {
+    /// `asTyped` for a connection: encrypted everywhere but on this Mac, and with the path left alone.
+    static func address(_ typed: String, asTyped: Bool = false) -> URL? {
+        let isPlain = { asTyped ? isHere($0) : isNear($0) }
         let text = typed.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
         let bare = URLComponents(string: "http://" + text)?.host ?? ""
-        guard var parts = URLComponents(string: text.contains("://") ? text : (isNear(bare) ? "http://" : "https://") + text), let host = parts.host?.lowercased(), !host.isEmpty, let scheme = parts.scheme?.lowercased(),
+        guard var parts = URLComponents(string: text.contains("://") ? text : (isPlain(bare) ? "http://" : "https://") + text), let host = parts.host?.lowercased(), !host.isEmpty, let scheme = parts.scheme?.lowercased(),
               host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-:[]".contains($0)) }),
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              scheme == "https" || scheme == "http" && isNear(host) else { return nil }
+              scheme == "https" || scheme == "http" && isPlain(host) else { return nil }
         guard parts.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
         (parts.scheme, parts.host) = (scheme, host)
+        if asTyped { return parts.url }
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         if parts.path.isEmpty { parts.path = "/v1" }
         return parts.url
