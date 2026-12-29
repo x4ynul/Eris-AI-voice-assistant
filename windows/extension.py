@@ -326,7 +326,9 @@ class Extension:
 
     def _bring_connection(self, one):
         name, is_program = _line(one, "name", 40, needed=True), "program" in one.json
-        who, id = f"The connection “{name}”", f"{self.id}-{skill.id_for(name)}"
+        who, id = f"The connection “{name}”", f"{self.id}-{skill.id_for(name)}"[:64]
+        if not re.fullmatch(r"[a-z0-9\-]+", id):
+            raise Problem(f"{who} needs a name with plain letters and digits.")
         if is_program == ("address" in one.json):
             raise Problem(f"{who} needs a “program” or an “address”.")
         one.only("name", "keyName", "key", *(("program", "arguments", "folder", "network") if is_program else ("address",)))
@@ -350,6 +352,8 @@ class Extension:
             raise Problem(f"“keyName” in {one.name} isn't right.")
         if key := _line(one, "key", 200):
             self.keys[id] = key
+            if is_program and not new.key_name:
+                raise Problem(f"{who} needs a “keyName”: the variable in which the program gets its key.")
         if any(other.id == id for other in self.connections):
             raise Problem("Two of its connections have the same name.")
         self.connections.append(new)

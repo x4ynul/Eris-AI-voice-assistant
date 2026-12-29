@@ -916,6 +916,49 @@
       }
      ]
     }
+   },
+   {
+    "says": "plain letters and digits",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}"
+      },
+      {
+       "name": "東京",
+       "address": "https://api.example.com/mcp",
+       "key": "a token"
+      }
+     ]
+    }
+   },
+   {
+    "says": "needs a “keyName”",
+    "set": {
+     "connections": [
+      {
+       "name": "Notes server",
+       "program": "python3",
+       "arguments": [
+        "{{extension}}/server.py",
+        "{{notes}}"
+       ],
+       "folder": "{{notes}}",
+       "key": "a token"
+      },
+      {
+       "name": "Notes online",
+       "address": "https://api.example.com/mcp",
+       "key": "a token"
+      }
+     ]
+    }
    }
   ],
   "names": {

@@ -36,7 +36,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Sentinel | `Guard`, `Permission`, `Privacy`, `Activity` | `guard.py`, `box.py`, `permissions.py`, `privacy.py`, `activity.py` |
 | Chronos | `Chronos` (the store), `Workspaces`, `Places`, `Timeline`, `Kept`, `EventList`, `Versions`, `Summary`, `Resume`, `TakeBack`, `Talks`, and undo in `Activity` | `chronos.py`, `workspaces.py`, `places.py`, `timeline.py`, `kept.py`, `eventlist.py`, `versions.py`, `summary.py`, `resume.py`, `takeback.py`, `talks.py`, and undo in `activity.py` |
 | Vision | `Look`, `Reading` (the sentences, and what counts as an error), `InFront`, `Selected` (and the clipboard), `Fault` (and the mark on the screen), `FileIndex`, `Find`, `Reader` (files) | `look.py`, `reading.py`, `infront.py`, `selected.py`, `fault.py`, `mark.py`, `fileindex.py`, `find.py`, `reader.py` |
-| Connect | `Diary` (calendar and email, read only) | `diary.py` (Outlook) |
+| Connect | `Diary` (calendar and email, read only), `Extension` (the form), `Extensions` (what is installed), `ExtensionsCard` | `diary.py` (Outlook), `extension.py`, `extensions.py`, `extensionscard.py` |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py` |
 | Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
 
@@ -51,6 +51,7 @@ Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The mo
 | Skills with their last 20 versions, and work that is not finished (SQLite) | `~/Library/Application Support/Eris/forge.db` | `%LOCALAPPDATA%\Eris\forge.db` |
 | Workspaces (50), decisions and bookmarks (500 each) (SQLite) | `~/Library/Application Support/Eris/chronos.db` | `%LOCALAPPDATA%\Eris\chronos.db` |
 | Names, dates and words of the files in folders the user chose (SQLite, 20,000 files), off until then | `~/Library/Application Support/Eris/files.db` | `%LOCALAPPDATA%\Eris\files.db` |
+| Files of the extensions, and what the user filled in for them | `~/Library/Application Support/Eris/extensions` | `%LOCALAPPDATA%\Eris\extensions` |
 | Notes up to 1.2.4 (Markdown), only read once | `~/Eris/memory` | `Eris\memory` in the home folder |
 | Conversations (200), activity (300), usage (7 days), log (400 KB) | `~/Library/Application Support/Eris` | `%LOCALAPPDATA%\Eris` |
 | Key of the user's own AI service | Login keychain, `app.eris.ai-key` | `settings.json`, sealed with DPAPI |
@@ -98,3 +99,5 @@ All of it is plain text that only the user's account can reach. Only private not
 28. **Undo never overwrites newer work** (phase 5). Eris notes the size and the time of a file as it left it, not what it says. If that has changed since, the file stays as it is and is named.
 29. **Git is only read** (phase 5). A folder from a stranger can carry settings that start programs, so Eris runs Git without them, without the network and with a limit on time and output. An earlier version is written as a new file beside the present one.
 30. **Workspaces keep no window titles** (phase 5). A title says what someone works on. The place and the size are enough to put a window back.
+31. **An extension is data, and has to name what it uses** (phase 7). It can bring skills and connections, never code that runs inside Eris. What it uses and doesn't name is refused, and so is what it names and doesn't use, so the list the user sees is neither short nor padded. The one OK approves each skill and connection through the approval these have anyway. Nothing is unpacked before all names have been checked: the files are read into memory first.
+32. **No store** (phase 7). The reviewed extensions come along with Eris, in `extensions/`. A list that Eris would load from the internet could change after the review.

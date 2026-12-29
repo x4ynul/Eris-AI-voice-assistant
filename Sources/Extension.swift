@@ -215,7 +215,8 @@ struct Extension {
             let name = try line(one, "name", 40, needed: true), who = "The connection “\(name)”", isProgram = one.has("program")
             guard isProgram != one.has("address") else { throw Problem(text: "\(who) needs a “program” or an “address”.") }
             try one.only(["name", "keyName", "key"] + (isProgram ? ["program", "arguments", "folder", "network"] : ["address"]))
-            let id = "\(id)-\(Skill.id(for: name))"
+            let id = String("\(id)-\(Skill.id(for: name))".prefix(64))
+            guard id.wholeMatch(of: #/[a-z0-9\-]+/#) != nil else { throw Problem(text: "\(who) needs a name with plain letters and digits.") }
             var connection: Connection
             if isProgram {
                 let program = try line(one, "program", 60, needed: true), arguments = try one.texts("arguments", 30, 1000), folder = try line(one, "folder", 400)
@@ -234,7 +235,9 @@ struct Extension {
             connection.keyName = try line(one, "keyName", 60)
             guard connection.keyName.isEmpty || connection.keyName.wholeMatch(of: #/[A-Za-z][A-Za-z0-9_\-]*/#) != nil else { throw Problem(text: "“keyName” in \(one.name) isn't right.") }
             connection.extension = self.id
-            if let key = Optional(try line(one, "key", 200)), !key.isEmpty { keys[id] = key }
+            let key = try line(one, "key", 200)
+            if !key.isEmpty { keys[id] = key }
+            if isProgram, !key.isEmpty, connection.keyName.isEmpty { throw Problem(text: "\(who) needs a “keyName”: the variable in which the program gets its key.") }
             if connections.contains(where: { $0.id == id }) { throw Problem(text: "Two of its connections have the same name.") }
             connections.append(connection)
         }
