@@ -47,8 +47,8 @@ export PATH="$place/bin:$PATH"
 # The voice files are large, so the installer only finds that they are there. In place of the voice package, "broken" is looked for.
 mkdir -p "$data/voice"
 touch "$data/voice/kokoro-v1.0.onnx" "$data/voice/voices-v1.0.bin"
-sed 's|"$voice/.venv/bin/python" -I -c .import kokoro_onnx.|[ -e "$voice/.venv/bin/python" -a ! -e "$voice/.venv/broken" ]|' install.sh > "$place/empty/install.sh"
-grep -q venv/broken "$place/empty/install.sh"
+sed -E 's|"(\$[a-z_]+)(/.venv)?/bin/python" -I -c .import kokoro_onnx.|[ -e "\1\2/bin/python" -a ! -e "\1\2/broken" ]|' install.sh > "$place/empty/install.sh"
+if grep -q "import kokoro_onnx" "$place/empty/install.sh"; then echo "install: the test no longer fits install.sh"; exit 1; fi
 
 release() { # VERSION: a new one on the pretend GitHub. The self-check of the real app is run once below, not every time.
   local new="$place/make/Eris.app"
