@@ -1,0 +1,40 @@
+{
+  "team": {
+    "look": [
+      ["Have a team look into heat pumps", "heat pumps"],
+      ["Eris, have a team look into the best way to learn Danish.", "the best way to learn Danish"],
+      ["please get a team to research electric cargo bikes", "electric cargo bikes"],
+      ["use a team of three to find out about the Manhattan Project", "the Manhattan Project"],
+      ["ask your team to investigate why bees are dying", "why bees are dying"],
+      ["have a team look into it", ""]
+    ],
+    "project": [
+      ["Have a team review the podcast project", "podcast"],
+      ["Eris, let a team go through my garden planner project", "garden planner"]
+    ],
+    "folder": [
+      ["have a team review the folder ~/Projects/podcast", "~/Projects/podcast"],
+      ["have a team check my website folder", "website"],
+      ["get a team to look through ~/Code/site", "~/Code/site"]
+    ],
+    "other": [
+      "have the team look into heat pumps",
+      "I have a team look into heat pumps every year",
+      "how do I have a team review the podcast project?",
+      "have a team meeting tomorrow",
+      "have a team lunch at noon",
+      "remind me to have a team look into the roof",
+      "look into team building",
+      "who is on my team?",
+      "have a team check the weather",
+      "have a team review my essay",
+      "let the team know that I'm late",
+      "get a team photo",
+      "have my team review the podcast project",
+      "deep dive into heat pumps",
+      "write that a team should look into heat pumps"
+    ],
+    "inside": ["~/Projects/podcast/a.py", "~/Projects/podcast/src/b c.md", "~/projects/Podcast/a.py"],
+    "outside": ["~/Projects/podcast2/a.py", "~/Projects/podcast/../other/a.py", "~/Projects/podcast/.env", "~/Projects/podcast/.git/config", "~/Projects/podcast/keys/id_rsa", "~/.ssh/config", "~/Documents/a.txt", "a.py", ""]
+  }
+}

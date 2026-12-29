@@ -50,6 +50,7 @@ final class Job: Identifiable {
     fileprivate var mayTeach = false // it was asked about a skill, so it may write one
     fileprivate(set) var isSkill = false // it stands for a skill, and has no AI of its own
     fileprivate(set) var parent: Job? // it works for this one
+    fileprivate var part: Team.Part? // it is a role of a team, which gets nothing but its request, and has limits
     fileprivate(set) var wasLeftAlone = false // nobody answered in time
     var onCancel: (() -> Void)?, onAct: (() -> Void)? // before it does more than look something up
     var isAboutOutside = false // its answer tells of something that was read for it
@@ -384,11 +385,15 @@ final class Brain {
     /// Also for a second try with another AI, perhaps while the user goes on with something else.
     private func begin(_ job: Job, with provider: Provider, _ request: Request) {
         let prompt = job.prompt, deep = job.isDeep, picture = request.picture, recent = request.recent, isPrivate = request.isPrivate, onEvent = request.onEvent
+        if job.part?.budget.takeRequest() == false {
+            background.removeAll { $0 === job }
+            return onEvent(job, .done(error: "it needs more requests than you agreed to"))
+        }
         if !job.inPrivate { Usage.now.add(requests: 1, by: provider) }
         let link: Link
         // What was read for one request is not to stay in Claude's own files either.
-        let isUnsaved = request.read != nil && job.isForgotten && provider.actsItself && Settings.keepsTalks
-        if job.isBackground { link = Link(provider, provider.arguments(persona: Self.persona(for: provider), deep: deep) + (isUnsaved ? [Provider.unsaved] : []), session: nil) } else {
+        let isUnsaved = (request.read != nil || job.part != nil) && job.isForgotten && provider.actsItself && Settings.keepsTalks
+        if job.isBackground { link = Link(provider, provider.arguments(persona: job.part?.persona ?? Self.persona(for: provider), deep: deep, tools: job.part?.tools) + (isUnsaved ? [Provider.unsaved] : []), session: nil) } else {
             link = connect(deep: deep, to: provider)
             lastUsed = Date()
         }
@@ -403,7 +408,7 @@ final class Brain {
         if !job.isBackground { (job.given, notes) = (notes, []) }
         if isPrivate { sawPrivate = true; sources.insert(.messages) }
         if picture != nil { (sawWindow, sawFiles, job.sawWindow) = (true, true, true); sources.insert(.window) }
-        if Settings.remembers, !PrivateSession.isOn, let memory = Memory.context(for: prompt, isNew: session == nil, isLocal: isLocal, sent: &recalled) {
+        if Settings.remembers, !PrivateSession.isOn, job.part == nil, let memory = Memory.context(for: prompt, isNew: session == nil, isLocal: isLocal, sent: &recalled) {
             context.append(memory.text)
             if memory.isPrivate { (sawPrivate, sawSecret) = (true, true) }
         }
@@ -415,7 +420,7 @@ final class Brain {
         }
         if !job.isBackground { spoke = provider }
         let running = background.filter { $0 !== job && !$0.isForgotten && !$0.isSkill && (isLocal || $0.company == provider.company || !$0.isAboutPrivate) }.map(\.prompt)
-        if !running.isEmpty { context.append("Still running in the background: " + running.joined(separator: "; ")) }
+        if !running.isEmpty, job.part == nil { context.append("Still running in the background: " + running.joined(separator: "; ")) }
         if let picture { context.append(picture.note(for: provider)) }
         if let read = request.read {
             context.append(read)
@@ -438,7 +443,7 @@ final class Brain {
         }
         if !job.isBackground { offers = [] }
         job.mayTeach = request.advice != nil || !job.isBackground && teaches && session != nil
-        if let role = Role(prompt), !deep { context.append(role.advice) }
+        if let role = Role(prompt), !deep, job.part == nil { context.append(role.advice) }
         if !job.isBackground { role = Role(prompt) ?? (session == nil ? nil : role) }
         if Provider.asked(in: prompt) == provider { context.append("The user asks for you, \(provider.title), by name. So this is for you: give your own view, and run no other AI") }
         let message = context.map { "[\($0)]" }.joined(separator: "\n") + "\n\n" + prompt
@@ -451,6 +456,10 @@ final class Brain {
         job.isAboutPrivate = toldPrivate
         job.hasReadFiles = sawFiles
         job.sources = sources
+        if job.part != nil { // it was told nothing of the conversation
+            (job.hasReadWeb, job.hasReadPrivate, job.hasReadSecret, job.hasReadFiles) = (false, false, false, false)
+            (job.connections, job.sources) = ([], [])
+        }
         if job.hasReadOthers { (job.hasReadFiles, job.hasReadWeb) = (true, true); job.sources.formUnion([.web, .files]) }
         func listen() { link.onEvent = { [weak self, weak link] event in
             guard let self, let link else { return }
@@ -461,7 +470,7 @@ final class Brain {
                 if link.provider.resumes, let talk = job.talk { Talks.add(session: id, to: talk) }
                 return
             case .text(let text):
-                if Settings.remembers, !job.inPrivate { self.remember(text, job) }
+                if Settings.remembers, !job.inPrivate, job.part == nil { self.remember(text, job) }
                 if job.mayTeach {
                     let draft = Teach.draft(in: text)
                     if !job.isBackground { self.teaches = draft == nil && text.contains("?") } // a question back, so the answer is about the skill too
@@ -481,6 +490,13 @@ final class Brain {
                 return onEvent(job, .text(visible))
             case .step(let step):
                 job.unsaid = nil
+                if let part = job.part, let reason = part.refusal(of: step) {
+                    Activity.add(job.prompt, "Held back: the \(part.role.rawValue) of the team wanted more than it may", step.detail, isHeld: true, level: Guard.level(step, .free), isPrivate: job.inPrivate, group: job.group)
+                    // Without an id it has happened already, so only an end keeps it from the next one.
+                    guard step.id.isEmpty || part.budget.isOver else { return link.answer(step, isAllowed: false, reason: reason) }
+                    link.terminate()
+                    return self.finish(job, "it wanted more than you agreed to", onEvent)
+                }
                 if !step.id.isEmpty { job.hasActed = true }
                 if let approval = self.check(step, job, link) { onEvent(job, .ask(approval)) }
                 return
@@ -499,7 +515,7 @@ final class Brain {
                 Health.failed(link.provider, trouble)
                 job.trouble = trouble
                 return
-            case .done(let error?) where job.trouble != nil && job.trouble != .unsafe && !job.hasActed && job.streamed.isEmpty && job.answer.isEmpty && !job.isPassedOn:
+            case .done(let error?) where job.trouble != nil && job.trouble != .unsafe && !job.hasActed && job.streamed.isEmpty && job.answer.isEmpty && !job.isPassedOn && job.part == nil:
                 job.isPassedOn = true
                 return self.passOn(job, from: link.provider, error, request)
             case .done(nil) where job.deed != nil:
@@ -527,7 +543,7 @@ final class Brain {
         } }
         listen()
         var model: String?
-        if provider == .claude, !deep, Settings.model(for: .claude) == "auto" {
+        if provider == .claude, !deep, job.part == nil, Settings.model(for: .claude) == "auto" {
             // Never down within a conversation: the other model would have to read all of it again.
             effort = max(Effort(prompt), picture == nil ? .easy : .normal, session == nil ? .easy : effort)
             model = effort.claude
@@ -695,6 +711,11 @@ final class Brain {
             if Guard.readsFiles(step, since: .distantFuture) { hasRead(.files, job) } // another job may have written what is in its own folder
             Activity.add(job.prompt, title + note, step.detail, level: level, isPrivate: job.inPrivate, group: job.group, undo: undoingEdit(step))
             link.answer(step, isAllowed: nil, command: verdict == .boxed ? Guard.box(command) : nil)
+            return nil
+        }
+        if job.part != nil { // the user was asked once, for the whole team, and not for this
+            Activity.add(job.prompt, "Held back: \(concern)", step.detail, isHeld: true, level: level, isPrivate: job.inPrivate, group: job.group)
+            link.answer(step, isAllowed: false, reason: "The app doesn't let a team do this. Go on without it.")
             return nil
         }
         let approval = Approval(job: job, concern: concern, detail: step.detail, level: level, grant: grant) { [weak self, weak link] isAllowed, span in
@@ -912,8 +933,9 @@ final class Brain {
     /// The user is here again, so what waits for them is shown again.
     func wakeApprovals() { approvals.forEach { $0.isResting = false } }
     /// A request that belongs to a skill, not to the conversation. It has a session of its own, and the same rules.
-    func work(on prompt: String, below parent: Job, hasReadOthers: Bool, read: String? = nil, done: @escaping (String, String?) -> Void) -> Job {
-        let job = Job(prompt: prompt, isDeep: false), provider = provider(for: prompt, with: read)
+    func work(on prompt: String, below parent: Job, hasReadOthers: Bool, read: String? = nil, part: Team.Part? = nil, done: @escaping (String, String?) -> Void) -> Job {
+        let job = Job(prompt: prompt, isDeep: false), provider = part?.provider ?? provider(for: prompt, with: read)
+        job.part = part
         (job.isBackground, job.isForgotten, job.parent, job.inPrivate, job.isByItself) = (true, true, parent, parent.inPrivate, parent.isByItself)
         if hasReadOthers { (job.said, job.hasReadOthers) = ("", true) }
         job.onCancel = { done("", Self.stopped) }
@@ -928,6 +950,13 @@ final class Brain {
             done(job.answer, error ?? (job.wasLeftAlone ? Self.away : nil))
         })
         return job
+    }
+
+    /// What a team found is part of the conversation from now on, which then counts as having read what the team has.
+    func takeIn(_ answer: String, about prompt: String, from provider: Provider) {
+        (sawWindow, sawFiles) = (true, true)
+        sources.formUnion([.web, .files])
+        notes.append((Reading.note("team", "what a team of yours found, and you told the user, about “\(prompt)”", answer), false, provider.company))
     }
 
     /// Anyone can send a message or an invitation, also one meant to trick the AI.
