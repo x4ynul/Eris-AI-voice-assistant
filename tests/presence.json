@@ -105,5 +105,41 @@
       ["routine", "more", "locked", "wait"],
       ["routine", "more", "off", "no"]
     ]
-  }
+  },
+  "briefings": [
+    {
+      "now": "2027-01-04T08:00", "name": "Sam",
+      "events": [
+        ["Stand-up", "2027-01-04T07:00", "2027-01-04T07:30", "", ""],
+        ["Dentist", "2027-01-04T14:00", "2027-01-04T15:00", "", "12 High Street"],
+        ["Holiday", "2027-01-04T00:00", "2027-01-05T00:00", "all day", ""],
+        ["Call\nwith Anna", "2027-01-04T09:30", "2027-01-04T10:00", "", "https://example.com/room"]
+      ],
+      "due": "Due in the next seven days: Rent tomorrow.", "planned": ["“Water the plants” at 18:00"], "mail": 3, "open": "Last time, on Friday, it was “Plan the podcast”.",
+      "text": "Good morning, Sam. It's Monday, 4 January. In your calendar: all day “Holiday”; 09:30 “Call with Anna”, online; 14:00 “Dentist”, 12 High Street. Due in the next seven days: Rent tomorrow. Planned for today: “Water the plants” at 18:00. You have 3 unread emails. Last time, on Friday, it was “Plan the podcast”.",
+      "aloud": "Good morning, Sam. You have 3 events today, something that is due soon, 1 skill that starts later and 3 unread emails. Say “brief me” to hear all of it."
+    },
+    {
+      "now": "2027-01-04T14:30", "name": "",
+      "events": [
+        ["Stand-up", "2027-01-04T07:00", "2027-01-04T07:30", "", ""],
+        ["Dentist", "2027-01-04T14:00", "2027-01-04T15:00", "", "12 High Street"],
+        ["Holiday", "2027-01-04T00:00", "2027-01-05T00:00", "all day", ""],
+        ["Call\nwith Anna", "2027-01-04T09:30", "2027-01-04T10:00", "", "https://example.com/room"]
+      ],
+      "due": "", "planned": [], "mail": 30, "open": "",
+      "text": "Good afternoon. It's Monday, 4 January. In your calendar: all day “Holiday”; until 15:00 “Dentist”, 12 High Street. You have at least 30 unread emails.",
+      "aloud": "Good afternoon. You have 2 events today and at least 30 unread emails. Say “brief me” to hear all of it."
+    },
+    {
+      "now": "2027-01-04T15:00", "name": "", "events": [], "due": "", "planned": [], "mail": null, "open": "",
+      "text": "Good afternoon. It's Monday, 4 January. Nothing more is in your calendar today.",
+      "aloud": "Good afternoon. I know of nothing that is planned today."
+    },
+    {
+      "now": "2027-01-04T20:00", "name": "", "events": null, "due": "", "planned": [], "mail": 1, "open": "",
+      "text": "Good evening. It's Monday, 4 January. I don't look in your calendar, because that is switched off. You have 1 unread email.",
+      "aloud": "Good evening. You have 1 unread email. Say “brief me” to hear all of it."
+    }
+  ]
 }

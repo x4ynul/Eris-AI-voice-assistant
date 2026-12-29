@@ -41,6 +41,9 @@ struct MomentsSettings: View {
     @AppStorage("quietFrom") private var from = ""
     @AppStorage("quietTo") private var to = ""
     @AppStorage("readCalendar") private var readsCalendar = false
+    @AppStorage("briefMorning") private var briefs = false
+    @AppStorage("briefMail") private var countsMail = false
+    @AppStorage("readMail") private var readsMail = false
     private var hasQuiet: Bool { !from.isEmpty || !to.isEmpty }
 
     var body: some View {
@@ -53,6 +56,14 @@ struct MomentsSettings: View {
         case .important: note("At most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked.")
         case .more: note("Also suggestions. At most one thing in half an hour, and never aloud in a call, in quiet hours, in silent mode, in a private session or while the screen is locked.")
         }
+        if level != .off {
+            row("Briefing in the morning") { Toggle("Briefing in the morning", isOn: $briefs) }
+            if briefs { note("Once, when you first use Eris in a day. Aloud it only says how much there is.") }
+        }
+        if readsMail {
+            row("Count email in a briefing") { Toggle("Count email in a briefing", isOn: $countsMail) }
+            note("Only how many are unread. Say “brief me” for a briefing at any time.")
+        } else { note("Say “brief me” for your events, what is due and what was left open.") }
         row("Quiet hours") { Toggle("Quiet hours", isOn: Binding { hasQuiet } set: { (from, to) = $0 ? ("22:00", "07:00") : ("", "") }) }
         if hasQuiet {
             row("From, to") {

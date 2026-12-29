@@ -26,7 +26,7 @@ enum Resume {
                 if !yes.contains(WakeWord.remainder(of: first.text)) {
                     if left == 0 { return nil }
                     left -= 1
-                    if !Teach.isTaken(words) { return talk }
+                    if !Teach.isTaken(words), Moments.wish(in: first.text) == nil { return talk }
                 }
                 talk.entries.removeFirst()
             }

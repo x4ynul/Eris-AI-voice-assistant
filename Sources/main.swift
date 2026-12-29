@@ -545,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         let text = wasCalled ? WakeWord.corrected(transcript) : transcript
+        if !text.isEmpty { used() }
         Diagnostics.reached("transcript")
         if WakeWord.isAll(of: text) || text.isEmpty && wasCalled && !wasInterrupted, brain.asking == nil, !isSilent {
             answerCall()
@@ -587,6 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
+        used()
         return silent(text) || privately(text) || halt(text) || refused(text) || takeBack(text) || skill(text, typed: true) || moments(text) || connections(text, typed: true) || lookBack(text, typed: true) || files(text, typed: true) || quick(text, typed: true) || inFront(text, typed: true) || touch(text, typed: true) || look(text, typed: true) || ask(text, typed: true)
     }
 
@@ -997,10 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if Resume.isToContinue(text) { return false }
         }
         let topic = talk.flatMap { Resume.topic($0) }, project = Resume.project(Timeline.events(project: nil, from: Date() - 30 * 86400, to: .distantFuture))
-        let tasks = state.tasks.compactMap { job in
-            Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)]))
-        }
-        var said = Resume.text(topic, isHere: isHere, project: project, tasks: tasks, waiting: brain.approvals.count)
+        var said = Resume.text(topic, isHere: isHere, project: project, tasks: openTasks, waiting: brain.approvals.count)
         let workspace = Resume.workspace(for: topic.map { $0.isPrivate ? "" : $0.project }.flatMap { $0.isEmpty ? nil : $0 } ?? project?.project ?? "")
         var offer: Question?
         if brain.approvals.isEmpty { // else a yes would be for those
@@ -1015,6 +1014,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         _ = answer(text, said)
         if let offer { wait(for: offer, typed: typed) }
         return true
+    }
+    private var openTasks: [Resume.Topic] {
+        state.tasks.compactMap { job in Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)])) }
     }
     private func wait(for offer: Question, typed: Bool) {
         question = (offer, Date())
@@ -1459,7 +1461,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             chose(wish[0] == "stop" ? .stop : .notNow, for: last)
             return answer(text, wish[0] == "stop" ? "All right, I won't. You can switch it on again in the settings." : "All right, not today.")
         }
-        return Moments.reply(to: wish).map { answer(text, $0) } ?? false
+        return wish == ["brief"] ? brief(text) : Moments.reply(to: wish).map { answer(text, $0) } ?? false
+    }
+
+    /// The first use of a day, once what the user said has been dealt with.
+    private func used() {
+        DispatchQueue.main.async { [weak self] in
+            if Moments.wantsBriefing() { _ = self?.brief(nil) }
+        }
+    }
+    /// "Brief me", or by itself without a text.
+    private func brief(_ text: String?) -> Bool {
+        let now = Date(), today = Calendar.current.startOfDay(for: now)
+        Settings.store.set(Moments.day(now), forKey: "briefedOn")
+        if let text {
+            fallSilent()
+            show(.thinking, text)
+        }
+        let current = looking, talk = Resume.last(Talks.all.filter { $0.updated < today && $0.updated > today - 7 * 86400 })
+        let open = [talk == nil, state.tasks.isEmpty, brain.approvals.isEmpty].contains(false) ? Resume.text(talk.flatMap { Resume.topic($0) }, isHere: false, project: nil, tasks: openTasks, waiting: brain.approvals.count) : ""
+        let due = Settings.remembers ? Deadlines.text("soon") : "", planned = Moments.planned(now)
+        Moments.gather(now, isAsked: text != nil) { [weak self] events, closed, mail in
+            guard let self, text == nil || self.looking == current else { return } // stopped, or something else was asked
+            let said = Moments.briefing(now, name: Settings.userName, events: events, closed: closed, due: due.hasPrefix("Due") ? due : "", planned: planned, mail: mail, open: open)
+            if events != nil || mail != nil { Activity.add(text ?? "The briefing of the day", events == nil ? "Counted your unread email" : "Looked in your calendar", "", level: .personal) }
+            if let text { _ = self.replied(text, .init(text: said.text, isPrivate: true, isOutside: true), typed: true) }
+            else { self.remark(.init(.briefing, said.text, aloud: said.aloud, until: now + 7200, isPrivate: true)) }
+        }
+        return true
     }
 
     private func report(_ problem: String) {
@@ -1626,6 +1655,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--self-check") {
         try placesCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try workspaceCheck(CommandLine.arguments[i + 1] + "/chronos.json")
         try momentsCheck(CommandLine.arguments[i + 1] + "/presence.json")
+        try briefingCheck(CommandLine.arguments[i + 1] + "/presence.json")
         try skillCheck(CommandLine.arguments[i + 1] + "/skills.json")
         try readingCheck(CommandLine.arguments[i + 1] + "/vision.json")
         selectedCheck()

@@ -42,7 +42,7 @@ enum Settings {
         "wakeWord": false, "interrupt": true, "heardAs": "", "heardFor": "",
         "orbSize": 0.75, "orbColor": "", "orbX": 0.5, "orbY": 0.3,
         "remember": true, "saveTalks": true, "keepDays": 0, "excludedApps": [String: String](), "indexedFolders": [String](), "readCalendar": false, "readMail": false, "findUpdates": true, "suggestSkills": true, "remindDeadlines": false,
-        "proactive": Moments.Level.off.rawValue, "quietFrom": "", "quietTo": "", "mutedKinds": [String](), "notNow": [String: String](), "showChat": true, "showSettings": false,
+        "proactive": Moments.Level.off.rawValue, "quietFrom": "", "quietTo": "", "mutedKinds": [String](), "notNow": [String: String](), "briefMorning": false, "briefMail": false, "briefedOn": "", "showChat": true, "showSettings": false,
         "silentMode": false, "silentPhrase": "", "silentX": 1.0, "silentY": 0.6,
     ]
     static let store: UserDefaults = {

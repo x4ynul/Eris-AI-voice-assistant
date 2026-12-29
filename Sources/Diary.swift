@@ -163,6 +163,11 @@ enum Lookup: Equatable {
             return Message(id: parts[0].trimmingCharacters(in: .whitespacesAndNewlines), date: date, isRead: parts[2] == "true", sender: parts[3], subject: parts[4])
         }
     }
+    /// How many of the latest 30 of each inbox are unread, or nil if Mail can't be read. Slow.
+    static func unread() -> Int? {
+        let part = UUID().uuidString, end = UUID().uuidString, result = script(lister, ["30", part, end])
+        return result.isError ? nil : parse(result.text, part, end).count(where: { !$0.isRead })
+    }
     private static func list(_ count: Int, _ words: String?) -> String {
         let part = UUID().uuidString, end = UUID().uuidString, result = script(lister, ["\(count)", part, end])
         return result.isError ? result.text : list(parse(result.text, part, end), words, count)
