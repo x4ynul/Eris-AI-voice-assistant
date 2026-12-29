@@ -23,8 +23,8 @@ def problem(phrase):
 
 def is_taken(words):
     """Whether it means something without any skill."""
-    import reading, resume  # they need this one
-    return bool(wakeword.halt(words) or wakeword.wants_silence(words) is not None or privacy.wants_session(words) is not None or quick.commands_in(words) or takeback.is_meant(words) or resume.is_meant(words) or timeline.wish(words) or workspaces.wish(words) or reading.wish(words) or wakeword.is_all(words))
+    import pronunciation, reading, resume  # they need this one
+    return bool(wakeword.halt(words) or wakeword.wants_silence(words) is not None or privacy.wants_session(words) is not None or quick.commands_in(words) or takeback.is_meant(words) or resume.is_meant(words) or timeline.wish(words) or workspaces.wish(words) or reading.wish(words) or pronunciation.wish(words) or wakeword.is_all(words))
 
 
 def clash(one, replacing=None):

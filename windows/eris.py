@@ -3,7 +3,7 @@ import os, random, re, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 from unittest import mock
 import brain as thinking
-import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
+import activity, box, brainview, chronos, codex, compare, connections, diary, elements, extensions, fault, fileindex, files, find, forge, guard, health, holdkey, infront, kept, log, look, mark, memory, permissions, places, portable, privacy, pronunciation, quick, reader, reading, recall, resume, routing, selected, service, settings, skill, summary, takeback, talks, teach, timeline, touch, triggers, updates, usage, use, versions, voices, wakeword, worker, workspaces
 from brain import Brain
 from holdkey import HoldGesture, HoldKey, StopKey
 from talks import Entry
@@ -155,7 +155,7 @@ def self_check():
         win.check()
         worker.check()  # its rules know only Windows paths
     import listener, speaker
-    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker):
+    for part in (activity, box, holdkey, voices, privacy, codex, log, quick, look, diary, usage, updates, talks, listener, speaker, pronunciation):
         part.check()
     print("self-check passed")
 
@@ -612,7 +612,9 @@ def main():
             return True
 
         def _connections(self, words, typed=False):
-            """"What can Notion do?", "disconnect Notion"."""
+            """"What can Notion do?", "disconnect Notion". And "say Nguyen as Win"."""
+            if said := pronunciation.reply(words):
+                return self._replied(words, timeline.Reply(said), typed)
             found = use.reply(words)
             return bool(found) and self._replied(words, timeline.Reply(found[0], is_outside=found[1]), typed)
 
@@ -1829,6 +1831,7 @@ if __name__ == "__main__":
             connections.check_shared(shared)
             use.check_shared(shared / "connect.json")
             extensions.check_shared(shared / "connect.json")
+            pronunciation.check_shared(shared / "presence.json")
             if sys.platform == "win32":  # its rules know only Windows paths
                 for mode in settings.MODES:  # none of them may be less careful
                     settings._values["mode"] = mode

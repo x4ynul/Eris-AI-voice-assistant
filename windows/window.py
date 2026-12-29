@@ -536,7 +536,8 @@ class SettingsPanel(Glass):
         explained = power.note(settings.mode()["note"])
         voice.column.addWidget(VoicePicker(app))
         voice.slider("Pace", "pace", 0.8, 1.3, 0.05, "{:.2f}×".format, app.preview_voice)
-        return self._page(names, power, voice)
+        from pronunciationcard import PronunciationCard  # it needs this module
+        return self._page(names, power, voice, PronunciationCard())
 
     def _read_login(self):
         self.login.blockSignals(True)

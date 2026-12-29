@@ -3,7 +3,7 @@ import hashlib, json, os, queue, re, struct, subprocess, threading, time
 from collections import deque
 from pathlib import Path
 import numpy as np
-import log, privacy, settings, voices
+import log, privacy, pronunciation, settings, voices
 from provider import HIDDEN
 
 RATE, BLOCK = 24000, 1200
@@ -56,6 +56,7 @@ class Speaker:
     def say(self, text, is_kept=False):
         """is_kept is for short words said often. Their sound is kept on disk, so they come at once, even while the voice is still loading."""
         was_speaking, self.is_speaking = self.is_speaking, True
+        text = pronunciation.applied(text)  # the microphone hears it as it sounds
         self.saying += " " + text
         self._utterances += 1
         if not was_speaking:
@@ -227,7 +228,7 @@ class Speaker:
 def check():
     """The voice waits until it is needed. It is not started here."""
     from unittest import mock
-    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": True}.get):
+    with mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", {"onboarded": True, "pronunciations": {}}.get):
         speaker = Speaker(lambda work: None)
         assert not start.called, "the voice starts before anyone talks"
         speaker.say("Hello.")
@@ -236,7 +237,7 @@ def check():
         Speaker(lambda work: None)
         assert start.called, "the first hello comes late"
     import tempfile, types
-    values = {"onboarded": True, "silentMode": False, "pace": 1.0}
+    values = {"onboarded": True, "silentMode": False, "pace": 1.0, "pronunciations": {"Nguyen": "Win"}}
     with tempfile.TemporaryDirectory() as place, mock.patch.object(Speaker, "_start_voice") as start, mock.patch.object(settings, "get", values.get), \
             mock.patch.object(settings, "folder", Path(place)), mock.patch.object(voices, "chosen", lambda: "bf_lily"):
         speaker, sent, played = Speaker(lambda work: None), [], []
@@ -250,5 +251,9 @@ def check():
         speaker.say("Yes?", is_kept=True)  # now it comes from the disk
         assert not sent and speaker._utterances == 0 and len(speaker._chunks[0]) == 3000 and speaker.is_answering
         speaker._stream = None
+        speaker.stop()
+        sent.clear()
+        speaker.say("Yes, Nguyen?")
+        assert sent[0]["text"] == "Yes, Win?" and speaker.saying == " Yes, Win?"
         speaker.stop()
         assert not speaker.is_answering and not _is_sound(np.zeros(3000)) and not _is_sound(np.full(3000, np.nan)) and not _is_sound(np.full(3000, 9.0))
