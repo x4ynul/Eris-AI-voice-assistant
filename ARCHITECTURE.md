@@ -1,6 +1,6 @@
 # Architecture
 
-How Eris is built today (1.10.0). What is planned is in [ROADMAP.md](ROADMAP.md).
+How Eris is built today (1.11.0). What is planned is in [ROADMAP.md](ROADMAP.md).
 
 ## Processes
 
@@ -39,7 +39,7 @@ The specification names nine modules. They are logical parts of one app, not ser
 | Connect | `Diary` (calendar and email, read only), `Connections` (what the user connected, keys, health), `Mcp` (the protocol), `Use` (tools in a conversation), `ConnectionsPage`, `Extension` (the form), `Extensions` (what is installed), `ExtensionsCard` | `diary.py` (Outlook), `connections.py`, `mcp.py`, `use.py`, `connectionspage.py`, `extension.py`, `extensions.py`, `extensionscard.py` |
 | Presence | `Moments` (the only place that decides whether Eris may say something unasked: aloud, on the screen, later or not at all), `Briefing`, `Ahead` (before an event, routines), `MomentsView` | `moments.py`, `briefing.py`, `ahead.py` |
 | Voice | `Listener`, `Speaker`, `HoldKey`, `StopKey`, `Silent`, `Microphones`, `Languages`, `Pronunciation`, `Manner` | `listener.py`, `wakeword.py`, `speaker.py`, `audio.py`, `holdkey.py`, `silent.py`, `microphones.py`, `pronunciation.py`, `manner.py` |
-| Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText` | `window.py`, `orb*.py`, `panels.py`, `style.py` |
+| Interface | `CommandCentre`, `Orb*`, `Onboarding`, `SettingsPanel`, `Style`, `FlowingText`, `Overview`, `Projects`, `Wave`, `Suited` (what suits this computer), `MicrophoneTest`, `Helping` (tour and check-up), `Palette`, `Reach` (shortcut and notifications) | `window.py`, `orb*.py`, `panels.py`, `style.py`, `overview.py`, `projects.py`, `projectsview.py`, `wave.py`, `suited.py`, `suitedcard.py`, `microphonetest.py`, `helping.py`, `helpcard.py`, `palette.py`, `paletteview.py`, `reach.py`, `reachcard.py` |
 
 Careful with names: the file `Brain` runs the AI, so it belongs to Nexus. The module Brain is the memory.
 
@@ -113,3 +113,7 @@ All of it is plain text that only the user's account can reach. Only private not
 38. **A manner is tone, not a rule** (phase 8). The user's own description reaches the AI as marked text after all rules, and `Guard` doesn't know about it.
 39. **A branch is a copy** (phase 8). The first conversation stays as it is. What it had read counts for the copy too, so no question disappears by branching or by opening a saved conversation again.
 40. **Speech stays on the computer** (phase 8). Only languages that macOS recognises on the device are offered. Windows would need a larger model, so it says that it hears English only.
+41. **The palette only searches** (phase 9). What is typed there never becomes a request. A choice goes the way of the same button or sentence, so every question stays, and nothing in it approves or deletes anything. A sentence that could reach an AI may not be listed; the checks make sure of that.
+42. **A notification says what kind, never what** (phase 9). The system keeps notifications and shows them on a locked screen, so the texts are fixed and have no buttons. They are off until the user chooses them.
+43. **Eris measures itself only while somebody looks** (phase 9). The overview and the microphone test end when their page is left, closed or out of sight.
+44. **A recommendation, not an installation** (phase 9). The card for the first start names what is there and what fits. It downloads nothing, and leaves an AI that works as it is.

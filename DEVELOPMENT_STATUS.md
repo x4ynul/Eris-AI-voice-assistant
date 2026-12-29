@@ -1,6 +1,6 @@
 # Development status
 
-As of 29 December 2026, 1.9.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
+As of 29 December 2026, 1.11.0. From reading the code; the numbers are those of the tasks in the [specification](docs/SPECIFICATION.md).
 
 **Implemented** works and is checked. **Partial** exists but does less than asked. **Verify** is there but untested. **Refactor** works and needs reshaping. **Missing** and **Deferred** (on purpose) speak for themselves. "Mac" or "Windows" means only there. Size: S under a day, M days, L weeks.
 
@@ -48,7 +48,7 @@ As of 29 December 2026, 1.9.0. From reading the code; the numbers are those of t
 | 11 | One configuration | Implemented | `Settings`, `settings.py` | | Low | | | Damaged values reset | | |
 | 12 | Error handling | Implemented | `Diagnostics`, `Memory`, `Talks` | A failed deletion of a conversation is still silent. If an AI removes a note before it writes the new one and that fails, the old one can be taken back under Activity | High | | S | No silent loss | | A full disk is announced |
 | 13 | Structured log, redacted | Implemented | `Log`, `log.py` | | Medium | 12 | M | Must not leak | Bounded size | Test finds no secret in it |
-| 14 | Resource monitoring | Implemented: Mac | `Diagnostics.resources` | Windows; screen in phase 9 | Medium | 5 | S | | Shows it | In diagnostics |
+| 14 | Resource monitoring | Implemented | `Diagnostics.resources`, `Overview` | None | Medium | 5 | S | | Shows it | In diagnostics |
 | 15 | Performance modes | Implemented; battery not measured | `Settings`, `Brain`, `Speaker`, `Orb` | Limits the user can set one by one, if anyone asks for them | Medium | 7, 9 | M | Never loosens rules | The point of it | Safety cases pass in each |
 | 16 | Test architecture | Implemented | `--self-check`, `phrases.json`, `safety.json` | A case for every new rule | High | | M | Same rules on both | | One list, two versions |
 | 17 | GitHub checks | Verify | `test.yml` | A Mac machine has to turn up | High | | S | | | Both green |
@@ -137,10 +137,11 @@ Each gets a full table when it begins. Until then: what is already there.
 - Limits: the Focus modes of macOS and Windows can't be read. Outlook doesn't report changes, so Windows reads the calendar daily, on use and right before telling. Windows doesn't report the end of a call, so while something waits, Eris looks every five seconds. What waits is lost when Eris quits. See decisions 36 to 40 in [ARCHITECTURE.md](ARCHITECTURE.md).
 - Not tried yet: another microphone than the system's, speaking in other languages, real calls, a real locked screen, and all of it on a personal Windows PC.
 
-**9 Interface.** Priority medium, size L.
-- Implemented: command centre (1), overlay (2), orb (3), memory view (7, 16), history (13), previews (14), setup (26), sign-in guidance (28), silent mode as mini mode (20), less motion on the Mac (25).
-- Partial: provider and usage (11), activity as security view (10), appearance (19), accessibility (24), keyboard (22, 23), troubleshooting (31).
-- Missing: waveform (4), palette (5), 6, 8, 9, resource view (12), permissions (15), projects (17), light theme (18), notifications (21), hardware check (27), microphone test (29), tutorials (30).
+**9 Interface.** Released as 1.11.0. Checked on the Mac and with test programs for Windows, without a microphone, a real notification or a real shortcut.
+- Implemented: command centre (1), overlay (2), orb (3), waveform (4), palette (5), memory (6, 7, 16), skills (8), tasks (9), activity as security view (10), resource view (12), history (13), previews (14), permissions (15), projects (17), silent mode as mini mode (20), notifications (21), keyboard on Windows (22, 23), less motion and more contrast (25), setup (26), hardware check (27), sign-in guidance (28), microphone test (29), tour (30), troubleshooting (31).
+- Partial: provider and usage (11), appearance (18, 19), accessibility (24): every control has a name, but nobody has tried it with VoiceOver or Narrator. On the Mac, Tab reaches buttons only when "Keyboard navigation" is on in System Settings.
+- Limits: Windows counts a window behind others as visible. The microphone test hears that there is sound, not that it is a voice.
+- Not tried yet: a real notification, the shortcut for every app, the microphone test with a microphone, and all of it on a personal Windows PC. See decisions 41 to 44 in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **10 Evolution.** Size L.
 - Partial: Windows on a par (17), looking for updates (24), uninstalling by a described command (25), notes for developers (26).

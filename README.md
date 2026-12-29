@@ -91,7 +91,7 @@ Do it again to return to the newer version. Your settings, notes and conversatio
 
 ### First launch
 
-When Eris opens, it asks for a name and which AI to use. If that AI still needs installing or signing in, press **Set up…** and it opens Terminal or PowerShell on the right command.
+When Eris opens, it asks for a name and which AI to use. If that AI still needs installing or signing in, press **Set up…** and it opens Terminal or PowerShell on the right command. A card shows what your computer has and suggests an AI and a mode. It installs and downloads nothing.
 
 On a Mac, the next page asks for what macOS has to allow: the microphone, speech recognition and, if you want Eris to click, type, scroll, change the brightness or control music, Accessibility. Then it asks you to try it with "What time is it?", which works without the AI. Windows does not ask, but **Settings > Privacy & security > Microphone** must let desktop apps use it.
 
@@ -102,6 +102,7 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Wake it by name | Switch on **Wake on "Eris"** at first launch or in the settings, then say any sentence with its name in it: "What's the weather like, Eris?" Or say only the name: it answers, and then you ask |
 | Wake it by keyboard | Hold either Option (⌥) key, or Ctrl on Windows, for two seconds, then talk |
 | Type instead | Open the command centre from the menu bar, or the notification area on Windows |
+| Find anything | Press ⌘K (Ctrl+K on Windows) in the command centre and type: pages, settings, skills, workspaces, conversations and commands. It only searches; nothing you type there goes to an AI. A shortcut for every app can be switched on in the settings, under **Listening** |
 | Interrupt | Press ⌃⌘⎋ (Ctrl+Alt+Esc on Windows) anywhere to stop everything. Or click the orb, press Escape in the command centre, or hold the key and say "be quiet". "Stop" ends everything, including background work. To end one task, say "cancel the research". With the wake word on, you can also talk over it (on Windows, switch on **Talk over it** first): say its name and your request, or just "stop". While it speaks, "stop" only ends the talking, and "stop everything" ends background work too. Other people who say "stop" or a name like Iris can interrupt it as well |
 | Show it something (every AI) | "Look at this", "what's on my screen?". It reads the names and texts in the window in front. Only if those say too little, or you ask how something looks, Claude and ChatGPT get one picture of it, and a local model the text in that picture. On the Mac, reading needs the Accessibility permission; without it you get the picture. After that, more actions in the same conversation need your OK |
 | Work with text you selected | "Explain what I selected", "translate the selection into German", "fix the spelling of the selected text". You see the new text, and it replaces the old one only after your OK. In programs that don't allow that, say "copy that" and paste it yourself |
@@ -141,6 +142,11 @@ On a Mac, the next page asks for what macOS has to allow: the microphone, speech
 | Try a conversation another way | "Go back to when we talked about the budget and try another way". The first conversation stays as it was |
 | Choose the microphone or the language | Open the settings, then **Listening**. The Mac offers each language that it recognises by itself. Eris answers aloud in French, Spanish, Italian, Portuguese and Hindi, and in English otherwise. Windows hears English only |
 | Speak up, or keep quiet | "Brief me", "Be proactive", "Set quiet hours from 10 pm to 7 am", and after a remark "Why do you tell me this?" or "Don't tell me that again". It is off until you choose it, in the settings under **Listening** |
+| Get a notification | Switch on **Notifications** in the settings, under **Listening**. They come while the command centre is out of sight, and say only what kind of thing it is, never what it is about |
+| See what Eris is doing | Open **Activity**. At the top: what is at work, what waits for you, what you allowed for longer, and how much memory and processor Eris uses |
+| See all of a project | "Show me my projects", "Show me the podcast project". Its note, workspace, folders and history are on one page of the memory window |
+| Learn what it can do | "Show me around". Seven things to try, ticked off as you do them |
+| Find out why something doesn't work | "Something isn't working". Eris checks the microphone, permissions, voice, AI, internet and connections, and names the first step that helps. **Test** under **Listening** shows whether the microphone hears you; nothing is recorded |
 | Find an earlier version of a file | "Are there earlier versions of report.txt?", "What are the latest commits in the podcast project?" It only finds what Git or Eris itself has kept, and puts it beside your file |
 | Set a timer | "Set a pasta timer for ten minutes", "how long is left on the timer", "cancel the timer". It survives quitting |
 | Keep talking | Just answer. The conversation ends after a few seconds of silence |
