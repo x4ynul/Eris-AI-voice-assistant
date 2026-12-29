@@ -917,7 +917,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func resume(_ text: String, typed: Bool) -> Bool {
         guard Resume.isMeant(by: text) else { return false }
         let talk = Resume.last(), isHere = talk?.id == Talks.current
-        if isHere, Resume.isToContinue(text) { return false }
+        if isHere {
+            Talks.touch() // the next request belongs to it, however long the break was
+            if Resume.isToContinue(text) { return false }
+        }
         let topic = talk.flatMap { Resume.topic($0) }, project = Resume.project(Timeline.events(project: nil, from: Date() - 30 * 86400, to: .distantFuture))
         let tasks = state.tasks.compactMap { job in
             Resume.topic(Talk(entries: [Entry(fromUser: true, text: job.prompt, isSecret: job.inPrivate ? true : nil)]))
