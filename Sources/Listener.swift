@@ -213,6 +213,7 @@ final class Listener {
     // Standby: nothing is recognised until the room gets louder than its usual background.
     private var recent: [AVAudioPCMBuffer] = [] // the last moment of sound
     private var unheard = 0 // how many of those the recogniser has not been given
+    private(set) var lastVoiceTick: UInt64?
     private var lastVoice = Date.distantPast
     var onReady: () -> Void = {} // the microphone changed, so standing by may start again
     /// How long nobody has spoken. Text arrives late, so its absence does not mean silence.
@@ -278,6 +279,7 @@ final class Listener {
         guard recognizer?.isAvailable == true else { return "Speech recognition isn't available right now." }
         if !isOpen, let problem = openMicrophone() { return problem }
         mode = .active
+        lastVoiceTick = nil
         lastVoice = .distantPast
         (recent, unheard) = (before, before.count)
         recognise()
@@ -433,7 +435,7 @@ final class Listener {
         let isTaking = request != nil && !recognitionEnded && !audioEnded
         if isTaking { request?.append(buffer) } else { unheard += 1 }
         loudBuffers = isLoud ? loudBuffers + 1 : 0
-        if loudBuffers >= 3 { lastVoice = Date() }
+        if loudBuffers >= 3 { lastVoice = Date(); lastVoiceTick = DispatchTime.now().uptimeNanoseconds }
         if mode == .active { return onLevel(min(1, level * 12)) }
         guard mode == .standby || mode == .interrupting else { return }
         onTrace?("", level)

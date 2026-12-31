@@ -38,7 +38,11 @@ final class Speaker {
         engine.connect(player, to: engine.mainMixerNode, format: format)
         player.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             let level = min(1, loudness(buffer) * 5)
-            DispatchQueue.main.async { if self?.isSpeaking == true { self?.onLevel(level) } }
+            DispatchQueue.main.async {
+                guard let self, self.isSpeaking else { return }
+                if level > 0, self.trace?.marks[.playback] != nil { self.trace?.mark(.output) }
+                self.onLevel(level)
+            }
         }
     }
 
@@ -48,8 +52,15 @@ final class Speaker {
         if process?.isRunning != true { startVoice() }
     }
 
+    private var trace: Velocity?
+
     /// `isKept` is for short words she says often. Their sound is kept on disk, so they come at once, even while the voice is still loading.
     func say(_ text: String, isKept: Bool = false, isAloud: Bool = true) {
+        if !isSpeaking {
+            trace = Velocity.current
+            trace?.playing = true
+        }
+        trace?.mark(.sentence)
         let wasSpeaking = isSpeaking, shown = text, text = Pronunciation.applied(to: text) // the microphone hears it as it sounds
         saying += " " + text
         defer { if !wasSpeaking { onStart() } }
@@ -64,12 +75,14 @@ final class Speaker {
         // Languages without spaces have about two letters to a word.
         unheardWords += max(shown.split(separator: " ").count, other != nil || isSpeakable(shown) ? 0 : shown.count / 2)
         guard isAloud, canSay, !Settings.silentMode else { return leaveOnScreen() }
+        trace?.mark(.tts)
         utterances += 1
         send(["gen": generation, "text": text.filter { !"*`#".contains($0) },
               "voice": other?.voice ?? Settings.voice, "pace": Settings.speed, "language": other?.language ?? ""])
     }
 
     func stop() {
+        trace?.mark(.stop)
         generation += 1
         (utterances, queue, reading, unheardWords) = (0, [], 0, 0)
         saying = ""
@@ -77,6 +90,10 @@ final class Speaker {
         player.stop()
         engine.pause()
         send(["gen": generation])
+        trace?.mark(.interrupted)
+        trace?.mark(.total)
+        trace?.playing = false
+        trace = nil
     }
 
     private func send(_ message: [String: Any]) {
@@ -139,6 +156,7 @@ final class Speaker {
             keep()
             return idleIfDone()
         }
+        trace?.mark(.pcm)
         recording?.sound.append(samples)
         _ = play(samples)
     }
@@ -152,6 +170,7 @@ final class Speaker {
         queue.append(buffer)
         schedule(buffer)
         player.play()
+        trace?.mark(.playback)
         return true
     }
 
@@ -208,6 +227,9 @@ final class Speaker {
         saying = ""
         onLevel(0)
         engine.pause()
+        trace?.playing = false
+        trace?.finishIfIdle()
+        trace = nil
         onIdle()
         isAnswering = false
     }

@@ -558,8 +558,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.isListening = false
             self.state.level = 0
             if !self.state.caption.isEmpty { self.state.phase = .thinking }
+            let trace = Velocity(lastVoice: self.listener.lastVoiceTick)
+            trace.mark(.endpoint)
             Diagnostics.began(after: self.listener.quiet)
-            self.listener.finish(within: [.name, .command].contains(Ending(self.state.caption)) ? 0.6 : 1.5) { [weak self] in self?.heard($0) }
+            self.listener.finish(within: [.name, .command].contains(Ending(self.state.caption)) ? 0.6 : 1.5) { [weak self] words in
+                trace.mark(.transcript)
+                trace.route { self?.heard(words) }
+            }
         }
         quietWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -614,6 +619,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     static func answers(to user: String) -> [String] { user.isEmpty ? ["Yes?", "I'm here.", "I'm listening."] : ["Yes, \(user)?", "I'm here, \(user).", "At your service, \(user)."] }
 
     private func typed(_ text: String) -> Bool {
+        let trace = Velocity()
+        trace.mark(.typed)
+        return trace.route { routeTyped(text) }
+    }
+
+    private func routeTyped(_ text: String) -> Bool {
         wasInterrupted = speaker.isSpeaking
         if Halt(text) != nil { speaker.stop() }
         brain.wakeApprovals()
@@ -637,6 +648,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// A simple command that needs no AI. If any part of it doesn't work out before something is done, the AI gets it.
     private func quick(_ text: String, typed: Bool = false) -> Bool {
         guard let commands = Quick.all(in: text) else { return false }
+        Velocity.current?.mark(.routed)
         var outcomes: [Quick.Outcome] = []
         for command in commands {
             guard let outcome = command.run(timers) else {
@@ -649,6 +661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fallSilent()
         if commands.contains(where: { if case .timer = $0 { true } else { false } }) { Tour.did(.timer) }
         let isSpoken = outcomes.contains(where: \.isSpoken), said = outcomes.filter { !isSpoken || $0.isSpoken }.map(\.caption).last ?? "Done"
+        Velocity.current?.mark(.localDone)
         Diagnostics.reached("done", isEnd: !isSpoken)
         state.log += [Entry(fromUser: true, text: text), Entry(fromUser: false, text: isSpoken ? said : said + ".")]
         Activity.add(text, isSpoken ? "Answered without the AI" : "Did it without the AI", said, group: UUID())
@@ -1310,6 +1323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Returns false if the request was turned down.
     @discardableResult
     func ask(_ text: String, typed: Bool = false, picture: Look.Picture? = nil, mayStay: Bool = true, advice: String? = nil, read: String? = nil) -> Bool {
+        if Velocity.current == nil { // direct --ask or a deferred handoff
+            let trace = Velocity()
+            return trace.route { ask(text, typed: typed, picture: picture, mayStay: mayStay, advice: advice, read: read) }
+        }
+        Velocity.current?.mark(.routed)
         fallSilent()
         found = nil
         if mayStay, picture == nil, read == nil, answerHere(text, typed: typed) { return true }
@@ -1340,7 +1358,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               case let notes = OnDevice.notes(for: text), !notes.isEmpty else { return false }
         let current = looking
         show(.thinking, text, replacing: typed)
+        let trace = Velocity.current
+        trace?.pending = true
         OnDevice.answer(text, from: notes) { [weak self] answer in
+            let previous = Velocity.current
+            Velocity.current = trace
+            trace?.pending = false
+            defer {
+                Velocity.current = previous
+                trace?.finishIfIdle()
+            }
             guard let self, self.looking == current else { return } // stopped, or something else was asked
             guard let answer else { self.ask(text, typed: typed, mayStay: false); return }
             self.beginAnewIfOld()
@@ -1369,6 +1396,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func handle(_ job: Job, _ event: BrainEvent, typed: Bool) {
+        let previous = Velocity.current
+        Velocity.current = job.trace
+        defer {
+            Velocity.current = previous
+            if case .done = event {
+                job.trace?.pending = false
+                job.trace?.finishIfIdle()
+            }
+        }
+        if case .done = event { job.trace?.mark(.providerDone) }
         if event == .done(error: nil) { Tour.did(.ask) }
         switch event {
         case .session, .trouble, .size: break
@@ -1438,6 +1475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let reply = Memory.visible(job.streamed, isComplete: isComplete)
         let end = isComplete ? reply.count : completeSentences(reply)
         guard end > job.spoken else { return }
+        job.trace?.mark(.sentence)
         let new = String(reply.prefix(end).dropFirst(job.spoken))
         keepTalking = !typed && Settings.keepListening && !isSilent
         show(.speaking, reply.prefix(end).filter { !"*`".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines), replacing: job.spoken == 0)
@@ -1745,6 +1783,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 if let i = CommandLine.arguments.firstIndex(of: "--reach"), i + 1 < CommandLine.arguments.count { // for the self-check, from inside the box
     exit(reaches(app: pid_t(CommandLine.arguments[i + 1]) ?? 0) ? 1 : 0)
 }
+if CommandLine.arguments.contains("--velocity-bench") { velocityBenchmark(); exit(0) }
 let delegate = AppDelegate()
 let app = NSApplication.shared
 if let i = CommandLine.arguments.firstIndex(of: "--self-check") {

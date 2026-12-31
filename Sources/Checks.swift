@@ -168,7 +168,32 @@ private func undoCheck() {
     precondition(started.count == 2 && !started.contains { kill($0, 0) == 0 }, "a stopped command goes on")
 }
 
+private func checkVelocity() {
+    let trace = Velocity(), other = Velocity()
+    trace.route {
+        trace.pending = true
+        trace.mark(.submitted)
+        other.route { precondition(Velocity.current === other) }
+        precondition(Velocity.current === trace)
+    }
+    precondition(trace.id != other.id && trace.marks[.total] == nil && other.marks[.total] != nil)
+    trace.mark(.firstText)
+    let first = trace.marks[.firstText]!
+    trace.mark(.firstText)
+    trace.pending = false
+    trace.playing = true
+    trace.finishIfIdle()
+    precondition(trace.marks[.total] == nil)
+    trace.playing = false
+    trace.finishIfIdle()
+    trace.mark(.cancelled)
+    precondition(trace.marks[.firstText] == first && trace.marks[.total]! >= first && trace.marks[.cancelled] == nil)
+    precondition(Redact.hide(trace.report) == trace.report && Velocity.current == nil)
+    Velocity.recent.removeAll()
+}
+
 func selfCheck() {
+    checkVelocity()
     Activity.undoFolder = FileManager.default.temporaryDirectory.appending(path: "eris-no-undo") // never the user's own
     // The same result whatever the user has chosen. Other arguments, such as a region, stay.
     let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain).merging(Settings.defaults) { $1 }
