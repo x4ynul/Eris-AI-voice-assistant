@@ -67,3 +67,7 @@ What needs the user's OK is the same in all three.
 
 - Anything on Windows. The voice and Whisper load when they are needed there too, but how much that saves has not been measured.
 - Battery use, also what Eco mode saves, and a Mac with an older chip.
+
+## Operation Velocity
+
+See the [audit](VELOCITY_AUDIT.md), [repeatable benchmarks and trace definitions](VELOCITY_BENCHMARKS.md) and [experiment roadmap](VELOCITY_ROADMAP.md). The default budget check remains unchanged.

@@ -2,6 +2,7 @@ import AppKit
 
 /// One request being worked on.
 final class Job: Identifiable {
+    var trace: Velocity?
     let id = UUID()
     lazy var group: UUID = parent?.group ?? id // what it does can be taken back as a whole
     let prompt: String
@@ -76,6 +77,8 @@ final class Link {
     private let codex: Codex? // speaks for the other AIs
     private var acting: [Process] = [] // the commands that the app runs for them
     private var steps: [BrainEvent] = [], isBusy = false // one at a time for them, or a step could change what the next was judged by
+    private let launched = DispatchTime.now().uptimeNanoseconds
+    private var initMS: Double?
     private var isReady = false // it has agreed to ask before every action
     private var waiting: (() -> Data)? // the request, until then
     private var lastOutput = Date()
@@ -139,10 +142,16 @@ final class Link {
     var isUsable: Bool { process.isRunning && !isEnding }
 
     /// `model` replaces the one it runs, if the AI can switch.
-    func send(_ message: String, picture: Look.Picture? = nil, model: String? = nil) {
+    func send(_ message: String, picture: Look.Picture? = nil, model: String? = nil, trace: Velocity? = nil) {
         let change = codex == nil && model != nil && model != self.model ? model.map(Provider.use) ?? Data() : Data()
         if let model { self.model = model }
-        let request = { [codex] in codex?.request(message, picture: picture?.data) ?? change + Provider.input(message, picture: picture?.data) }
+        let request = { [weak self, codex] in
+            if trace?.initMS == nil { trace?.initMS = self?.initMS }
+            trace?.mark(.ready)
+            let data = codex?.request(message, picture: picture?.data) ?? change + Provider.input(message, picture: picture?.data)
+            trace?.mark(.submitted)
+            return data
+        }
         if isReady { write(request()) } else {
             waiting = request
             DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
@@ -194,6 +203,7 @@ final class Link {
 
     private func receive(_ event: BrainEvent) {
         if event == .ready {
+            if !isReady { initMS = Double(DispatchTime.now().uptimeNanoseconds - launched) / 1e6 }
             isReady = true
             if let waiting { write(waiting()) }
             waiting = nil
@@ -373,6 +383,8 @@ final class Brain {
     func ask(_ prompt: String, recent: @escaping (Provider) -> String, isPrivate: Bool = false, deep: Bool = false, picture: Look.Picture? = nil, advice: String? = nil, read: String? = nil, data: String? = nil, onEvent: @escaping (Job, BrainEvent) -> Void) -> Job {
         moveToBackground()
         let job = Job(prompt: prompt, isDeep: deep)
+        job.trace = Velocity.current
+        job.trace?.pending = true
         foreground = job
         begin(job, with: provider(for: prompt, with: read), Request(recent: recent, isPrivate: isPrivate, picture: picture, advice: advice, read: read, data: data, onEvent: onEvent))
         return job
@@ -390,6 +402,8 @@ final class Brain {
             return onEvent(job, .done(error: "it needs more requests than you agreed to"))
         }
         if !job.inPrivate { Usage.now.add(requests: 1, by: provider) }
+        if job.trace?.marks[.connect] != nil { job.trace?.mark(.retry) }
+        job.trace?.mark(.connect)
         let link: Link
         // What was read for one request is not to stay in Claude's own files either.
         let isUnsaved = (request.read != nil || job.part != nil) && job.isForgotten && provider.actsItself && Settings.keepsTalks
@@ -397,6 +411,7 @@ final class Brain {
             link = connect(deep: deep, to: provider)
             lastUsed = Date()
         }
+        job.trace?.mark(.context)
         let session = job.isBackground ? nil : self.session, news = job.isBackground ? job.given : notes
         var recalled = session == nil ? [] : self.recalled
         if !job.isBackground, session == nil { size = 0 }
@@ -463,6 +478,10 @@ final class Brain {
         if job.hasReadOthers { (job.hasReadFiles, job.hasReadWeb) = (true, true); job.sources.formUnion([.web, .files]) }
         func listen() { link.onEvent = { [weak self, weak link] event in
             guard let self, let link else { return }
+            switch event {
+            case .delta(let text), .text(let text): if !text.isEmpty { job.trace?.mark(.firstText) }
+            default: break
+            }
             Activity.noteLooks()
             switch event {
             case .session(let id):
@@ -548,7 +567,8 @@ final class Brain {
             effort = max(Effort(prompt), picture == nil ? .easy : .normal, session == nil ? .easy : effort)
             model = effort.claude
         }
-        link.send(message, picture: provider.seesPictures && picture?.window == nil ? picture : nil, model: model)
+        job.trace?.mark(.prepared)
+        link.send(message, picture: provider.seesPictures && picture?.window == nil ? picture : nil, model: model, trace: job.trace)
     }
     private var teaches = false // the next request answers a question about a skill
     var onDraft: (String, Bool, Job, Bool) -> String? = { _, _, _, _ in nil } // the JSON, whether it is for once, and whether others may have written what it was made from. Returns what is wrong with it, if the AI should correct it
@@ -1047,6 +1067,8 @@ final class Brain {
     }
 
     func cancel(_ job: Job) {
+        job.trace?.mark(.cancelled)
+        job.trace?.mark(.total)
         if foreground === job { foreground = nil }
         background.removeAll { $0 === job }
         job.onCancel?()

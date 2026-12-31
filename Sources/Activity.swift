@@ -291,16 +291,16 @@ enum Diagnostics {
     private(set) static var errors: [String] = []
 
     /// How long each part of the last answers took: the wait after the last word, the transcript, the AI and the voice.
-    private static var times: [String] = [], parts: [String] = [], last = Date()
+    private static var times: [String] = [], parts: [String] = [], last = DispatchTime.now()
     static func began(after quiet: Double) {
-        (parts, last) = (["waited \(seconds(quiet))"], Date())
+        (parts, last) = (["waited \(seconds(quiet))"], DispatchTime.now())
         Log.add("listened", nil, ["waited": quiet])
     }
     static func reached(_ part: StaticString, isEnd: Bool = false) {
         guard !parts.isEmpty, !parts.contains(where: { $0.hasPrefix("\(part) ") }) else { return }
-        let took = Date().timeIntervalSince(last)
+        let took = Double(DispatchTime.now().uptimeNanoseconds - last.uptimeNanoseconds) / 1e9
         parts.append("\(part) \(seconds(took))")
-        last = Date()
+        last = DispatchTime.now()
         Log.add(part, nil, ["seconds": took])
         if isEnd { (times, parts) = ((times + [parts.joined(separator: ", ")]).suffix(5), []) }
     }
@@ -336,7 +336,7 @@ enum Diagnostics {
         if !text.isEmpty { Log.add(event) }
         if !text.isEmpty { errors = (errors + ["\(Date().formatted(date: .omitted, time: .standard)) \(text.suffix(1500))"]).suffix(5) }
     }
-    static func forget() { (errors, times, parts) = ([], [], []) }
+    static func forget() { Velocity.recent.removeAll(); (errors, times, parts) = ([], [], []) }
     static func copy() {
         let provider = Settings.provider
         DispatchQueue.global().async {
@@ -348,6 +348,8 @@ enum Diagnostics {
                 \(resources)
                 Last answers:
                 \(times.isEmpty ? "none" : times.joined(separator: "\n"))
+                Velocity (cumulative ms):
+                \(Velocity.recent.map(\.report).joined(separator: "\n"))
                 Last errors:
                 \(errors.isEmpty ? "none" : errors.joined(separator: "\n"))
                 Log:

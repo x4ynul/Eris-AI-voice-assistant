@@ -12,6 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 APP, VOICE = ROOT / "build/Eris.app", Path.home() / "Library/Application Support/Eris/voice"
 failed = []
 
+if any(arg.split("=")[0] == "--velocity" for arg in sys.argv[1:]):
+    import velocity_bench
+    velocity_bench.main()
+    sys.exit()
+
 
 def report(what, value, unit, budget=None):
     is_over = budget is not None and value > budget
